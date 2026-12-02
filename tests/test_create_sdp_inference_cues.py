@@ -280,10 +280,12 @@ def test_all_positive_longitudes_in_the_mirrored_north_american_window_get_a_rev
     extent = meta["spatial_extent"].iloc[0]
 
     assert is_review_placeholder(extent)
-    # The inferred extent is kept, unflipped, so the reviewer sees what was
-    # read. metasalmon writes the upper latitude as `60`; this package has
-    # always written it `60.0`, so the shared prefix is what is compared.
-    assert "lon=122.5..137.9, lat=48.2..60" in extent
+    assert extent == (
+        "REVIEW REQUIRED: every longitude is positive (lon=122.5..137.9, lat=48.2..60), "
+        "which places the data in the eastern hemisphere. Western-hemisphere longitudes "
+        "are negative, so check the sign in the source data, then replace this note with "
+        "the confirmed extent."
+    )
     assert "-122.5" not in extent
     assert "negative" in extent
 
@@ -316,13 +318,10 @@ def test_the_longitude_review_note_reaches_dataset_csv_and_strict_validation_ref
     assert any("spatial_extent" in message for message in issues)
 
 
-def test_negative_or_eastern_hemisphere_shaped_longitudes_are_written_as_before():
-    # This package renders an integer-valued latitude as `60.0`, where
-    # metasalmon writes `60`; that rendering predates B-441 and is unchanged
-    # by it, so the expected strings are this package's own.
+def test_negative_or_eastern_hemisphere_shaped_longitudes_keep_the_inferred_extent():
     western = pd.DataFrame({"lon": [-137.9, -122.5], "lat": [48.2, 60.0]})
     meta_w = infer_dataset_metadata_from_resources({"t": western}, "d1")
-    assert meta_w["spatial_extent"].iloc[0] == "lon=-137.9..-122.5, lat=48.2..60.0"
+    assert meta_w["spatial_extent"].iloc[0] == "lon=-137.9..-122.5, lat=48.2..60"
 
     # Norway's coast: positive and correct, and outside the mirrored window.
     norway = pd.DataFrame({"lon": [5.3, 29.9], "lat": [58.1, 70.9]})
@@ -333,3 +332,9 @@ def test_negative_or_eastern_hemisphere_shaped_longitudes_are_written_as_before(
     mixed = pd.DataFrame({"lon": [-10.2, 15.4], "lat": [50.0, 60.0]})
     meta_m = infer_dataset_metadata_from_resources({"t": mixed}, "d1")
     assert not is_review_placeholder(meta_m["spatial_extent"].iloc[0])
+
+
+def test_spatial_extent_uses_the_same_precision_and_notation_as_r():
+    coords = pd.DataFrame({"lon": [-0.0, 0.0001], "lat": [0.001, 45.1234567890123456]})
+    extent = infer_dataset_metadata_from_resources({"t": coords}, "d1")["spatial_extent"].iloc[0]
+    assert extent == "lon=0..1e-04, lat=0.001..45.1234567890123"

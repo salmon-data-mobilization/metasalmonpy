@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Optional, Union
 
+import numpy as np
 import pandas as pd
 
 from .resource_types import _DATE_RE, parse_datetime_token
@@ -972,6 +974,36 @@ def _longitude_sign_is_suspect(lons, lats) -> bool:
     )
 
 
+def _extent_coordinate(value) -> str:
+    """Match glue's scalar R double in an extent (default scipen = 0)."""
+    number = float(value)
+    if number == 0:
+        return "0"
+    if math.isinf(number):
+        return "Inf" if number > 0 else "-Inf"
+    # R's formatReal counts significant digits on the scaled, rounded value,
+    # then prints the *original* double at that precision. A blanket '.15g'
+    # differs near ties and can choose the wider notation (e.g. 0.0001).
+    magnitude = np.longdouble(abs(number))
+    shift = math.floor(math.log10(abs(number))) - 14
+    ten = np.longdouble(10)
+    if -22 <= shift < 0:
+        scaled = magnitude * ten ** -shift
+    elif shift <= -308:
+        scaled = (magnitude * ten ** 303) / ten ** (shift + 303)
+    else:
+        scaled = magnitude / ten ** shift
+    if scaled < 1e14:
+        scaled *= 10
+        shift -= 1
+    digits = str(int(np.rint(scaled)))
+    precision = len(digits.rstrip("0"))
+    exponent = shift + len(digits) - 1
+    fixed = format(number, f".{max(0, precision - exponent - 1)}f")
+    scientific = format(number, f".{precision - 1}e")
+    return fixed if len(fixed) <= len(scientific) else scientific
+
+
 def infer_dataset_metadata_from_resources(resources: Mapping[str, pd.DataFrame], dataset_id: str = "dataset-1") -> pd.DataFrame:
     dates = []
     lat_values = []
@@ -1001,7 +1033,8 @@ def infer_dataset_metadata_from_resources(resources: Mapping[str, pd.DataFrame],
     temporal_start = min(dates).isoformat() if dates else pd.NA
     temporal_end = max(dates).isoformat() if dates else pd.NA
     spatial_extent = (
-        f"lon={min(lon_values)}..{max(lon_values)}, lat={min(lat_values)}..{max(lat_values)}"
+        f"lon={_extent_coordinate(min(lon_values))}..{_extent_coordinate(max(lon_values))}, "
+        f"lat={_extent_coordinate(min(lat_values))}..{_extent_coordinate(max(lat_values))}"
         if lat_values and lon_values
         else pd.NA
     )
