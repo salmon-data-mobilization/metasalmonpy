@@ -1123,7 +1123,10 @@ def _blank_slots(path: Path, frames: Mapping, suggestions: Optional[pd.DataFrame
         if codes is not None and len(codes):
             scoped_codes = _select_semantic_seed_codes(codes, resources, scope, dataset_id)
         targets = _target_rows(
-            pd.DataFrame(_semantic_discover_targets(dictionary, scoped_codes, table_meta, dataset_meta))
+            pd.DataFrame(_semantic_discover_targets(
+                dictionary, scoped_codes, table_meta, dataset_meta,
+                resource_lookup=resources, default_df=next(iter(resources.values()), None),
+            ))
         )
         for target in targets:
             target["slot_id"] = _slot_id(target)

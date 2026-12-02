@@ -1,0 +1,87 @@
+--
+Q	area_m2	term_iri	area m2
+Q	body_mass_kg	term_iri	body mass
+Q	body_mass_kg	unit_iri	kilogram
+Q	catch_kg	term_iri	catch
+Q	catch_kg	unit_iri	kilogram
+Q	depth_m	constraint_iri	depth
+Q	depth_m	entity_iri	depth
+Q	depth_m	property_iri	depth
+Q	depth_m	term_iri	depth
+Q	depth_m	unit_iri	meter
+Q	egg_diameter_mm	term_iri	egg diameter
+Q	egg_diameter_mm	unit_iri	millimeter
+Q	eggs_per_kg	constraint_iri	eggs per kg
+Q	eggs_per_kg	entity_iri	eggs per kg
+Q	eggs_per_kg	property_iri	eggs per kg
+Q	eggs_per_kg	term_iri	eggs per kg
+Q	fishWeightKg	term_iri	fish weight
+Q	fishWeightKg	unit_iri	kilogram
+Q	fish_count	constraint_iri	fish count
+Q	fish_count	entity_iri	fish count
+Q	fish_count	property_iri	count
+Q	fish_count	term_iri	count
+Q	fish_count	unit_iri	count
+Q	fish_length	constraint_iri	fish length
+Q	fish_length	entity_iri	fish length
+Q	fish_length	property_iri	fish length
+Q	fish_length	term_iri	fish length
+Q	fish_length_mm	constraint_iri	fish length
+Q	fish_length_mm	entity_iri	fish length
+Q	fish_length_mm	property_iri	fish length
+Q	fish_length_mm	term_iri	fish length
+Q	fish_length_mm	unit_iri	millimeter
+Q	fish_length_per_m	constraint_iri	fish length per m
+Q	fish_length_per_m	entity_iri	fish length per m
+Q	fish_length_per_m	property_iri	fish length per m
+Q	fish_length_per_m	term_iri	fish length per m
+Q	fish_number_length_mm	term_iri	count
+Q	fish_number_length_mm	unit_iri	millimeter
+Q	fish_weight_g	constraint_iri	fish weight
+Q	fish_weight_g	entity_iri	fish weight
+Q	fish_weight_g	property_iri	fish weight
+Q	fish_weight_g	term_iri	fish weight
+Q	fish_weight_g	unit_iri	gram
+Q	flow_cms	term_iri	flow cms
+Q	forkLengthCm	term_iri	fork length
+Q	forkLengthCm	unit_iri	centimeter
+Q	fork_length_cm	term_iri	fork length
+Q	fork_length_cm	unit_iri	centimeter
+Q	gauge_height_m	term_iri	gauge height
+Q	gauge_height_m	unit_iri	meter
+Q	girth_cm	term_iri	girth
+Q	girth_cm	unit_iri	centimeter
+Q	length_in_metres	term_iri	length
+Q	length_in_metres	unit_iri	meter
+Q	length_mm	term_iri	length
+Q	length_mm	unit_iri	millimeter
+Q	mean_length_mm	term_iri	mean length
+Q	mean_length_mm	unit_iri	millimeter
+Q	mercury_mg/kg	constraint_iri	mercury mg/kg
+Q	mercury_mg/kg	entity_iri	mercury mg/kg
+Q	mercury_mg/kg	property_iri	mercury mg/kg
+Q	mercury_mg/kg	term_iri	mercury mg/kg
+Q	mercury_mg_kg	constraint_iri	mercury mg kg
+Q	mercury_mg_kg	entity_iri	mercury mg kg
+Q	mercury_mg_kg	property_iri	mercury mg kg
+Q	mercury_mg_kg	term_iri	mercury mg kg
+Q	mm	term_iri	mm
+Q	mm	unit_iri	millimeter
+Q	smolt_weight_g	term_iri	smolt weight
+Q	smolt_weight_g	unit_iri	gram
+Q	spawners_m	constraint_iri	spawners m
+Q	spawners_m	entity_iri	population
+Q	spawners_m	property_iri	spawner abundance
+Q	spawners_m	term_iri	spawner abundance
+Q	spawners_m	unit_iri	count
+Q	temp_c	term_iri	temperature c
+Q	total_weight_kg	term_iri	total weight
+Q	total_weight_kg	unit_iri	kilogram
+Q	water_depth_meters	term_iri	water depth
+Q	water_depth_meters	unit_iri	meter
+Q	water_temp_degC	term_iri	water temperature deg c
+Q	water_temp_degC	unit_iri	degree celsius
+Q	weight_m	constraint_iri	weight m
+Q	weight_m	entity_iri	weight m
+Q	weight_m	property_iri	weight m
+Q	weight_m	term_iri	weight m

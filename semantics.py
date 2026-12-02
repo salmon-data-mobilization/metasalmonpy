@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping
 from typing import Callable, Optional, Sequence
 import warnings
@@ -12,6 +13,7 @@ except ImportError as exc:  # pragma: no cover - import guard
 import re
 
 from .metadata import (
+    R_SPACE_CLASS,
     _is_review_iri,
     normalize_codes,
     normalize_dataset_meta,
@@ -91,6 +93,35 @@ def _clean_query(value: str) -> str:
     return value.strip()
 
 
+def _clean_measurement_text(value) -> str:
+    """Discovery's clean_query(): split camel case before cleaning separators."""
+    text = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", scalar_text(value))
+    return re.sub(rf"[._{R_SPACE_CLASS}]+", " ", text).strip(" ")
+
+
+_MEASUREMENT_PLACEHOLDER = re.compile(
+    rf"^[{R_SPACE_CLASS}]*(REVIEW REQUIRED|MISSING DESCRIPTION|MISSING METADATA)"
+    rf"[{R_SPACE_CLASS}]*:[{R_SPACE_CLASS}]*", re.I
+)
+
+
+def _strip_measurement_placeholder(value) -> str:
+    text = _MEASUREMENT_PLACEHOLDER.sub("", scalar_text(value))
+    text = re.sub(rf"^[{R_SPACE_CLASS}]*define what[{R_SPACE_CLASS}]+'?", "", text, flags=re.I)
+    text = re.sub(rf"'?[{R_SPACE_CLASS}]*means in table.*$", "", text, flags=re.I | re.S)
+    return _clean_measurement_text(text)
+
+
+def _measurement_description(row) -> str:
+    value = row.get("column_description")
+    # Keep the existing exclusion of draft IRIs and MISSING text. The new
+    # reader also skips R's REVIEW REQUIRED: placeholder before using a header.
+    if isinstance(value, str) and (value.upper().startswith("MISSING ") or _is_review_iri(value)):
+        return ""
+    text = scalar_text(value)
+    return "" if _MEASUREMENT_PLACEHOLDER.match(text) else _strip_measurement_placeholder(text)
+
+
 def _table_context_has(row, dictionary, pattern: str) -> bool:
     """Mirror R's ``context_has(table_context(row, dict), pattern)``.
 
@@ -122,29 +153,21 @@ def _table_context_has(row, dictionary, pattern: str) -> bool:
 
 
 def _measurement_query(
-    row, role: str, base_query: str, dictionary=None
+    row, role: str, base_query: str, dictionary=None, table_data=None
 ) -> tuple[str, str]:
-    column_text = _clean_query(
-        _first_non_empty(
-            row.get("column_label"),
-            row.get("column_name"),
-            base_query,
-        )
-    )
-    normalized = f"{column_text} {base_query}".lower()
-    count_like = _is_count_like_measurement(row, normalized)
+    name = _strip_measurement_placeholder(row.get("column_name"))
+    label = _strip_measurement_placeholder(row.get("column_label"))
+    count_like = _is_count_like_measurement(row, f"{name} {label} {base_query}".lower())
     if role == "unit":
-        if not _is_missing(row.get("unit_label")):
-            return _clean_query(row.get("unit_label")), "unit_label"
-        # A unit named at the end of the label or the name, read in that
-        # order, as metasalmon's extract_measurement_header_unit() reads them
-        # (hub item B-441, mirroring B-440).
-        for header in (row.get("column_label"), row.get("column_name")):
-            if _is_missing(header):
-                continue
-            suffix_unit, _stem = _trailing_unit_token(header)
-            if suffix_unit:
-                return suffix_unit, "unit_suffix"
+        unit = _strip_measurement_placeholder(row.get("unit_label"))
+        if unit:
+            return unit, "unit_label"
+        unit, basis = _extract_measurement_header_unit(row.get("column_label"), row.get("column_name"))
+        if unit:
+            return unit, basis
+        unit = _paired_unit_query_from_data(row.get("column_name"), table_data)
+        if unit:
+            return unit, "paired_unit"
         return ("count", "count_like_fallback") if count_like else ("", "missing_unit_context")
     if role == "constraint":
         # Mirror of R's constraint branch (present since era 0.1.7 but never
@@ -174,19 +197,7 @@ def _measurement_query(
         # do not form \b word boundaries, so they are split first (mirrors
         # metasalmon's measurement_role_query; a placeholder description
         # contributes nothing, exactly as R's desc_query does).
-        description = row.get("column_description")
-        modifier_text = re.sub(
-            r"[_.]",
-            " ",
-            " ".join(
-                (
-                    "" if _is_review_placeholder(description)
-                    else _scalar_text(description),
-                    _scalar_text(row.get("column_label")),
-                    _scalar_text(row.get("column_name")),
-                )
-            ).lower(),
-        )
+        modifier_text = f"{_measurement_description(row)} {label} {name}".lower()
         if re.search(r"\b(total|cumulative|sum)\b", modifier_text):
             return "total", "aggregation_evidence"
         if re.search(r"\b(mean|average)\b", modifier_text):
@@ -267,10 +278,7 @@ def _trailing_unit_token(text) -> tuple[str, list[str]]:
     query can leave the unit token out. Parenthesised text is ignored, and
     camel case splits, as metasalmon's ``clean_query()`` splits it.
     """
-    cleaned = re.sub(r"\([^)]*\)", " ", _scalar_text(text))
-    cleaned = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", cleaned)
-    cleaned = re.sub(r"[._]+", " ", cleaned)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip().lower()
+    cleaned = _clean_measurement_text(re.sub(r"\([^)]*\)", " ", scalar_text(text))).lower()
     tokens = [token for token in re.split(r"[^a-z0-9]+", cleaned) if token]
     # A name that is only a unit (`mm`) names no measurement to attach it to.
     if len(tokens) < 2:
@@ -295,15 +303,82 @@ def _trailing_unit_token(text) -> tuple[str, list[str]]:
     return unit, stem
 
 
-def _without_trailing_unit(text: str) -> str:
-    """A header query with its unit suffix left out: `fish_length_mm` is `fish length`.
+_IN_MEASUREMENT_UNIT = re.compile(
+    r"\bin\s+(square\s+met(?:er|re)s?|met(?:er|re)s?|centimet(?:er|re)s?|"
+    r"millimet(?:er|re)s?|degree\s+celsius|celsius|kilomet(?:er|re)\s+per\s+hour|"
+    r"km/h|cms|cumecs|m3/s)\b", re.ASCII
+)
 
-    The unit is what the unit query reads, not part of what is measured
-    (hub item B-441, mirroring metasalmon's B-440). A header with no unit the
-    reader recognizes is returned unchanged.
-    """
+
+def _normalize_measurement_unit_query(value) -> str:
+    """Read only the units R recognizes for discovery (not candidate comparison)."""
+    text = scalar_text(value).lower().replace("â", "").replace("°", " degree ").replace("³", "3")
+    text = _clean_measurement_text(re.sub(r"[^a-z0-9/ ]+", " ", _clean_measurement_text(text)))
+    if re.search(r"\b(degree\s*c|deg\s*c|celsius)\b", text):
+        return "degree celsius"
+    if text in {"cms", "cumec", "cumecs", "m3/s", "m3 s"}:
+        return "cubic meter per second"
+    if text in {"km/h", "km h", "kph"}:
+        return "kilometer per hour"
+    if re.fullmatch(r"square\s+met(?:er|re)s?|sq\s*m|m2", text):
+        return "square meter"
+    return next((name for pattern, name in _UNIT_SUFFIX_UNITS if pattern.fullmatch(text)), "")
+
+
+def _extract_measurement_header_unit(*headers) -> tuple[str, str]:
+    """Try every reader on the label before consulting the column name."""
+    for header in headers:
+        text = scalar_text(header)
+        pieces = [p.strip(" \t\r\n") for p in re.findall(r"\(([^)]{1,20})\)", text)]
+        last_piece = next((piece for piece in reversed(pieces) if piece), "")
+        unit = _normalize_measurement_unit_query(last_piece) or _normalize_measurement_unit_query(text)
+        if unit:
+            return unit, "unit_header"
+        cleaned = _clean_measurement_text(re.sub(r"\([^)]*\)", " ", text)).lower()
+        match = _IN_MEASUREMENT_UNIT.search(cleaned)
+        if match:
+            unit = _normalize_measurement_unit_query(match[1])
+            if unit:
+                return unit, "unit_header"
+        unit, _ = _trailing_unit_token(text)
+        if unit:
+            return unit, "unit_suffix"
+    return "", ""
+
+
+def _paired_unit_query_from_data(column_name, table_data) -> str:
+    """Read the most frequent raw unit in a Value column's sibling Unit column."""
+    name = "" if pd.isna(column_name) else str(column_name)
+    if not name.lower().endswith("value") or not isinstance(table_data, pd.DataFrame):
+        return ""
+    sibling = name[:-5].lower() + "unit"
+    for index, column in enumerate(table_data.columns):
+        if str(column).lower() == sibling:
+            counts = Counter(filter(None, map(scalar_text, table_data.iloc[:, index])))
+            if counts:
+                # Rank raw spellings before normalization: an unknown modal unit
+                # stays unresolved. Break ties by name in C order (PARITY row 3).
+                winner = min(counts, key=lambda value: (-counts[value], value))
+                return _normalize_measurement_unit_query(winner)
+            break
+    return ""
+
+
+def _normalize_measurement_header_query(value) -> str:
+    text = re.sub(r"\([^)]*\)", " ", _clean_measurement_text(value))
+    text = _clean_measurement_text(re.split(r"\s/\s", text, maxsplit=1, flags=re.ASCII)[0]).lower()
+    text = _IN_MEASUREMENT_UNIT.sub(" ", text)
     unit, stem = _trailing_unit_token(text)
-    return " ".join(stem) if unit else text
+    if unit:
+        text = " ".join(stem)
+    replacements = {"temp": "temperature", "spd": "speed", "dir": "direction",
+                    "max": "maximum", "min": "minimum", "grnd": "ground"}
+    text = re.sub(r"\b(temp|spd|dir|max|min|grnd)\b", lambda m: replacements[m[0]], text, flags=re.ASCII)
+    for phrase, query in (("total rain", "rainfall"), ("total snow", "snowfall"),
+                          ("water level", "water level"), ("discharge", "discharge")):
+        if re.search(rf"\b{phrase}\b", text, flags=re.ASCII):
+            return query
+    return _clean_measurement_text(text)
 
 
 def _is_count_like_measurement(row, text: str) -> bool:
@@ -1161,7 +1236,8 @@ def _semantic_flag_role_collisions(suggestions_df: pd.DataFrame) -> pd.DataFrame
     return suggestions_df.drop(columns=["_candidate_label_norm", "_collision_key"])
 
 
-def _semantic_discover_targets(dictionary, codes_df, table_df, dataset_df) -> list:
+def _semantic_discover_targets(dictionary, codes_df, table_df, dataset_df,
+                               resource_lookup=None, default_df=None) -> list:
     """The semantic targets of a dictionary and its metadata, one per unfilled slot.
 
     Measurement columns in every dictionary role, controlled non-measurement
@@ -1181,25 +1257,17 @@ def _semantic_discover_targets(dictionary, codes_df, table_df, dataset_df) -> li
         if row.get("column_role") != "measurement":
             continue
 
-        description = row.get("column_description")
-        if (
-            isinstance(description, str)
-            and (description.upper().startswith("MISSING ") or _is_review_iri(description))
-        ):
-            description = pd.NA
-        query = _clean_query(
-            _first_non_empty(
-                description,
-                row.get("column_label"),
-                row.get("column_name"),
-            )
-        )
-        if _is_missing(description):
-            # A query read from the label or the name leaves out the unit
-            # suffix the unit query reads, so `fish_length_mm` searches for
-            # `fish length` (hub item B-441, mirroring metasalmon's B-440). A
-            # description is the user's own words and is searched as written.
-            query = _without_trailing_unit(query)
+        query = _measurement_description(row)
+        if not query:
+            header = (_strip_measurement_placeholder(row.get("column_label"))
+                      or _strip_measurement_placeholder(row.get("column_name")))
+            query = _normalize_measurement_header_query(header)
+        if not query:
+            continue
+        data = default_df
+        table_id = row.get("table_id")
+        if resource_lookup is not None and not pd.isna(table_id) and str(table_id):
+            data = resource_lookup.get(str(table_id), default_df)
         for col_name, role_name in ROLE_MAP.items():
             if col_name not in dictionary.columns:
                 continue
@@ -1210,6 +1278,7 @@ def _semantic_discover_targets(dictionary, codes_df, table_df, dataset_df) -> li
                 role_name,
                 query,
                 dictionary=dictionary,
+                table_data=data,
             )
             if not role_query.strip():
                 # Mirror R's discovery: a role whose query shaper found no
@@ -1537,7 +1606,8 @@ def suggest_semantics(
             dictionary.attrs["dwc_mappings"] = pd.DataFrame()
         return dictionary
 
-    targets = _semantic_discover_targets(dictionary, codes_df, table_df, dataset_df)
+    targets = _semantic_discover_targets(dictionary, codes_df, table_df, dataset_df,
+                                         resource_lookup=resource_lookup, default_df=default_df)
 
     targets_df = pd.DataFrame(targets)
     suggestion_rows = []

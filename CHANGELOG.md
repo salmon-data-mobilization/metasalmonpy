@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* Measurement searches now read headers the way metasalmon does (B-446). `fish_length_in_metres` searches for `fish length` and the unit `meter`. A unit can also come from parentheses, a whole header, or a paired unit column in the same table. A `REVIEW REQUIRED:` description no longer becomes the search text. Inferred spatial extents use R's coordinate spelling, including `60` rather than `60.0` in a longitude review note.
+
 * **`create_sdp()` now reads a unit at the end of a column name, leaves
   administrative dates out of temporal coverage, and flags all-positive
   western longitudes.** Hub queue item **B-441**, the metasalmonpy half of

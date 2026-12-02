@@ -1,0 +1,51 @@
+case,table_id,column_name,variable,unit
+headers,trawl,fishWeightKg,fish weight,kilogram
+headers,trawl,forkLengthCm,fork length,centimeter
+headers,trawl,body_mass_kg,body mass,kilogram
+headers,trawl,water_depth_meters,water depth,meter
+headers,trawl,fork_length_cm,fork length,centimeter
+headers,trawl,length_mm,length,millimeter
+headers,trawl,mm,mm,millimeter
+headers,trawl,total_weight_kg,total weight,kilogram
+headers,trawl,mean_length_mm,mean length,millimeter
+headers,trawl,temp_c,temperature c,
+headers,trawl,water_temp_degC,water temperature deg c,degree celsius
+headers,trawl,flow_cms,flow cms,
+headers,trawl,area_m2,area m2,
+headers,trawl,length_in_metres,length,meter
+headers,trawl,egg_diameter_mm,egg diameter,millimeter
+headers,trawl,girth_cm,girth,centimeter
+headers,trawl,smolt_weight_g,smolt weight,gram
+headers,trawl,fish_number_length_mm,count,millimeter
+headers,trawl,catch_kg,catch,kilogram
+headers,trawl,gauge_height_m,gauge height,meter
+headers,trawl,fish_length_in_metres,fish length,meter
+headers,trawl,Water temp (°C),water temperature,degree celsius
+headers,trawl,Runoff (m³/s),runoff,cubic meter per second
+headers,trawl,Surface area in square metres,surface area,square meter
+headers,trawl,Wind spd in km/h,wind speed,kilometer per hour
+headers,trawl,max_grnd_spd,maximum ground speed,
+headers,trawl,min_wind_dir,minimum wind direction,
+headers,trawl,daily_total_rain,rainfall,
+headers,trawl,daily_total_snow,snowfall,
+headers,trawl,Instantaneous water level (cm) / benchmark,water level,centimeter
+headers,trawl,Max discharge / flow estimate,discharge,
+metadata,survey,depth_cm,river depth,centimeter
+metadata,survey,width_cm,channel width,feet
+metadata,survey,height_cm,gauge height,centimeter
+metadata,survey,length_mm,fork length,centimeter
+metadata,survey,fish_weight_g,fish weight,gram
+metadata,survey,mass_kg,mass,kilogram
+metadata,survey,depth_mm,Measured depth (main channel) in metre units,meter
+metadata,survey,speed_cms,cms,cubic meter per second
+metadata,survey,river_width_mm,river width,centimeter
+metadata,survey,speedValue,speed value,kilometer per hour
+paired,north,depthValue,depth value,centimeter
+paired,north,lengthValue,length,centimeter
+paired,north,heightValue,height,feet
+paired,north,fishCountValue,count,kilogram
+paired,north,unknownValue,unknown value,
+paired,north,emptyValue,empty value,
+paired,north,massValue,mass value,kilogram
+paired,south,depthValue,depth value,meter
+paired,south,widthValue,width value,
