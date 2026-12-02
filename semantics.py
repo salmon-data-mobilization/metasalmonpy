@@ -198,7 +198,7 @@ def _measurement_query(
         # metasalmon's measurement_role_query; a placeholder description
         # contributes nothing, exactly as R's desc_query does).
         description = row.get("column_description")
-        desc_query = "" if _is_review_placeholder(description) else _strip_measurement_placeholder(description)
+        desc_query = "" if _MEASUREMENT_PLACEHOLDER.match(scalar_text(description)) else _strip_measurement_placeholder(description)
         modifier_text = f"{desc_query} {label} {name}".lower()
         if re.search(r"\b(total|cumulative|sum)\b", modifier_text):
             return "total", "aggregation_evidence"

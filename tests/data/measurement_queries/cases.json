@@ -63,7 +63,8 @@
         "width": {"term_iri": "https://example.org/width", "column_description": "Review: mean of three passes"},
         "height": {"column_description": "REVIEW REQUIRED: mean of three passes"},
         "length": {"column_description": "MISSING DESCRIPTION: mean of three passes"},
-        "mass": {"column_description": "MISSING METADATA: mean of three passes"}
+        "mass": {"column_description": "MISSING METADATA: mean of three passes"},
+        "velocity": {"term_iri": "https://example.org/velocity", "column_description": "\u00a0REVIEW REQUIRED: mean"}
       }
     }
   },
@@ -91,6 +92,20 @@
     "south": {
       "measurements": {"depthValue": null, "widthValue": null},
       "units": {"DEPTHunit": ["mm", "m", "m", null, " "]}
+    },
+    "unit_ties": {
+      "measurements": {
+        "massValue": null,
+        "readingValue": null,
+        "distanceValue": null,
+        "weightValue": null
+      },
+      "units": {
+        "massUnit": ["g", "KG", "g", "KG", null],
+        "readingUnit": ["°C", "m", "°C", "m", null],
+        "distanceUnit": ["mm", "m", "cm", null, null],
+        "weightUnit": ["kg", "KG", "kg", "KG", null]
+      }
     }
   }
 }
