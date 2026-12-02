@@ -31,6 +31,7 @@
         "min_wind_dir": null,
         "daily_total_rain": null,
         "daily_total_snow": null,
+        "total rainé": null,
         "Instantaneous water level (cm) / benchmark": null,
         "Max discharge / flow estimate": null
       }
@@ -52,6 +53,17 @@
       },
       "units": {
         "speedUnit": ["kph", "kph", "kph", null, " "]
+      }
+    }
+  },
+  "modifier_descriptions": {
+    "observations": {
+      "measurements": {
+        "depth": {"term_iri": "https://example.org/depth", "column_description": "Missing days were filled with the mean"},
+        "width": {"term_iri": "https://example.org/width", "column_description": "Review: mean of three passes"},
+        "height": {"column_description": "REVIEW REQUIRED: mean of three passes"},
+        "length": {"column_description": "MISSING DESCRIPTION: mean of three passes"},
+        "mass": {"column_description": "MISSING METADATA: mean of three passes"}
       }
     }
   },

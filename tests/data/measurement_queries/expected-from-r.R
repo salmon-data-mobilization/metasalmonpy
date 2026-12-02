@@ -2,7 +2,7 @@
 # Run from the Python repo root with metasalmon's dev dependencies installed:
 #   Rscript --vanilla tests/data/measurement_queries/expected-from-r.R <R checkout> [output.csv]
 # Without an output path, print to stdout. The fixture was measured at R main
-# a0d00db1eeabfff03fd87fb8d8816c8fe5e04a37, via the public suggest_semantics().
+# 8459be7200c3d4f5073cdba4b377f84154af9649, via the public suggest_semantics().
 # The headers start with the B-441 discovery probe's 20 names. Force the role
 # as that probe did, to test measurement queries independently of inference.
 
@@ -51,7 +51,8 @@ measure_queries <- function(metasalmon_src, output = stdout()) {
         }
         rows[[length(rows) + 1L]] <- tibble::tibble(
           case = case, table_id = table_id, column_name = column,
-          variable = role_query("term_iri"), unit = role_query("unit_iri")
+          variable = role_query("term_iri"), unit = role_query("unit_iri"),
+          statistical_modifier = role_query("statistical_modifier_iri")
         )
       }
     }

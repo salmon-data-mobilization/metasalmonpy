@@ -197,7 +197,9 @@ def _measurement_query(
         # do not form \b word boundaries, so they are split first (mirrors
         # metasalmon's measurement_role_query; a placeholder description
         # contributes nothing, exactly as R's desc_query does).
-        modifier_text = f"{_measurement_description(row)} {label} {name}".lower()
+        description = row.get("column_description")
+        desc_query = "" if _is_review_placeholder(description) else _strip_measurement_placeholder(description)
+        modifier_text = f"{desc_query} {label} {name}".lower()
         if re.search(r"\b(total|cumulative|sum)\b", modifier_text):
             return "total", "aggregation_evidence"
         if re.search(r"\b(mean|average)\b", modifier_text):
@@ -357,7 +359,7 @@ def _paired_unit_query_from_data(column_name, table_data) -> str:
             counts = Counter(filter(None, map(scalar_text, table_data.iloc[:, index])))
             if counts:
                 # Rank raw spellings before normalization: an unknown modal unit
-                # stays unresolved. Break ties by name in C order (PARITY row 3).
+                # stays unresolved. Break ties by Unicode codepoint, not locale.
                 winner = min(counts, key=lambda value: (-counts[value], value))
                 return _normalize_measurement_unit_query(winner)
             break
@@ -376,7 +378,7 @@ def _normalize_measurement_header_query(value) -> str:
     text = re.sub(r"\b(temp|spd|dir|max|min|grnd)\b", lambda m: replacements[m[0]], text, flags=re.ASCII)
     for phrase, query in (("total rain", "rainfall"), ("total snow", "snowfall"),
                           ("water level", "water level"), ("discharge", "discharge")):
-        if re.search(rf"\b{phrase}\b", text, flags=re.ASCII):
+        if re.search(rf"\b{phrase}\b", text):
             return query
     return _clean_measurement_text(text)
 

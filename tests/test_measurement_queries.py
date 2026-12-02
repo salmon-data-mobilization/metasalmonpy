@@ -12,7 +12,9 @@ from metasalmonpy import infer_dictionary, suggest_semantics, write_semantic_rev
 
 FIXTURES = Path(__file__).parent / "data" / "measurement_queries"
 CASES = json.loads((FIXTURES / "cases.json").read_text(encoding="utf-8"))
-ROLE_FOR_FIELD = {"term_iri": "variable", "unit_iri": "unit"}
+ROLE_FOR_FIELD = {
+    "term_iri": "variable", "unit_iri": "unit", "statistical_modifier_iri": "statistical_modifier"
+}
 
 
 @pytest.fixture(params=CASES, ids=list(CASES))
@@ -34,7 +36,7 @@ def query_case(request):
 
     with (FIXTURES / "expected.csv").open(encoding="utf-8", newline="") as file:
         expected = {
-            (row["table_id"], row["column_name"]): (row["variable"], row["unit"])
+            (row["table_id"], row["column_name"]): {role: row[role] for role in ROLE_FOR_FIELD.values()}
             for row in csv.DictReader(file)
             if row["case"] == request.param
         }
@@ -58,25 +60,25 @@ def recording_search():
 
 
 def assert_queries(targets, searched, expected):
-    actual = {key: ["", ""] for key in expected}
+    actual = {key: dict.fromkeys(ROLE_FOR_FIELD.values(), "") for key in expected}
     for target in targets:
         field = target["target_sdp_field"]
         if target["target_scope"] != "column" or field not in ROLE_FOR_FIELD:
             continue
         key = (target["table_id"], target["column_name"])
-        index = 0 if field == "term_iri" else 1
-        assert not actual[key][index], (key, field)
+        role = ROLE_FOR_FIELD[field]
+        assert not actual[key][role], (key, field)
         assert target["search_query"], (key, field)
-        assert target["search_role"] == ROLE_FOR_FIELD[field], (key, field)
-        actual[key][index] = target["search_query"]
-    assert {key: tuple(pair) for key, pair in actual.items()} == expected
+        assert target["search_role"] == role, (key, field)
+        actual[key][role] = target["search_query"]
+    assert actual == expected
     # Keys in the target payload show which table each lookup is for. The
     # injected search proves these are the lookups actually sent, with no
     # extra queries for the empty slots. Order and deduplication are irrelevant.
     assert searched == {
         (role, query)
-        for pair in expected.values()
-        for role, query in zip(ROLE_FOR_FIELD.values(), pair)
+        for roles in expected.values()
+        for role, query in roles.items()
         if query
     }
 
