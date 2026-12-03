@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.6.1
+
+Joint patch with metasalmon 0.6.1. `find_terms()` reports unsupported sources
+without hiding supported hits. Measurement names such as `fish_length_in_metres`
+now produce the same variable and unit queries in both packages.
+
 * Measurement searches now read headers the way metasalmon does (B-446). `fish_length_in_metres` searches for `fish length` and the unit `meter`. A unit can also come from parentheses, a whole header, or a paired unit column in the same table. If raw unit spellings tie for most frequent, both SDKs choose the first in Unicode codepoint order, regardless of locale. Unit targets can now report `unit_header` or `paired_unit` in `target_query_basis`. A `REVIEW REQUIRED:` description no longer becomes the search text. Inferred spatial extents use R's coordinate spelling, including `60` rather than `60.0` in a longitude review note.
 
 * **`create_sdp()` now reads a unit at the end of a column name, leaves
