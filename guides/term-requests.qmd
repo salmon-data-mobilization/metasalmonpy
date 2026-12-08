@@ -57,7 +57,7 @@ fields remain missing because a commons concept is not a dataset column.
 
 Only open, unheld gaps explicitly targeted to SMN or GCDFO reach the dry-run
 preview. Proposed or rejected gaps, blocked or contested gaps, gaps needing
-evidence, do-not-mint declarations, and unsupported targets remain held.
+evidence, do-not-mint declarations, and unsupported targets remain held. A gap with `mint_target: profile` stays visible with the hold reason `profile-target`.
 `scope`, `scope_overrides`, and `ask` cannot reopen them or redirect a commons
 declaration. Request bodies cite the concept card and retain its draft note;
 they leave the definition and term type to a curator. No term IRI is chosen.
