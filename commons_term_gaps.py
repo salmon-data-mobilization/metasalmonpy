@@ -26,7 +26,7 @@ _ENUMS = {
     "context": {"biology", "ecology", "population-structure", "assessment", "management-governance", "data-informatics"},
     "registry": {"smn", "gcdfo", "psc-cv", "external"},
     "status": {"no-term", "wrong-granularity", "contested"},
-    "mint_target": {"smn", "gcdfo", "psc-cv", "new-scheme", "do-not-mint", "undecided"},
+    "mint_target": {"smn", "gcdfo", "psc-cv", "profile", "new-scheme", "do-not-mint", "undecided"},
     "state": {"open", "proposed", "rejected"},
     "card_status": {"draft", "stable", "deprecated"},
 }
@@ -94,6 +94,8 @@ def _commons_hold_reason(row: dict) -> str:
         reasons.append("rejected")
     if row["mint_target"] == "do-not-mint":
         reasons.append("do-not-mint")
+    if row["mint_target"] == "profile":
+        reasons.append("profile-target")
     if row["blocked_by"]:
         reasons.append("blocked")
     if row["conflicts"] is not None:

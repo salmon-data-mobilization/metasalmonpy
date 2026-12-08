@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* The Commons gap reader accepts `mint_target: profile` and holds the row as `profile-target`, so it does not produce a term request or prevent other gaps from being routed.
+
 ## 0.6.1
 
 Joint patch with metasalmon 0.6.1. `find_terms()` reports unsupported sources
