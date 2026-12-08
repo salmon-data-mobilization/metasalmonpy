@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.6.2
+
+Joint patch with metasalmon 0.6.2. The Commons gap reader holds a
+`mint_target: profile` gap as `profile-target`.
+
 * The Commons gap reader accepts `mint_target: profile` and holds the row as `profile-target`, so it does not produce a term request or prevent other gaps from being routed.
 
 ## 0.6.1

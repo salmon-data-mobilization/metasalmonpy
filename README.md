@@ -16,7 +16,7 @@ Install the released package from its tagged source archive:
 
 ```bash
 python -m pip install \
-  "metasalmonpy @ https://github.com/salmon-data-mobilization/metasalmonpy/archive/refs/tags/v0.6.1.tar.gz"
+  "metasalmonpy @ https://github.com/salmon-data-mobilization/metasalmonpy/archive/refs/tags/v0.6.2.tar.gz"
 ```
 
 The package version is a claim of behavioural parity with metasalmon; see the
