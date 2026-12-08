@@ -76,7 +76,7 @@ quartodoc:
   dir: reference
   title: "API reference"
   package: metasalmonpy
-  version: "0.6.1"
+  version: "0.6.2"
   parser: numpy
   css: reference/_styles-quartodoc.css
   options:

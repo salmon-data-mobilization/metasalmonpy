@@ -28,8 +28,8 @@ violation like a failing test.
    matches the metasalmon version whose functionality it actually delivers.
    When a metasalmon release ships, mirror the work and bump this package to
    the same number.
-3. **Current honest state:** this package is at **0.6.1** and metasalmon is at
-   **0.6.1** for the joint patch, so **no catch-up window is open.** The bumps
+3. **Current honest state:** this package is at **0.6.2** and metasalmon is at
+   **0.6.2** for the joint patch, so **no catch-up window is open.** The bumps
    merge Python first; the tags are separate from the bumps. The
    `0.4.0 → 0.5.0` window (roadmap stream S5) closed 2026-09-16, by
    hub queue **B-153**; the earlier `0.2.2 → 0.4.0` one (S10 plus the S3
