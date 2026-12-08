@@ -118,6 +118,19 @@ class CommonsTermGapTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "commons_gaps"):
             render_ontology_term_request(tampered, scope="smn")
 
+    def test_profile_gap_is_held_without_changing_adjacent_registry_routes(self):
+        gaps = detect_semantic_term_gaps(commons_gaps=FIXTURES / "profile-mixed.json")
+        self.assertEqual(gaps["commons_mint_target"].tolist(), ["smn", "profile", "gcdfo"])
+        self.assertEqual(gaps["commons_hold_reason"].tolist(), ["", "profile-target", ""])
+        requests = render_ontology_term_request(gaps, ask=False)
+        self.assertEqual(requests["request_scope"].tolist(), ["smn", "skip", "gcdfo"])
+        self.assertTrue(pd.isna(requests["ontology_repo"].iloc[1]))
+        self.assertEqual(requests["ontology_repo"].iloc[[0, 2]].tolist(), [
+            "salmon-data-mobilization/salmon-domain-ontology", "dfo-pacific-science/dfo-salmon-ontology",
+        ])
+        preview = submit_term_request_issues(requests, dry_run=True)
+        self.assertEqual(preview["request_scope"].tolist(), ["smn", "gcdfo"])
+
     def test_drafts_cite_commons_without_fake_dataset_and_dry_run_has_no_network(self):
         gaps = detect_semantic_term_gaps(commons_gaps=FIXTURES / "register-excerpt.json")
         labels = [" custom ", "", " custom "]
@@ -155,7 +168,7 @@ class CommonsTermGapTests(unittest.TestCase):
                 detect_semantic_term_gaps(commons_gaps=fixture, **kwargs)
         base = _export()[0]
         for change in (
-            {"registry": "invalid"}, {"status": "minted"}, {"mint_target": "profile"},
+            {"registry": "invalid"}, {"status": "minted"}, {"mint_target": "invalid"},
             {"state": "minted"}, {"state": "proposed"}, {"state": "rejected"},
             {"card_status": "unknown"}, {"context": "unknown"}, {"verified": "false"},
             {"concept": 2}, {"note": "short"}, {"blocked_by": None},
