@@ -1,16 +1,16 @@
 {
   "packet_version": "semantic-review-packet/1.0",
-  "packet_id": "a24e6f66410243dc2d9d17a1176bbdee9eb299d4310ada5d5e4ad9d38281ab25",
+  "packet_id": "5075eaae6a08f9b3e09778549f35c66c96c9fa62b1e791192e9ecd2ff7e43616",
   "pass": 1,
   "parent_packet_id": null,
   "producer": {
     "implementation": "metasalmon",
-    "version": "0.5.0",
+    "version": "0.6.1",
     "function": "write_semantic_review_packet"
   },
   "pins": {
     "sdp_profile": {
-      "version": "sdp-0.3.2",
+      "version": "sdp-0.3.3",
       "source": "vendored"
     },
     "ontologies": {

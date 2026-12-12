@@ -142,16 +142,16 @@ class EraInferenceTests(unittest.TestCase):
 
     def test_blank_spec_version_follows_the_profile_rules(self):
         # v0.1.7 replaced the frozen "sdp-0.1.0" literal with the vendored
-        # profile version; metasalmon main's .ms_sdp_profile_version()
-        # returns "sdp-0.3.2" since hub item B-198, from the same bundle both
-        # mirrors vendor since B-199.
+        # profile version; metasalmon's .ms_sdp_profile_version() returns
+        # "sdp-0.3.3" since hub item B-443, from the same bundle both mirrors
+        # vendor since B-444.
         from metasalmonpy.metadata import (
             SDP_PROFILE_VERSION,
             infer_dataset_metadata_from_resources,
         )
         from metasalmonpy.package_io import _fill_review_placeholders
 
-        self.assertEqual(SDP_PROFILE_VERSION, "sdp-0.3.2")
+        self.assertEqual(SDP_PROFILE_VERSION, "sdp-0.3.3")
         inferred = infer_dataset_metadata_from_resources(
             {"t": pd.DataFrame({"count": [1, 2]})}
         )

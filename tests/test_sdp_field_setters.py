@@ -1523,8 +1523,9 @@ def test_a_setter_patch_produces_the_descriptor_a_rebuild_would(
 # ``license`` recommended rather than required (smn-data-pkg pull request 12;
 # Brett, 2026-09-26: most datasets assign none), so a blank licence states that
 # none was granted. This package reads the requirement from its SDP schema
-# bundle, and since hub item B-199 the bundle it ships is ``sdp-0.3.2``'s, in
-# which the licence is optional. So these tests read the shipped bundle. Until
+# bundle, and since hub item B-199 the bundle it ships is ``sdp-0.3.2``'s
+# (``sdp-0.3.3``'s since B-444), in which the licence is optional. So these
+# tests read the shipped bundle. Until
 # then they served one whose licence field read the way that pull request
 # writes it, because the bundle and the pin move only together and only from a
 # release tag; that stand-in retired with the re-vendor, as it said it would.
