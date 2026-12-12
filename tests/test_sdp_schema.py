@@ -1,10 +1,10 @@
 """The vendored SDP schema bundle and the contract identifiers it carries.
 
 The bundle under ``data/schema`` and ``data/profiles`` is a byte-for-byte copy
-of the ``sdp-0.3.2`` git tag of ``salmon-data-mobilization/smn-data-pkg``,
-which is also what metasalmon vendors since its hub item B-198: the SHA-256 of
+of the ``sdp-0.3.3`` git tag of ``salmon-data-mobilization/smn-data-pkg``,
+which is also what metasalmon vendors since its hub item B-443: the SHA-256 of
 every file in ``data/sdp-bundle-manifest.json`` equals the one in metasalmon's
-``inst/extdata/sdp-bundle-manifest.json`` (hub item B-199). It is deliberately
+``inst/extdata/sdp-bundle-manifest.json`` (hub items B-199 and B-444). It is deliberately
 taken from the release tag, not from that repository's ``main``: the pin and
 the bundle must hold the same bytes, and sdp-0.3.0 itself removed
 ``methods.schema.json`` from the specification.
@@ -51,11 +51,11 @@ def _copy_vendored_bundle(destination: Path) -> Path:
 def test_the_profile_version_is_read_from_the_vendored_bundle():
     # Not a constant in Python source: a profile bump is a bundle swap. The
     # 0.1.7 register row recorded exactly this as its retirement condition.
-    assert sdp_schema.sdp_profile_version() == "sdp-0.3.2"
+    assert sdp_schema.sdp_profile_version() == "sdp-0.3.3"
     assert SDP_PROFILE_VERSION == sdp_schema.sdp_profile_version()
 
     rules = sdp_schema.vendored_path(sdp_schema.SDP_RULES_PATH)
-    assert rules.read_text(encoding="utf-8").splitlines()[0] == "version: sdp-0.3.2"
+    assert rules.read_text(encoding="utf-8").splitlines()[0] == "version: sdp-0.3.3"
 
 
 def test_a_bundle_with_no_version_key_raises_rather_than_guessing(tmp_path, monkeypatch):
@@ -263,11 +263,12 @@ def test_the_remote_base_url_is_pinned_to_the_spec_tag_not_to_main():
     Tracking ``main`` meant every upstream spec release broke networked
     schema loads (sdp-0.3.0 deleted ``methods.schema.json`` and the remote
     fetch 404ed). The pin, the vendored bundle, and the profile version must
-    all name the same spec era — PARITY.md rows 27 and 38. ``sdp-0.3.2`` is
+    all name the same spec era — PARITY.md rows 27 and 38. ``sdp-0.3.2`` was
     the first release carrying the Q-51 ruling, and Brett ruled on 2026-09-23
     that the pin names a tag rather than a commit (hub items B-198 and B-199).
+    It names ``sdp-0.3.3`` since hub items B-443 and B-444.
     """
-    assert sdp_schema.SDP_SPEC_TAG == "sdp-0.3.2"
+    assert sdp_schema.SDP_SPEC_TAG == "sdp-0.3.3"
     assert sdp_schema.DEFAULT_SDP_SCHEMA_BASE_URL.endswith("/" + sdp_schema.SDP_SPEC_TAG)
     assert sdp_schema.sdp_profile_version() == sdp_schema.SDP_SPEC_TAG
 
@@ -278,7 +279,7 @@ def test_the_base_url_and_source_are_read_at_call_time(monkeypatch):
     monkeypatch.setenv("METASALMONPY_SDP_SCHEMA_BASE_URL", "https://example.org/bundle")
     assert sdp_schema.default_sdp_schema_base_url() == "https://example.org/bundle"
     monkeypatch.delenv("METASALMONPY_SDP_SCHEMA_BASE_URL")
-    assert sdp_schema.default_sdp_schema_base_url().endswith("/sdp-0.3.2")
+    assert sdp_schema.default_sdp_schema_base_url().endswith("/sdp-0.3.3")
     monkeypatch.setenv("METASALMONPY_SDP_SCHEMA_SOURCE", "vendored")
     assert sdp_schema.default_sdp_schema_source() == "vendored"
 
@@ -295,8 +296,8 @@ def test_a_successful_remote_fetch_is_used_and_cached():
     try:
         schema = sdp_schema.load_sdp_schema(fetch_fn=fetcher)
         assert schema["source"] == "remote"
-        assert schema["version"] == "sdp-0.3.2"
-        assert calls and calls[0][0].endswith("/sdp-0.3.2")
+        assert schema["version"] == "sdp-0.3.3"
+        assert calls and calls[0][0].endswith("/sdp-0.3.3")
         # Cached per process: a second call does not fetch again.
         sdp_schema.load_sdp_schema(fetch_fn=fetcher)
         assert len(calls) == 1
@@ -401,7 +402,7 @@ def test_the_rules_scanner_reads_top_level_scalars_without_pyyaml():
     scalars = sdp_schema._rules_scalars(
         sdp_schema.vendored_path(sdp_schema.SDP_RULES_PATH).read_text(encoding="utf-8")
     )
-    assert scalars["version"] == "sdp-0.3.2"
+    assert scalars["version"] == "sdp-0.3.3"
     assert scalars["profile"] == sdp_schema.SDP_PROFILE_URL
     # Nested keys are not top-level scalars and must not be picked up.
     assert "id" not in scalars
@@ -699,7 +700,7 @@ def test_a_dataset_declaring_a_different_spec_version_warns_and_keeps_both(tmp_p
             path=str(destination),
         )
     descriptor = json.loads((destination / "datapackage.json").read_text(encoding="utf-8"))
-    assert descriptor["sdp"]["specVersion"] == "sdp-0.3.2"
+    assert descriptor["sdp"]["specVersion"] == "sdp-0.3.3"
     dataset = (destination / "metadata" / "dataset.csv").read_text(encoding="utf-8")
     assert "sdp-0.1.0" in dataset
 
@@ -805,6 +806,117 @@ def test_a_patch_level_spec_version_difference_is_a_message_and_a_minor_one_a_wa
         _write_declaring(loaded, tmp_path / "same")
     assert [str(warning.message) for warning in recorded] == []
     assert "SDP schema is" not in capsys.readouterr().out
+
+
+def test_a_package_written_at_sdp_0_3_2_validates_under_the_current_pin_and_rewriting_it_informs(
+    tmp_path, capsys
+):
+    """A package stamped ``sdp-0.3.2`` still validates, and a rewrite only notes it.
+
+    The twin of metasalmon's test of the same name (hub items B-443 and B-444).
+    Both packages moved the pin from ``sdp-0.3.2`` to ``sdp-0.3.3``, and every
+    package either wrote at the old pin declares ``sdp-0.3.2`` in
+    ``metadata/dataset.csv`` and in ``datapackage.json``. A patch release keeps
+    the ``v0.3`` profile, so such a package must pass strict validation
+    unchanged, and rewriting it must print the patch-release note rather than
+    warn. The test above derives both versions from the loaded one; this one
+    names the version those packages carry.
+
+    metasalmon uses its Fraser coho gold standard with the two version strings
+    set back. This package does not ship that example (PARITY.md row 46), so it
+    uses the shipped 30-row example, which both packages ship and which passes
+    strict validation with zero issues (``tests/test_example_round_trip.py``),
+    written under the current pin and with the same two strings set back.
+
+    *Retires when:* the pin leaves the ``v0.3`` profile. A minor release names
+    a different profile, so rewriting warns by design, and whether an
+    ``sdp-0.3.2`` package still validates is a question for that release.
+    """
+    from metasalmonpy import (
+        read_salmon_datapackage,
+        validate_salmon_datapackage,
+        write_salmon_datapackage,
+    )
+    from metasalmonpy.metadata import read_sdp_csv
+
+    old = "sdp-0.3.2"
+    loaded = sdp_schema.sdp_profile_version()
+    assert loaded != old
+    assert sdp_schema._sdp_same_minor_version(old, loaded)
+
+    shipped = Path(sdp_schema.__file__).resolve().parent / "data"
+    package = tmp_path / "written-at-sdp-0.3.2"
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        write_salmon_datapackage(
+            resources={
+                "nuseds_fraser_coho": read_sdp_csv(
+                    shipped / "nuseds-fraser-coho-sample.csv"
+                )
+            },
+            dataset_meta=read_sdp_csv(shipped / "dataset.csv"),
+            table_meta=read_sdp_csv(shipped / "tables.csv"),
+            dict_df=read_sdp_csv(shipped / "column_dictionary.csv"),
+            codes=read_sdp_csv(shipped / "codes.csv"),
+            path=str(package),
+            overwrite=True,
+        )
+    capsys.readouterr()
+
+    # Byte-level substitution, so nothing else in either file moves. Each file
+    # carries the loaded version exactly once.
+    for relative in ("metadata/dataset.csv", "datapackage.json"):
+        path = package / relative
+        raw = path.read_bytes()
+        assert raw.count(loaded.encode("ascii")) == 1, relative
+        path.write_bytes(raw.replace(loaded.encode("ascii"), old.encode("ascii"), 1))
+    dataset = pd.read_csv(
+        package / "metadata" / "dataset.csv", dtype=str, keep_default_na=False
+    )
+    assert dataset["spec_version"].tolist() == [old]
+    descriptor = json.loads((package / "datapackage.json").read_text(encoding="utf-8"))
+    assert descriptor["sdp"]["specVersion"] == old
+
+    # Validation reads neither version, so the package passes with zero issues
+    # and prints no spec-version note or warning.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = validate_salmon_datapackage(str(package), require_iris=True)
+    assert len(result["issues"]) == 0
+    assert len(result["semantic_validation"]["issues"]) == 0
+    assert "SDP schema is" not in capsys.readouterr().out
+
+    # Rewriting it: a note naming the patch release, no warning, and the
+    # rewritten package carries both values and still validates.
+    read_back = read_salmon_datapackage(str(package))
+    assert read_back["dataset"]["spec_version"].tolist() == [old]
+    rewritten = tmp_path / "rewritten"
+    with warnings.catch_warnings(record=True) as recorded:
+        warnings.simplefilter("always")
+        write_salmon_datapackage(
+            resources=read_back["resources"],
+            dataset_meta=read_back["dataset"],
+            table_meta=read_back["tables"],
+            dict_df=read_back["dictionary"],
+            codes=read_back["codes"],
+            path=str(rewritten),
+            overwrite=True,
+        )
+    assert [str(warning.message) for warning in recorded] == []
+    printed = capsys.readouterr().out
+    assert "a patch release of the same profile" in printed
+    assert repr(old) in printed and repr(loaded) in printed
+    written = pd.read_csv(
+        rewritten / "metadata" / "dataset.csv", dtype=str, keep_default_na=False
+    )
+    assert written["spec_version"].tolist() == [old]
+    descriptor = json.loads((rewritten / "datapackage.json").read_text(encoding="utf-8"))
+    assert descriptor["sdp"]["specVersion"] == loaded
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = validate_salmon_datapackage(str(rewritten), require_iris=True)
+    assert len(result["issues"]) == 0
+    assert len(result["semantic_validation"]["issues"]) == 0
 
 
 def test_sdp_versions_that_differ_only_in_the_patch_number_name_one_profile():

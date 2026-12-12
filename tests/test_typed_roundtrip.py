@@ -19,7 +19,14 @@ exactly that line, from ``sdp-0.3.0`` to ``sdp-0.3.2``, and was byte-idempotent
 on the second pass, and this package's round trip then wrote all six files
 byte for byte as R did. ``metadata/dataset.csv`` still declares ``sdp-0.3.0``,
 because both writers keep a declared version: this is a package stamped
-``sdp-0.3.0`` and re-written under ``sdp-0.3.2``, which carries both values.
+``sdp-0.3.0`` and re-written under the current pin, which carries both values.
+
+**The same line moved again on 2026-12-12, the same way** (hub items B-443 and
+B-444). metasalmon at pull request 295's head ``f65b55d``, which pins
+``sdp-0.3.3`` and whose package code merged unchanged as ``753dbe7``, ran its
+round trip twice over this fixture under the vendored schema. The first pass
+changed exactly that line, from ``sdp-0.3.2`` to ``sdp-0.3.3``, and the second
+was byte-identical to the first.
 
 R adopted C collation at 0.2.0, so these byte claims carry no locale caveat.
 """
@@ -160,7 +167,7 @@ def test_the_descriptor_derives_every_uri_from_the_loaded_bundle(tmp_path):
         )
         assert resource["description"]
     assert descriptor["profile"] == descriptor["sdp"]["profile"]
-    assert descriptor["sdp"]["specVersion"] == "sdp-0.3.2"
+    assert descriptor["sdp"]["specVersion"] == "sdp-0.3.3"
 
 
 def test_infer_value_type_no_longer_collapses_midnight_to_a_date():

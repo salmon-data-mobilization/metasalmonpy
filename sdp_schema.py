@@ -16,14 +16,17 @@ the mechanics:
   different sources, so one package could carry two disagreeing versions. The
   loader caches per process and both now resolve identically.
 
-**The remote base URL is pinned to the ``sdp-0.3.2`` tag, never to ``main``.**
+**The remote base URL is pinned to the ``sdp-0.3.3`` tag, never to ``main``.**
 metasalmon's default names the same tag (``R/schema-helpers.R``,
 ``.ms_sdp_schema_pinned_base_url()``): tracking ``main`` meant every upstream
 spec release broke networked schema loads — ``sdp-0.3.0`` deleted
-``methods.schema.json`` and the remote fetch 404ed. ``sdp-0.3.2`` is the first
+``methods.schema.json`` and the remote fetch 404ed. ``sdp-0.3.2`` was the first
 release carrying Brett's Q-51 ruling, which admits an ISO 8601 instant in
 ``temporal_start`` and ``temporal_end``, and he ruled on 2026-09-23 that the
 pin names a release tag rather than a commit (hub items B-198 and B-199).
+``sdp-0.3.3`` (hub items B-443 and B-444) changes only its own version strings
+and prose no validator reads: the ``method_iri`` description in
+``tables.schema.json``.
 Advancing the pin is part of implementing a new spec version, and it moves
 **together with the vendored bundle and its manifest, never separately**
 (PARITY.md rows 27 and 38 record why): under the default ``"auto"`` source an
@@ -36,11 +39,11 @@ names any ref or host.
 The vendored bundle under ``data/schema`` and ``data/profiles``, meaning the
 files ``SDP_METADATA_SCHEMA_PATHS``, ``SDP_PROFILE_PATH`` and
 ``SDP_RULES_PATH`` name, is a byte-for-byte copy of those paths at the upstream
-``sdp-0.3.2`` tag, taken with ``git cat-file blob`` and never edited by hand.
+``sdp-0.3.3`` tag, taken with ``git cat-file blob`` and never edited by hand.
 ``data/sdp-bundle-manifest.json`` names the tag, its commit and each file's
 SHA-256, and ``tests/test_sdp_schema.py`` fails, with no network, when a
 vendored file, the loader's path list or ``SDP_SPEC_TAG`` disagrees with it.
-``sdp-0.3.2`` is a patch release, so the profile keeps its ``v0.3`` path. The
+``sdp-0.3.3`` is a patch release, so the profile keeps its ``v0.3`` path. The
 tag has no ``methods.schema.json``: sdp-0.3.0 removed the
 ``metadata/methods.csv`` registry from the specification, so the legacy
 registry *reader* in ``sdp_methods`` carries its own frozen column contract
@@ -65,7 +68,7 @@ _DATA_DIR = Path(__file__).resolve().parent / "data"
 # The upstream ref this package's parity claim is measured against. Moves
 # only together with the vendored bundle under ``data/`` and the ``tag`` in
 # ``data/sdp-bundle-manifest.json`` (PARITY.md rows 27 and 38).
-SDP_SPEC_TAG = "sdp-0.3.2"
+SDP_SPEC_TAG = "sdp-0.3.3"
 DEFAULT_SDP_SCHEMA_BASE_URL = (
     "https://raw.githubusercontent.com/salmon-data-mobilization/smn-data-pkg/"
     + SDP_SPEC_TAG
@@ -538,7 +541,7 @@ def _sdp_same_minor_version(a: Any, b: Any) -> bool:
     """Whether two SDP version labels differ at most in the patch number.
 
     Mirrors ``.ms_sdp_same_minor_version()`` (metasalmon, 2026-09-27). For
-    example ``sdp-0.3.0`` and ``sdp-0.3.2``: a patch release keeps the profile
+    example ``sdp-0.3.2`` and ``sdp-0.3.3``: a patch release keeps the profile
     path, so both name the same profile. Anything that is not
     ``sdp-<major>.<minor>.<patch>`` is ``False``, so an unrecognised label is
     treated as a real difference. The numbers compare as integers, so minor 30

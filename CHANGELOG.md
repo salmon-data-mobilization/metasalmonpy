@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+* **The SDP schema pin and the vendored bundle move to the `sdp-0.3.3`
+  release, together and byte for byte** (hub item B-444, the metasalmonpy half
+  of metasalmon's B-443, metasalmon pull request #295). `SDP_SPEC_TAG`, and
+  with it `DEFAULT_SDP_SCHEMA_BASE_URL`, names the `sdp-0.3.3` tag
+  (smn-data-pkg `466d3e8`, tagged 2026-11-24). The eight files the schema
+  loader reads are re-vendored from that tag with `git cat-file blob`, and
+  `data/sdp-bundle-manifest.json` names the tag and each file's SHA-256, the
+  same hashes as metasalmon's manifest. Four of the eight change. In three,
+  only the version string changes: the v0.3 profile's `sdp:version`,
+  `sdp.rules.yaml`'s `version` and the `spec_version` example in
+  `dataset.schema.json`. The fourth, `tables.schema.json`, rewords the
+  `method_iri` description to state the ruled vocabulary-graph check: a method
+  IRI may reach a resource typed `sosa:Procedure` through zero or more
+  `skos:broader` steps. Nothing a validator reads changes. `sdp-0.3.3` is a
+  patch release, so the profile keeps its `v0.3` path, and a written
+  `datapackage.json` carries the same profile, rules and schema URIs.
+  Mirrored with metasalmon; no deliberate difference.
+
+  - **metasalmonpy writes `sdp-0.3.3`.** A package written with a blank
+    `spec_version` declares it in `metadata/dataset.csv` and in
+    `datapackage.json`, and `migrate_sdp_methods()` stamps it. A package
+    written at `sdp-0.3.2` passes
+    `validate_salmon_datapackage(require_iris=True)` unchanged. Rewriting one
+    prints the patch-release note, not a warning, and a new test holds both.
+  - **One hint changes.** `review_metadata()` takes the hint for a bare
+    placeholder in `tables.csv`'s `method_iri` from the new description, the
+    same text metasalmon prints.
+  - **Semantic review packets record `sdp-0.3.3`.** A packet's
+    `pins.sdp_profile.version` is the vendored bundle's version, so every
+    `packet_id` changes. The conformance fixtures under
+    `tests/data/semantic_review/v1/` are copied byte for byte from
+    metasalmon's regenerated tree on `main` at `753dbe7`, the merge of pull
+    request #295, and `tests/test_semantic_review_parity.py` finds the two
+    trees identical.
+  - **The R-written round-trip fixture moves by one line.**
+    `tests/data/resource_types/r-package/datapackage.json` declares
+    `sdp-0.3.3`. metasalmon's own round trip, at #295's head `f65b55d`, whose
+    package code `753dbe7` merged unchanged, wrote that change and nothing
+    else, and wrote the same bytes on a second pass.
+
 ## 0.6.2
 
 Joint patch with metasalmon 0.6.2. The Commons gap reader holds a
