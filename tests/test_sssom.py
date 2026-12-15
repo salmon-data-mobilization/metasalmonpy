@@ -1834,3 +1834,215 @@ def test_agent_matching_support_still_rejects_unknown_justifications(
     sdp.mkdir()
     with pytest.raises(ValueError, match="mapping_justification"):
         write_sdp_sssom(sdp, mapping_sets=parsed)
+
+
+# --- predicate_modifier: negated mappings (hub B-451, the mirror of B-450) ------
+#
+# The PSC vocabulary build records a reviewed finding that two terms are NOT a
+# match with SSSOM's predicate_modifier column, value "Not"
+# (predicate_modifier_enum; meaning sssom:NegatedPredicate). These files are
+# synthetic, in the shape that build writes: the column directly after
+# predicate_id, values empty or "Not". No published PSC set carries a "Not"
+# row; never vendor one here.
+
+_NEGATION_HEADER = (
+    '# sssom_version: "1.1"',
+    "# mapping_set_id: https://w3id.org/psc/vocab/release/v0.1.0-alpha.7#psc-to-agrovoc",
+    "# mapping_set_version: v0.1.0-alpha.7",
+    "# license: https://creativecommons.org/licenses/by/4.0/",
+    "# subject_source: https://w3id.org/psc/vocab/",
+    "# subject_source_version: v0.1.0-alpha.7",
+    "# object_source: http://aims.fao.org/aos/agrovoc",
+    "# object_source_version: retrieved-2026-07-31",
+    "# curie_map:",
+    "#   skos: http://www.w3.org/2004/02/skos/core#",
+    "#   semapv: https://w3id.org/semapv/vocab/",
+)
+_NEGATION_COLUMNS = (
+    "subject_id",
+    "subject_label",
+    "predicate_id",
+    "predicate_modifier",
+    "object_id",
+    "object_label",
+    "mapping_justification",
+    "mapping_cardinality",
+)
+_PSC = "https://w3id.org/psc/vocab/concept/"
+_AGROVOC = "http://aims.fao.org/aos/agrovoc/"
+
+
+def negation_row(
+    subject="PSC-CV-000017",
+    predicate="skos:closeMatch",
+    modifier="Not",
+    obj="c_2951",
+    cardinality="",
+):
+    """One row of a negation fixture; ``subject``/``obj`` are local names
+    unless they are already ``sssom:NoTermFound``."""
+    subject_id = subject if subject.startswith("sssom:") else _PSC + subject
+    object_id = obj if obj.startswith("sssom:") else _AGROVOC + obj
+    return "\t".join(
+        (
+            subject_id,
+            "",
+            predicate,
+            modifier,
+            object_id,
+            "",
+            "semapv:ManualMappingCuration",
+            cardinality,
+        )
+    )
+
+
+def negation_text(*rows):
+    return "\n".join((*_NEGATION_HEADER, "\t".join(_NEGATION_COLUMNS), *rows)) + "\n"
+
+
+def write_negation(tmp_path, *rows, name="psc-to-agrovoc.sssom.tsv"):
+    return write_raw(tmp_path / name, negation_text(*rows))
+
+
+def test_reads_a_negated_mapping_and_keeps_its_modifier(tmp_path):
+    path = write_negation(
+        tmp_path,
+        negation_row(subject="PSC-CV-000001", modifier=""),
+        negation_row(),
+    )
+    mappings = read_sssom_mapping_set(path).mappings
+    assert list(mappings.columns[2:5]) == [
+        "predicate_id",
+        "predicate_modifier",
+        "object_id",
+    ]
+    assert mappings["predicate_modifier"].tolist() == ["", "Not"]
+
+
+def test_write_sdp_sssom_keeps_a_negated_mapping_negated(tmp_path):
+    source = write_negation(
+        tmp_path,
+        negation_row(subject="PSC-CV-000001", modifier=""),
+        negation_row(),
+    )
+    sdp = tmp_path / "sdp"
+    sdp.mkdir()
+    write_sdp_sssom(sdp, source)
+    written = sdp / "metadata" / "semantic" / "psc-to-agrovoc.sssom.tsv"
+    lines = written.read_text(encoding="utf-8").splitlines()
+    columns = [line for line in lines if not line.startswith("#")][0].split("\t")
+    assert columns.index("predicate_modifier") == columns.index("predicate_id") + 1
+    reread = read_sssom_mapping_set(written).mappings
+    negated = reread[reread["predicate_modifier"] == "Not"]
+    assert negated["subject_id"].tolist() == [_PSC + "PSC-CV-000017"]
+    assert validate_sdp_sssom(sdp) is True
+
+
+@pytest.mark.parametrize(
+    "value", ["not", "NOT", " Not", "Not ", "Yes", "true", "Negated", "Not|Not"]
+)
+def test_predicate_modifier_must_be_empty_or_exactly_not(tmp_path, value):
+    path = write_negation(tmp_path, negation_row(modifier=value))
+    with pytest.raises(ValueError, match="predicate_modifier"):
+        read_sssom_mapping_set(path)
+
+
+@pytest.mark.parametrize("value", ["not", True])
+def test_an_in_memory_predicate_modifier_must_be_empty_or_exactly_not(tmp_path, value):
+    mapping_set = read_sssom_mapping_set(
+        write_negation(tmp_path, negation_row(subject="PSC-CV-000001", modifier=""))
+    )
+    mapping_set.mappings["predicate_modifier"] = [value]
+    sdp = tmp_path / "sdp"
+    sdp.mkdir()
+    with pytest.raises(ValueError, match="predicate_modifier"):
+        write_sdp_sssom(sdp, mapping_set)
+
+
+@pytest.mark.parametrize("missing", [None, float("nan"), ""])
+def test_a_missing_in_memory_predicate_modifier_is_empty(tmp_path, missing):
+    mapping_set = read_sssom_mapping_set(
+        write_negation(tmp_path, negation_row(subject="PSC-CV-000001", modifier=""))
+    )
+    mapping_set.mappings["predicate_modifier"] = pd.Series([missing], dtype=object)
+    sdp = tmp_path / "sdp"
+    sdp.mkdir()
+    write_sdp_sssom(sdp, mapping_set)
+    written = sdp / "metadata" / "semantic" / "psc-to-agrovoc.sssom.tsv"
+    assert read_sssom_mapping_set(written).mappings["predicate_modifier"].tolist() == [""]
+
+
+def test_a_negated_mapping_may_sit_beside_a_no_term_found_record(tmp_path):
+    # "Not a close match to c_2951" and "no AGROVOC term exists" agree. The
+    # negated row is not a positive mapping, so the scope does not contradict.
+    path = write_negation(
+        tmp_path,
+        negation_row(),
+        negation_row(
+            predicate="skos:exactMatch",
+            modifier="",
+            obj="sssom:NoTermFound",
+            cardinality="1:0",
+        ),
+    )
+    mappings = read_sssom_mapping_set(path).mappings
+    assert mappings["predicate_modifier"].tolist() == ["Not", ""]
+
+
+def test_a_positive_mapping_still_contradicts_a_no_term_found_record(tmp_path):
+    # The negated row must not shield a positive one in the same scope.
+    path = write_negation(
+        tmp_path,
+        negation_row(),
+        negation_row(predicate="skos:relatedMatch", modifier="", obj="c_1234"),
+        negation_row(
+            predicate="skos:exactMatch",
+            modifier="",
+            obj="sssom:NoTermFound",
+            cardinality="1:0",
+        ),
+    )
+    with pytest.raises(ValueError, match="contradict"):
+        read_sssom_mapping_set(path)
+
+
+@pytest.mark.parametrize(
+    "subject,obj,cardinality",
+    [
+        ("PSC-CV-000017", "sssom:NoTermFound", "1:0"),
+        ("sssom:NoTermFound", "c_2951", "0:1"),
+        ("sssom:NoTermFound", "sssom:NoTermFound", "0:0"),
+    ],
+)
+def test_a_negated_no_term_found_record_is_refused(tmp_path, subject, obj, cardinality):
+    # SSSOM leaves this meaning unspecified, so the strict profile refuses it.
+    path = write_negation(
+        tmp_path,
+        negation_row(subject=subject, obj=obj, cardinality=cardinality),
+    )
+    with pytest.raises(ValueError, match="NoTermFound"):
+        read_sssom_mapping_set(path)
+
+
+def test_a_set_that_asserts_and_negates_one_mapping_is_refused(tmp_path):
+    path = write_negation(tmp_path, negation_row(modifier=""), negation_row())
+    with pytest.raises(ValueError, match="both asserts and negates"):
+        read_sssom_mapping_set(path)
+
+
+def test_a_repeated_negated_mapping_is_a_duplicate(tmp_path):
+    path = write_negation(tmp_path, negation_row(), negation_row())
+    with pytest.raises(ValueError, match="duplicate"):
+        read_sssom_mapping_set(path)
+
+
+def test_a_negated_mapping_and_a_positive_one_of_another_predicate_agree(tmp_path):
+    # Not a close match, but a related match: a common review outcome.
+    path = write_negation(
+        tmp_path,
+        negation_row(),
+        negation_row(predicate="skos:relatedMatch", modifier=""),
+    )
+    mappings = read_sssom_mapping_set(path).mappings
+    assert sorted(mappings["predicate_modifier"].tolist()) == ["", "Not"]
