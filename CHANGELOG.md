@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+* **SSSOM mapping sets may record a reviewed non-match, and a `Not` row is never read as a match** (hub item B-451, the metasalmonpy half of metasalmon's B-450). The PSC vocabulary build now records a reviewed finding that two terms are not a match with SSSOM's `predicate_modifier` column, value `Not` (psc-salmon-vocabularies `3c8f1c0`). The reader already read, kept and wrote that column; its rules about it change. Mirrored with metasalmon; no deliberate difference.
+
+  - **`predicate_modifier` is empty or exactly `Not`.** `read_sssom_mapping_set()`, `write_sdp_sssom()` and `validate_sdp_sssom()` now refuse any other value, such as `not`, ` Not` or `Yes`, as they already refuse a value outside the other SSSOM enums. A missing value in memory counts as empty.
+  - **A `Not` row is not a positive mapping beside `sssom:NoTermFound`.** "Not a close match to this term" and "no term exists" agree, so a set may carry both for one subject. Before, it was refused as a contradiction. A positive mapping beside a `sssom:NoTermFound` record is still refused.
+  - **`Not` on a `sssom:NoTermFound` record is refused**, in `subject_id` or `object_id`, because the SSSOM specification leaves its meaning unspecified. Before, it was read as a gap.
+  - **A set that both asserts and negates one subject/predicate/object mapping is refused with a message saying so.** Before, the same set was refused as a "duplicate". A repeated mapping is still a duplicate, and a negated mapping may sit beside a positive one with another predicate.
+  - **`verify_sdp_semantic_iris()` skips `Not` rows**, as it skips review-ledger rows that were not accepted: a negated row records a rejected candidate and selects no IRI. An IRI that a positive row also carries is still checked.
+  - The canonical writer is unchanged, and a set without the column keeps its bytes. The vendored SSSOM fixtures and their checksums are unchanged.
+
 * **The SDP schema pin and the vendored bundle move to the `sdp-0.3.3`
   release, together and byte for byte** (hub item B-444, the metasalmonpy half
   of metasalmon's B-443, metasalmon pull request #295). `SDP_SPEC_TAG`, and

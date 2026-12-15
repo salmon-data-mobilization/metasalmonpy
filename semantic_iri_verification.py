@@ -31,7 +31,7 @@ from .sdp_methods import (
     _csv_bytes,
     _extension_root,
 )
-from .sssom import read_sssom_mapping_set, validate_sdp_sssom
+from .sssom import _NEGATED, read_sssom_mapping_set, validate_sdp_sssom
 from .text_safety import redact_secrets
 
 _COLUMNS = ("iri", "status", "final_url", "error", "attempts")
@@ -275,6 +275,11 @@ def _selected_iris(root):
                   "predicate_type", "object_type")
         for entry in manifest["mapping_sets"]:
             mappings = read_sssom_mapping_set(root / entry["path"]).mappings
+            # A negated (predicate_modifier Not) row records a reviewed,
+            # rejected candidate, so it selects nothing, as an unaccepted
+            # ledger row selects nothing (hub B-451, the mirror of B-450).
+            if "predicate_modifier" in mappings.columns:
+                mappings = mappings[mappings["predicate_modifier"] != _NEGATED]
             iris.extend(_from_rows(mappings, fields, separator="|"))
     # Explicit UTF-8 byte ordering is R's C/radix ordering, independent of locale.
     return sorted(set(iris), key=lambda iri: iri.encode("utf-8"))
@@ -403,7 +408,9 @@ def verify_sdp_semantic_iris(
     or classified transient transport failures retry, at most three times,
     after delays of 0.1 and 0.25 seconds. Candidate suggestions, arbitrary data
     URLs and non-HTTP identifiers are excluded; manifest-bound SSSOM semantic
-    references are included after validation. No model provider is called.
+    references are included after validation, except those on a negated
+    (``predicate_modifier`` ``Not``) row, which records a rejected candidate.
+    No model provider is called.
 
     Parameters
     ----------

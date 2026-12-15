@@ -114,7 +114,9 @@ execution behavior. HTTP408,
 429, 5xx and classified transient transport failures retry at most three times.
 Candidate suggestions, non-HTTP identifiers and arbitrary data URLs are
 excluded. Manifest-bound SSSOM semantic references are checked after their
-manifest and hashes validate. No model provider is called.
+manifest and hashes validate, except those on a negated mapping
+(`predicate_modifier` `Not`), which records a rejected candidate. No model
+provider is called.
 
 The default HTTPX/HTTPcore backend waits through HTTP103 Early Hints for the
 complete final headers. Its public manual redirect flow preserves client cookies,
