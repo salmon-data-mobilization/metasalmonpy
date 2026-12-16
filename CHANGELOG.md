@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* **metasalmonpy is licensed under CC BY 4.0 and has a `CITATION.cff`** (hub item B-459). Releases up to 0.6.3 carried no licence file and no licence in `pyproject.toml`. `LICENSE.md` now holds the CC BY 4.0 legal code, identical to metasalmon's, and `pyproject.toml` declares `CC-BY-4.0`, so the sdist and the wheel carry the licence. Building from source now needs setuptools 77 or later, the first that reads that declaration. `CITATION.cff` gives the title, author, abstract, keywords and licence that GitHub's citation box and a Zenodo archive of a release read; it has no version field, so the version stays where it is kept now. Not a behavioural change: metasalmon took the same licence and citation file in its 0.6.3 (metasalmon pull request #298).
+
 ## 0.6.3
 
 Joint patch with metasalmon 0.6.3. An SSSOM mapping set may record a reviewed non-match with `predicate_modifier` `Not`. A `Not` row is never read as a match, and any other `predicate_modifier` value is refused. The SDP schema pin and the vendored bundle move to `sdp-0.3.3`, so a package written with a blank `spec_version` declares `sdp-0.3.3`, and every semantic-review `packet_id` changes.

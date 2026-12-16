@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: If you use this software, please cite it using the metadata from this file.
+type: software
+title: "metasalmonpy: Python mirror of the metasalmon R package for Salmon Data Packages"
+abstract: >-
+  metasalmonpy is the Python mirror of the metasalmon R package, with the
+  same behaviour. It scaffolds, standardizes, validates, transforms and
+  packages salmon datasets as Salmon Data Packages. It writes a data
+  dictionary that explains every column and code, and links them to
+  definitions in the Salmon Domain Ontology (the shared layer), the DFO
+  Salmon Ontology (the DFO-specific layer) and other published controlled
+  vocabularies. Its review workflow drafts candidate terms for a person to
+  accept.
+authors:
+  - given-names: Brett
+    family-names: Johnson
+    affiliation: Pacific Salmon Commission
+    orcid: https://orcid.org/0000-0001-9317-0364
+repository-code: https://github.com/salmon-data-mobilization/metasalmonpy
+url: https://salmon-data-mobilization.github.io/metasalmonpy/
+keywords:
+  - salmon
+  - metadata
+  - data package
+  - Frictionless Data
+  - EML
+  - ontology
+  - Python
+license: CC-BY-4.0
