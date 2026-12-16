@@ -1,5 +1,7 @@
 [build-system]
-requires = ["setuptools>=64", "wheel"]
+# setuptools 77 is the first to read the SPDX `license` expression and
+# `license-files` below (PEP 639); an older one refuses the string form.
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -9,6 +11,8 @@ description = "Python mirror of the metasalmon R package for Salmon Data Package
 readme = "README.md"
 requires-python = ">=3.9"
 authors = [{name = "Data Stewardship Unit"}]
+license = "CC-BY-4.0"
+license-files = ["LICENSE.md"]
 dependencies = ["pandas>=1.5", "requests>=2.31"]
 
 [project.optional-dependencies]
