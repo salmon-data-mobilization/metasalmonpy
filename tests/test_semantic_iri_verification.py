@@ -808,3 +808,41 @@ def test_b130_public_declared_constraint_list_and_scalar_ledger_are_preserved(tm
     assert result.iri.tolist() == expected
     assert result.attempts.tolist() == [1, 1, 1]
     assert {p: p.read_bytes() for p in before} == before
+
+
+def test_a_negated_sssom_mapping_selects_no_iri(tmp_path):
+    # Hub B-451 (the mirror of B-450). A predicate_modifier "Not" row records a
+    # reviewed, rejected candidate: like a non-accepted ledger row, it selects
+    # nothing. An IRI it shares with a positive row is still verified there.
+    fixture(tmp_path)
+    source = tmp_path / "source.sssom.tsv"
+    columns = ["subject_id", "predicate_id", "predicate_modifier", "object_id",
+               "mapping_justification"]
+    rows = [
+        ["https://example.org/subject#one", "skos:exactMatch", "",
+         "https://example.org/object#one"],
+        ["https://example.org/subject#one", "skos:closeMatch", "Not",
+         "https://example.org/object#rejected"],
+        ["https://example.org/subject#only-negated", "skos:closeMatch", "Not",
+         "https://example.org/object#one"],
+    ]
+    source.write_text("\n".join([
+        "# sssom_version: 1.1", "# mapping_set_id: https://example.org/mappings/negated",
+        "# mapping_set_version: 2026-12-15",
+        "# license: https://creativecommons.org/licenses/by/4.0/",
+        "# subject_source: https://example.org/subject/", "# subject_source_version: v1",
+        "# object_source: https://example.org/object/", "# object_source_version: v1",
+        "\t".join(columns),
+        *("\t".join([*row, "semapv:ManualMappingCuration"]) for row in rows),
+    ]) + "\n", encoding="utf-8")
+    ms.write_sdp_sssom(tmp_path, source)
+
+    def request(iri):
+        if iri in {"https://example.org/object#rejected",
+                   "https://example.org/subject#only-negated"}:
+            pytest.fail(f"A negated mapping selected {iri}")
+        return good(iri)
+
+    result = verify(tmp_path, requester=request, sleep_fn=no_sleep)
+    assert set(result.iri) == {
+        "https://example.org/subject#one", "https://example.org/object#one"}

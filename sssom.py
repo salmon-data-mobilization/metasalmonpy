@@ -289,6 +289,12 @@ _PREDICATE_TYPES = (
 
 _NO_TERM_FOUND = "sssom:NoTermFound"
 
+# The one permissible value of the pinned schema's predicate_modifier_enum,
+# meaning sssom:NegatedPredicate: "subject_id is not a predicate_id match to
+# object_id". A Not row records a reviewed non-match, never an alignment. Hub
+# B-451, the mirror half of metasalmon's B-450.
+_NEGATED = "Not"
+
 _PREFIX_RE = re.compile(r"[A-Za-z_][A-Za-z0-9._-]*\Z")
 
 # ``sssom.R`` writes ``[^[:space:]]`` and ``[[:space:]]`` in five validators
@@ -910,6 +916,17 @@ def _validate_mappings(
         for row, value in enumerate(columns["predicate_type"], start=1):
             _validate_predicate_type(value, row)
 
+    # A missing value is empty, as for predicate_type; a supplied one is
+    # exactly the enum's spelling, with no case folding and no trimming.
+    modifier = columns.get("predicate_modifier", [None] * row_count)
+    for row, value in enumerate(modifier, start=1):
+        if value is not None and value and value != _NEGATED:
+            raise ValueError(
+                f"SSSOM predicate_modifier in row {row} must be empty or "
+                f"'{_NEGATED}', the one value of SSSOM's predicate_modifier_enum."
+            )
+    negated = [value == _NEGATED for value in modifier]
+
     # Tabs and newlines are structural in embedded TSV. The parser has
     # already split tabs, while this catches other controls before
     # deterministic writing.
@@ -944,6 +961,20 @@ def _validate_mappings(
         ):
             raise ValueError(
                 f"'{_NO_TERM_FOUND}' is only valid in subject_id or object_id."
+            )
+
+    # "The meaning of the NOT predicate modifier in a mapping that refers to
+    # `sssom:NoTermFound` is unspecified" (the pinned spec-model), so a strict
+    # profile refuses the record rather than giving it a meaning.
+    for row in range(row_count):
+        if negated[row] and _NO_TERM_FOUND in (
+            columns["subject_id"][row],
+            columns["object_id"][row],
+        ):
+            raise ValueError(
+                f"SSSOM row {row + 1} negates a mapping to '{_NO_TERM_FOUND}'; "
+                "SSSOM leaves the meaning of that unspecified, so this profile "
+                "refuses it."
             )
 
     if any(
@@ -1028,7 +1059,8 @@ def _validate_mappings(
     # A 1:0 row asserts that the subject has no term in the target source. It
     # is contradictory to carry a positive mapping for that subject and
     # target source in the same mapping set, even when the two rows use
-    # different SKOS predicates.
+    # different SKOS predicates. A negated row is not a positive mapping: "not
+    # a match to this term" agrees with "no term exists".
     scope_key = [
         "\x1f".join(
             (subject_id[row] or "", effective_source[row], effective_version[row])
@@ -1037,7 +1069,9 @@ def _validate_mappings(
     ]
     gap_scopes = {scope_key[row] for row in range(row_count) if object_gap[row]}
     positive_scopes = {
-        scope_key[row] for row in range(row_count) if not object_gap[row]
+        scope_key[row]
+        for row in range(row_count)
+        if not object_gap[row] and not negated[row]
     }
     if gap_scopes & positive_scopes:
         raise ValueError(
@@ -1045,7 +1079,11 @@ def _validate_mappings(
             f"mapping and '{_NO_TERM_FOUND}'; the records contradict each other."
         )
 
-    identities = [
+    # A mapping is the subject-predicate-object-predicate modifier quadruple
+    # (the pinned schema's derived_from), so a repeated quadruple is a
+    # duplicate, and one subject/predicate/object both asserted and negated
+    # is a contradiction, reported as one.
+    triples = [
         "\x1f".join(
             (
                 subject_id[row] or "",
@@ -1055,9 +1093,18 @@ def _validate_mappings(
         )
         for row in range(row_count)
     ]
+    identities = [
+        (triples[row], negated[row]) for row in range(row_count)
+    ]
     if len(set(identities)) != len(identities):
         raise ValueError(
             f"SSSOM mapping set at {path} contains a duplicate "
+            "subject/predicate/object mapping."
+        )
+    asserted = {triples[row] for row in range(row_count) if not negated[row]}
+    if any(negated[row] and triples[row] in asserted for row in range(row_count)):
+        raise ValueError(
+            f"SSSOM mapping set at {path} both asserts and negates one "
             "subject/predicate/object mapping."
         )
 
@@ -1095,6 +1142,16 @@ def read_sssom_mapping_set(
     with an empty map. A table cell enclosed in double quotes with every inner
     quote doubled, the RFC 4180 form the canonical writer uses for a cell that
     contains a double quote, is decoded; any other cell is read byte for byte.
+
+    ``predicate_modifier`` is empty or ``Not``, the one value of SSSOM's
+    ``predicate_modifier_enum``. A ``Not`` row negates its predicate: it
+    records a reviewed finding that the subject is not that kind of match to
+    the object, and it is never an alignment, so a caller selecting
+    alignments from ``mappings`` leaves ``Not`` rows out. A ``Not`` row may
+    sit beside a ``sssom:NoTermFound`` record for the same subject. It may not
+    negate a ``sssom:NoTermFound`` record, whose meaning SSSOM leaves
+    unspecified, and a set may not both assert and negate one
+    subject/predicate/object mapping.
 
     Parameters
     ----------
