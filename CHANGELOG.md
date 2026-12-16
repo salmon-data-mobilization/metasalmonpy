@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.6.3
+
+Joint patch with metasalmon 0.6.3. An SSSOM mapping set may record a reviewed non-match with `predicate_modifier` `Not`. A `Not` row is never read as a match, and any other `predicate_modifier` value is refused. The SDP schema pin and the vendored bundle move to `sdp-0.3.3`, so a package written with a blank `spec_version` declares `sdp-0.3.3`, and every semantic-review `packet_id` changes.
+
 * **SSSOM mapping sets may record a reviewed non-match, and a `Not` row is never read as a match** (hub item B-451, the metasalmonpy half of metasalmon's B-450). The PSC vocabulary build now records a reviewed finding that two terms are not a match with SSSOM's `predicate_modifier` column, value `Not` (psc-salmon-vocabularies `3c8f1c0`). The reader already read, kept and wrote that column; its rules about it change. Mirrored with metasalmon; no deliberate difference.
 
   - **`predicate_modifier` is empty or exactly `Not`.** `read_sssom_mapping_set()`, `write_sdp_sssom()` and `validate_sdp_sssom()` now refuse any other value, such as `not`, ` Not` or `Yes`, as they already refuse a value outside the enums of `mapping_justification`, `mapping_cardinality` and `predicate_type`. A missing value in memory counts as empty.
