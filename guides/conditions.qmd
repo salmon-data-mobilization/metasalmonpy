@@ -26,10 +26,10 @@ explicitly emitted by it. The warning base does not inherit from the error base.
 
 | Family | Error | Warning | Scope |
 | --- | --- | --- | --- |
-| Validation | `MetasalmonValidationError` | `MetasalmonValidationWarning` | Dictionary/schema checks, SDP extension and semantic-file contracts, SSSOM, observation/measurement structures and reproducibility manifests. |
-| LLM | `MetasalmonLlmError` | `MetasalmonLlmWarning` | Model-review adapters and chat decomposition, including their context-file checks. |
+| Validation | `MetasalmonValidationError` | `MetasalmonValidationWarning` | Dictionary/schema checks, SDP extension and semantic-file contracts, semantic review packets and their ingest, SSSOM, observation/measurement structures and reproducibility manifests. |
+| LLM | `MetasalmonLlmError` | `MetasalmonLlmWarning` | Model-review adapters and chat decomposition, including their context-file checks and the deprecation warning. |
 | Publication | `MetasalmonPublicationError` | `MetasalmonPublicationWarning` | KNB/DataONE, EML, EDH, Darwin Core export and GitHub access. |
-| Retrieval | `MetasalmonRetrievalError` | `MetasalmonRetrievalWarning` | Vocabulary/ontology fetching, including ICES. |
+| Retrieval | `MetasalmonRetrievalError` | `MetasalmonRetrievalWarning` | Vocabulary/ontology fetching, including ICES and ontology releases. |
 
 These families follow the responsible module. Other modules expose the common
 package error/warning bases. For example, package assembly and structural
@@ -47,9 +47,11 @@ A schema-setting error remains a `ValueError`; invalid context objects remain
 `TypeError`; missing files remain `FileNotFoundError`. Existing
 `except ValueError` and `except OSError` handlers continue to work.
 
-`SdpSchemaError`, `SdpExtensionError`, `ReproducibilityManifestError` and
-`KnbHttpError` keep their existing names, constructors and metadata. The HTTP
-error's `.status` remains available. Messages, `args`, OSError path/errno
+`SdpSchemaError`, `SdpExtensionError`, `ReproducibilityManifestError`,
+`KnbHttpError`, `OntologyReleaseError`, `SemanticReviewError` and
+`LLMDeprecationWarning` keep their existing names, constructors and metadata.
+The HTTP error's `.status` and the semantic review error's `.code` remain
+available. Messages, `args`, OSError path/errno
 attributes and exception causes remain intact.
 
 Warning filters also retain their previous builtin categories:
@@ -63,8 +65,8 @@ with warnings.catch_warnings():
     # Run your vocabulary lookup here. Package retrieval warnings now raise.
 ```
 
-An existing filter for `RuntimeWarning`, `UserWarning` or `DeprecationWarning`
-still matches the corresponding derived package warning. Converting warnings
+An existing filter for `RuntimeWarning`, `UserWarning`, `DeprecationWarning` or
+`FutureWarning` still matches the corresponding derived package warning. Converting warnings
 to errors can expose an incomplete retrieval as a failed lookup; handle that
 according to your workflow rather than interpreting it as an ontology gap.
 

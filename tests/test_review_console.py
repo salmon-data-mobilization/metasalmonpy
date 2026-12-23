@@ -21,11 +21,15 @@ from metasalmonpy import (
     accept_suggestion,
     apply_sdp_semantics,
     create_sdp,
+    infer_salmon_datapackage_artifacts,
+    ingest_semantic_assessments,
     reject_suggestion,
     review_semantics,
     semantic_llm_assessments,
     semantic_suggestions,
+    write_semantic_review_packet,
 )
+from metasalmonpy.llm_review import LLM_ASSESSMENT_COLUMNS
 from metasalmonpy.metadata import read_sdp_csv
 from metasalmonpy.package_io import _suggestions_csv_bytes
 from metasalmonpy.review_console import (
@@ -34,7 +38,11 @@ from metasalmonpy.review_console import (
     _is_review_iri,
     _reject_call,
     _strip_review_iri,
+    _text,
 )
+from metasalmonpy.semantic_review_ingest import _slots
+from metasalmonpy.semantic_review_json import read_semantic_review_json
+from metasalmonpy.semantic_review_packet import IDENTITY_COLUMNS
 
 SPAWNER_IRI = "https://w3id.org/smn/SpawnerAbundance"
 WATERCOURSE_IRI = "https://w3id.org/smn/WatercourseDesignation"
@@ -76,6 +84,36 @@ def _dictionary_with(suggestions: list) -> pd.DataFrame:
     )
     dictionary.attrs["semantic_suggestions"] = pd.DataFrame(suggestions)
     return dictionary
+
+
+def test_accept_strips_the_ruled_ascii_marker_with_spaces_before_the_colon():
+    dictionary = _dictionary_with([_suggestion_row(iri=" review :\t" + SPAWNER_IRI)])
+    review = review_semantics(dictionary)
+    accepted = accept_suggestion(review, "spawner_count", "variable", rank=1)
+    assert accepted["decision_iri"].iloc[0] == SPAWNER_IRI
+
+
+def test_review_queue_recognizes_a_spaced_ascii_marker_as_unfilled():
+    dictionary = _dictionary_with([_suggestion_row()])
+    dictionary.loc[0, "term_iri"] = " review :\t" + SPAWNER_IRI
+    assert len(review_semantics(dictionary)) == 1
+
+
+def test_review_queue_does_not_create_a_marker_by_trimming_a_current_value():
+    dictionary = _dictionary_with([_suggestion_row()])
+    dictionary.loc[0, "term_iri"] = "\nREVIEW:" + SPAWNER_IRI
+    assert len(review_semantics(dictionary)) == 0
+
+
+@pytest.mark.parametrize("value", ["\nREVIEW:" + SPAWNER_IRI, "REVIEW:\n" + SPAWNER_IRI, "REVIEW:\f" + SPAWNER_IRI])
+def test_accept_and_write_preserve_excluded_whitespace_for_strict_validation(seeded_package, value):
+    review = review_semantics(str(seeded_package), include_filled=True)
+    accepted = accept_suggestion(review, "spawner_count", "variable", iri=value)
+    expected = value if value.startswith("\n") else value[len("REVIEW:"):]
+    assert accepted.rows.loc[accepted.rows["decision"] == "accept", "decision_iri"].iloc[0] == expected
+    apply_sdp_semantics(str(seeded_package), accepted, quiet=True)
+    written = pd.read_csv(seeded_package / "metadata/column_dictionary.csv", dtype=str, keep_default_na=False)
+    assert written.loc[written["column_name"] == "spawner_count", "term_iri"].iloc[0] == expected
 
 
 # ---------------------------------------------------------------------------
@@ -1073,24 +1111,18 @@ def test_accept_takes_an_iri_that_was_never_shortlisted():
 # wrote an ``accepted`` row with an empty ``iri`` into
 # ``semantic_suggestions.csv``.
 #
-# One case per spelling ``_strip_review_iri()`` removes, because the check has
-# to agree with the strip. Which spellings count as the marker is hub question
-# Q-63, so this list is what the strip removes today, not a ruling, and it
-# follows the strip: when Q-63 is ruled, a spelling the ruling drops leaves the
-# list and one it adds joins it. Each case asserts that premise first, so a
-# change to the strip fails here and names the spelling rather than leaving a
-# test that checks nothing.
+# Q-63's ruled predicate supplies these marker-only spellings: ASCII case,
+# spaces and tabs. A form feed after the colon remains the suffix; a dotless
+# i does not spell REVIEW. Neither is an empty marker. Each case checks the
+# predicate and strip so a changed premise fails on its spelling.
 MARKER_ONLY_IRIS = {
     "the bare marker": "REVIEW:",
     "the marker as metasalmon writes it": "REVIEW: ",
     "lower case": "review:",
     "mixed case": "Review:",
     "leading spaces": "  REVIEW:",
-    # ``scalar_text()`` trims spaces, tabs and newlines. A form feed survives
-    # the trim, and only the strip's ``str.strip()`` removes it.
-    "a form feed after the colon": "REVIEW:\f",
-    # The strip compares ``str.upper()``, which folds a dotless i onto I.
-    "a dotless i": "REV\u0131EW:",
+    "spaces before the colon": " REVIEW : ",
+    "tabs around the marker": "\tReViEw\t:\t",
 }
 
 
@@ -1098,6 +1130,7 @@ MARKER_ONLY_IRIS = {
     "marker", list(MARKER_ONLY_IRIS.values()), ids=list(MARKER_ONLY_IRIS)
 )
 def test_accept_refuses_an_iri_that_is_only_the_review_marker(marker):
+    assert _is_review_iri(marker)
     assert _strip_review_iri(marker) == ""
 
     review = review_semantics(_dictionary_with([_suggestion_row()]))
@@ -1186,14 +1219,12 @@ def test_a_recorded_accept_of_a_candidate_that_is_only_the_marker_replays_no_emp
 
 
 # What each of these leaves once ``_strip_review_iri()`` has run is still read
-# as a marker by ``_is_review_iri()``. The spellings are this package's own:
-# metasalmon's twin of "in two cases" puts a space before each colon, which
-# ``_strip_review_iri()`` does not read as the marker today. Which spellings
-# count is Q-63's.
+# as a marker by ``_is_review_iri()``. ASCII spaces before either colon are
+# admitted by Q-63, as in metasalmon's counterpart.
 DOUBLED_MARKER_IRIS = {
     "twice, with nothing after": "REVIEW: REVIEW:",
     "twice, with no space between": "REVIEW:REVIEW:",
-    "twice, in two cases": "review: Review:",
+    "twice, in two cases": "review : Review :",
     "twice, before a term": "REVIEW: REVIEW: https://w3id.org/smn/WaterTemperature",
 }
 
@@ -2237,3 +2268,642 @@ def test_prune_is_silent_when_there_is_no_decision_to_lose(seeded_package):
     assert not [
         entry for entry in caught if "review decision" in str(entry.message)
     ]
+
+
+# ---------------------------------------------------------------------------
+# NuSEDS crosswalk prefills in the review queue (hub item B-426, the mirror of
+# metasalmon's B-120)
+# ---------------------------------------------------------------------------
+
+CROSSWALK_FENCE_IRI = "https://w3id.org/gcdfo/salmon#FixedSiteCensusManual"
+CROSSWALK_SLOT = "codes.csv|demo-1/escapement/ENUMERATION_METHODS/Fence|term_iri"
+
+
+def _crosswalk_hits(query, role=None, sources=None):
+    """Two ranked alternatives for every role asked.
+
+    R's twin answers only ``role == "method"``, the role metasalmon gives the
+    codes of a column whose name marks it as a procedure (its
+    ``parent_names_procedure`` test in ``R/semantic-suggestions.R``). This
+    package gives such codes ``entity``, so the stub answers whatever role the
+    target carries and the test reads that role back from the suggestions
+    rather than spelling it.
+    """
+    return pd.DataFrame(
+        {
+            "label": ["Alternative one", "Alternative two"],
+            "iri": ["https://example.org/method/one", "https://example.org/method/two"],
+            "source": ["gcdfo", "gcdfo"],
+            "ontology": ["gcdfo", "gcdfo"],
+            "role": [role, role],
+            "match_type": ["label_exact", "label_exact"],
+            "definition": ["A counting method.", "A counting method."],
+            "score": [4.5, 3.5],
+        }
+    )
+
+
+def _crosswalk_harness_row(target, **values) -> dict:
+    """A harness row for one packet target: the identity copied, the rest as given.
+
+    The same shape ``tests/test_semantic_review_packet.py`` builds; ``tests/``
+    is a plain directory, so the helper is repeated rather than imported.
+    """
+    row = {column: None for column in LLM_ASSESSMENT_COLUMNS}
+    for column in IDENTITY_COLUMNS:
+        row[column] = target.get(column)
+    row["llm_provider"] = "fixture-harness"
+    row["llm_model"] = "semantic-review-v1"
+    for name, value in values.items():
+        row[name] = None if value is None else str(value)
+    return row
+
+
+def _write_crosswalk_harness(rows: list, path: Path, packet_id: str) -> None:
+    frame = pd.DataFrame(rows, columns=list(LLM_ASSESSMENT_COLUMNS))
+    frame.to_csv(path, index=False, na_rep="")
+    Path(f"{path}.packet-id").write_text(packet_id + "\n", encoding="utf-8")
+
+
+def _read_codes(path: Path) -> pd.DataFrame:
+    return pd.read_csv(path / "metadata" / "codes.csv", dtype=str, keep_default_na=False)
+
+
+def _queued_slots(path: Path) -> pd.Series:
+    return review_semantics(str(path)).rows["slot_id"]
+
+
+def test_nuseds_crosswalk_prefills_stay_in_the_review_queue_with_ranked_alternatives(
+    tmp_path, monkeypatch
+):
+    # B-120: the crosswalk used to write a final IRI before discovery, which
+    # then produced no suggestion row. include_filled could not recover a
+    # shortlist that had never been written. Only the Fence row is filled by
+    # this call; Bank Walk carries the caller's explicit IRI and must remain
+    # untouched.
+    from metasalmonpy import semantics as sem
+
+    monkeypatch.setattr(
+        sem,
+        "suggest_semantics",
+        functools.partial(sem.suggest_semantics, search_fn=_crosswalk_hits),
+    )
+    resources = {
+        "escapement": pd.DataFrame(
+            {"ENUMERATION_METHODS": ["Fence", "Bank Walk"], "count": [10, 20]}
+        )
+    }
+    codes = pd.DataFrame(
+        {
+            "dataset_id": ["demo-1", "demo-1"],
+            "table_id": ["escapement", "escapement"],
+            "column_name": ["ENUMERATION_METHODS", "ENUMERATION_METHODS"],
+            "code_value": ["Fence", "Bank Walk"],
+            "code_label": ["Fence", "Bank Walk"],
+            "code_description": [None, None],
+            "term_iri": [None, "https://example.org/caller-choice"],
+        }
+    )
+    path = Path(
+        create_sdp(
+            resources,
+            path=tmp_path / "crosswalk-review",
+            dataset_id="demo-1",
+            seed_codes=codes,
+            semantic_code_scope="all",
+            semantic_max_per_role=2,
+            seed_semantics=True,
+            seed_verbose=False,
+            check_updates=False,
+            overwrite=True,
+        )
+    )
+
+    written = _read_codes(path)
+    assert list(written.loc[written["code_value"] == "Fence", "term_iri"]) == [
+        CROSSWALK_FENCE_IRI
+    ]
+    assert list(written.loc[written["code_value"] == "Bank Walk", "term_iri"]) == [
+        "https://example.org/caller-choice"
+    ]
+
+    suggestions = semantic_suggestions(str(path))
+    code_rows = suggestions[suggestions["target_sdp_file"].map(_text) == "codes.csv"]
+    fence = code_rows[code_rows["code_value"].map(_text) == "Fence"]
+    assert list(fence["iri"]) == [
+        "https://example.org/method/one",
+        "https://example.org/method/two",
+    ]
+    assert set(fence["prefill_origin"]) == {"nuseds_crosswalk"}
+    assert set(fence["prefill_iri"]) == {CROSSWALK_FENCE_IRI}
+    assert not (code_rows["code_value"].map(_text) == "Bank Walk").any()
+    roles = sorted(set(fence["dictionary_role"].map(_text)))
+    assert len(roles) == 1, roles
+    role = roles[0]
+
+    review = review_semantics(str(path)).rows
+    in_slot = review[review["slot_id"] == CROSSWALK_SLOT]
+    assert len(in_slot) == 2
+    assert list(in_slot["current_value"]) == [CROSSWALK_FENCE_IRI, CROSSWALK_FENCE_IRI]
+    assert list(in_slot["rank"]) == [1, 2]
+    assert not (review["code_value"].map(_text) == "Bank Walk").any()
+
+    # The packet uses the same queue. It reports the prefill as current state,
+    # while its candidates come from retrieval rather than from the crosswalk.
+    built = write_semantic_review_packet(
+        str(path),
+        search_fn=_crosswalk_hits,
+        code_scope="all",
+        review_dir=path / "review",
+        top_n=2,
+        quiet=True,
+    )
+    packet = read_semantic_review_json(built["path"])
+    packet_slots = [
+        slot for slot in _slots(packet) if slot["target"]["slot_id"] == CROSSWALK_SLOT
+    ]
+    assert len(packet_slots) == 1
+    assert packet_slots[0]["target"]["current_value"] == CROSSWALK_FENCE_IRI
+    assert [candidate["iri"] for candidate in packet_slots[0]["candidates"]] == list(
+        fence["iri"]
+    )
+
+    # A harness may leave the choice for a person. Importing that assessment
+    # must keep the package-owned prefill provenance when it refreshes
+    # candidates.
+    assessment = _crosswalk_harness_row(
+        packet_slots[0]["target"],
+        llm_decision="review",
+        llm_confidence=0.5,
+        llm_rationale="Needs local review.",
+    )
+    assessment_path = path / "review" / "semantic-assessments-pass-1.csv"
+    _write_crosswalk_harness([assessment], assessment_path, packet["packet_id"])
+    ingest_semantic_assessments(
+        str(path), assessments=assessment_path, search_fn=_crosswalk_hits, quiet=True
+    )
+    refreshed = semantic_suggestions(str(path))
+    refreshed = refreshed[refreshed["target_row_key"].isin(fence["target_row_key"])]
+    assert len(refreshed) == 2
+    assert set(refreshed["prefill_origin"]) == {"nuseds_crosswalk"}
+    assert set(refreshed["prefill_iri"]) == {CROSSWALK_FENCE_IRI}
+    assert (_queued_slots(path) == CROSSWALK_SLOT).sum() == 2
+
+    # A later manual edit is a new final decision, not an outstanding prefill.
+    written.loc[written["code_value"] == "Fence", "term_iri"] = (
+        "https://example.org/manual-choice"
+    )
+    written.to_csv(path / "metadata" / "codes.csv", index=False)
+    assert CROSSWALK_SLOT not in set(_queued_slots(path))
+
+    # Restoring the prefill allows a pasted decision call to close the slot.
+    written.loc[written["code_value"] == "Fence", "term_iri"] = CROSSWALK_FENCE_IRI
+    written.to_csv(path / "metadata" / "codes.csv", index=False)
+    decided = accept_suggestion(
+        review_semantics(str(path)),
+        "ENUMERATION_METHODS",
+        role,
+        code_value="Fence",
+        rank=1,
+    )
+    apply_sdp_semantics(str(path), decided, quiet=True)
+    assert CROSSWALK_SLOT not in set(_queued_slots(path))
+
+
+def test_a_crosswalk_prefill_keeps_its_rows_when_the_packets_retrieval_finds_nothing(
+    tmp_path, monkeypatch
+):
+    # Codex review of this package's pull request 110. A target whose packet
+    # shortlist came back empty lost every row when its assessment was
+    # ingested, and a crosswalk-filled slot, whose IRI is not blank, then left
+    # the review queue for good: neither review_semantics() nor a later
+    # packet's blank-slot discovery could find it again. metasalmon's twin is
+    # the test of the same name in tests/testthat/test-review-console.R.
+    from metasalmonpy import semantics as sem
+
+    monkeypatch.setattr(
+        sem,
+        "suggest_semantics",
+        functools.partial(sem.suggest_semantics, search_fn=_crosswalk_hits),
+    )
+
+    def nothing(query, role=None, sources=None):
+        return _crosswalk_hits(query, role=role, sources=sources).iloc[0:0]
+
+    resources = {"escapement": pd.DataFrame({"ENUMERATION_METHODS": ["Fence"], "count": [10]})}
+    codes = pd.DataFrame(
+        {
+            "dataset_id": ["demo-1"],
+            "table_id": ["escapement"],
+            "column_name": ["ENUMERATION_METHODS"],
+            "code_value": ["Fence"],
+            "code_label": ["Fence"],
+            "code_description": [None],
+            "term_iri": [None],
+        }
+    )
+    path = Path(
+        create_sdp(
+            resources,
+            path=tmp_path / "crosswalk-empty-shortlist",
+            dataset_id="demo-1",
+            seed_codes=codes,
+            semantic_code_scope="all",
+            semantic_max_per_role=2,
+            seed_semantics=True,
+            seed_verbose=False,
+            check_updates=False,
+            overwrite=True,
+        )
+    )
+    before = semantic_suggestions(str(path))
+    before = before[before["code_value"].map(_text) == "Fence"]
+    assert len(before) == 2
+
+    built = write_semantic_review_packet(
+        str(path),
+        search_fn=nothing,
+        code_scope="all",
+        review_dir=path / "review",
+        top_n=2,
+        quiet=True,
+    )
+    packet = read_semantic_review_json(built["path"])
+    packet_slots = [
+        slot for slot in _slots(packet) if slot["target"]["slot_id"] == CROSSWALK_SLOT
+    ]
+    assert len(packet_slots) == 1
+    assert packet_slots[0]["candidates"] == []
+
+    assessment = _crosswalk_harness_row(
+        packet_slots[0]["target"],
+        llm_decision="review",
+        llm_confidence=0.5,
+        llm_rationale="Needs local review.",
+    )
+    assessment_path = path / "review" / "semantic-assessments-pass-1.csv"
+    _write_crosswalk_harness([assessment], assessment_path, packet["packet_id"])
+    ingest_semantic_assessments(
+        str(path), assessments=assessment_path, search_fn=nothing, quiet=True
+    )
+
+    after = semantic_suggestions(str(path))
+    after = after[after["code_value"].map(_text) == "Fence"]
+    assert list(after["iri"]) == list(before["iri"])
+    assert set(after["prefill_origin"]) == {"nuseds_crosswalk"}
+    assert (_queued_slots(path) == CROSSWALK_SLOT).sum() == 2
+
+
+def test_rows_an_empty_shortlist_keeps_carry_the_current_assessment_not_a_superseded_accept(
+    tmp_path, monkeypatch
+):
+    # Codex review of metasalmon pull request 275. The kept rows still carried
+    # an earlier harness's accept, and review_semantics() reads the verdict
+    # from those rows, so it showed the superseded accept instead of the
+    # harness's current answer. metasalmon's twin is the test of the same name
+    # in tests/testthat/test-review-console.R.
+    from metasalmonpy import semantics as sem
+
+    monkeypatch.setattr(
+        sem,
+        "suggest_semantics",
+        functools.partial(sem.suggest_semantics, search_fn=_crosswalk_hits),
+    )
+
+    def nothing(query, role=None, sources=None):
+        return _crosswalk_hits(query, role=role, sources=sources).iloc[0:0]
+
+    resources = {"escapement": pd.DataFrame({"ENUMERATION_METHODS": ["Fence"], "count": [10]})}
+    codes = pd.DataFrame(
+        {
+            "dataset_id": ["demo-1"],
+            "table_id": ["escapement"],
+            "column_name": ["ENUMERATION_METHODS"],
+            "code_value": ["Fence"],
+            "code_label": ["Fence"],
+            "code_description": [None],
+            "term_iri": [None],
+        }
+    )
+    path = Path(
+        create_sdp(
+            resources,
+            path=tmp_path / "crosswalk-superseded-accept",
+            dataset_id="demo-1",
+            seed_codes=codes,
+            semantic_code_scope="all",
+            semantic_max_per_role=2,
+            seed_semantics=True,
+            seed_verbose=False,
+            check_updates=False,
+            overwrite=True,
+        )
+    )
+    assessment_path = path / "review" / "semantic-assessments-pass-1.csv"
+
+    def judge(search_fn, answer):
+        built = write_semantic_review_packet(
+            str(path),
+            search_fn=search_fn,
+            code_scope="all",
+            review_dir=path / "review",
+            top_n=2,
+            overwrite=True,
+            quiet=True,
+        )
+        packet = read_semantic_review_json(built["path"])
+        slot = next(slot for slot in _slots(packet) if slot["target"]["slot_id"] == CROSSWALK_SLOT)
+        _write_crosswalk_harness([answer(slot)], assessment_path, packet["packet_id"])
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            ingest_semantic_assessments(str(path), assessments=assessment_path, search_fn=search_fn, quiet=True)
+        return slot
+
+    first = judge(
+        _crosswalk_hits,
+        lambda slot: _crosswalk_harness_row(
+            slot["target"],
+            llm_decision="accept",
+            llm_confidence=0.9,
+            llm_selected_candidate_index=2,
+            llm_selected_iri=slot["candidates"][1]["iri"],
+            llm_rationale="The second fits.",
+        ),
+    )
+    assert len(first["candidates"]) == 2
+    accepted = semantic_suggestions(str(path))
+    accepted = accepted[accepted["code_value"].map(_text) == "Fence"]
+    assert "accept" in set(accepted["llm_decision"].map(_text))
+    # Read back from semantic_suggestions.csv, where the selection flag is
+    # text, the accept shows under the candidate the harness chose and no other.
+    queue = review_semantics(str(path)).rows
+    assert list(queue.loc[queue["slot_id"] == CROSSWALK_SLOT, "llm_decision"]) == ["", "accept"]
+
+    second = judge(
+        nothing,
+        lambda slot: _crosswalk_harness_row(
+            slot["target"], llm_decision="review", llm_confidence=0.4, llm_rationale="Nothing fits now."
+        ),
+    )
+    assert second["candidates"] == []
+    after = semantic_suggestions(str(path))
+    after = after[after["code_value"].map(_text) == "Fence"]
+    assert list(after["iri"]) == list(accepted["iri"])
+    assert set(after["prefill_origin"]) == {"nuseds_crosswalk"}
+    assert list(after["llm_decision"].map(_text)) == ["review", "review"]
+    assert list(after["llm_rationale"].map(_text)) == ["Nothing fits now.", "Nothing fits now."]
+    assert not any(_text(value).upper() == "TRUE" for value in after["llm_selected"])
+
+    queue = review_semantics(str(path)).rows
+    assert (queue["slot_id"] == CROSSWALK_SLOT).sum() == 2
+    assert "accept" not in set(queue.loc[queue["slot_id"] == CROSSWALK_SLOT, "llm_decision"])
+
+
+def test_semantic_code_scope_none_leaves_crosswalk_prefills_out_of_discovery(
+    monkeypatch,
+):
+    from metasalmonpy import semantics as sem
+
+    def nothing(query, role=None, sources=None):
+        return pd.DataFrame()
+
+    monkeypatch.setattr(
+        sem,
+        "suggest_semantics",
+        functools.partial(sem.suggest_semantics, search_fn=nothing),
+    )
+    codes = pd.DataFrame(
+        {
+            "dataset_id": ["demo-1"],
+            "table_id": ["escapement"],
+            "column_name": ["ENUMERATION_METHODS"],
+            "code_value": ["Fence"],
+            "code_label": ["Fence"],
+            "term_iri": [None],
+        }
+    )
+    artifacts = infer_salmon_datapackage_artifacts(
+        {"escapement": pd.DataFrame({"ENUMERATION_METHODS": ["Fence"]})},
+        dataset_id="demo-1",
+        seed_codes=codes,
+        semantic_code_scope="none",
+        seed_semantics=True,
+        seed_verbose=False,
+    )
+    assert list(artifacts["codes"]["term_iri"]) == [CROSSWALK_FENCE_IRI]
+    suggestions = artifacts["semantic_suggestions"]
+    assert suggestions is None or len(suggestions) == 0
+
+
+# -----------------------------------------------------------------------------
+# A model's verdict in the console
+# -----------------------------------------------------------------------------
+
+
+def _verdict_dictionary(decision, selected, confidence=0.9, rationale="The second candidate fits."):
+    rows = [
+        _suggestion_row(),
+        _suggestion_row(label="Watercourse Designation", iri=WATERCOURSE_IRI, score=3.1),
+    ]
+    for row, chosen in zip(rows, selected):
+        row.update(
+            llm_decision=decision,
+            llm_confidence=confidence,
+            llm_rationale=rationale,
+            llm_selected=chosen,
+        )
+    return _dictionary_with(rows)
+
+
+def _line_of(lines, rank) -> int:
+    return next(i for i, line in enumerate(lines) if line[3:].startswith(f"[{rank}] "))
+
+
+def test_a_model_accept_is_shown_under_the_candidate_it_chose_and_no_other():
+    # An assessment is one row per target, and its merge into the suggestions
+    # copies the decision onto every candidate; the console printed
+    # "llm: accept" under both, so nobody could tell which one was chosen.
+    review = review_semantics(_verdict_dictionary("accept", [False, True]))
+    assert list(review.rows["llm_decision"]) == ["", "accept"]
+    lines = review.render_lines("review")
+    verdicts = [i for i, line in enumerate(lines) if "llm: accept" in line]
+    assert verdicts == [verdicts[0]] and verdicts[0] > _line_of(lines, 2)
+    assert sum("The second candidate fits." in line for line in lines) == 1
+
+
+def test_a_model_decision_other_than_accept_is_shown_once_for_the_slot():
+    review = review_semantics(
+        _verdict_dictionary("review", [False, False], confidence=0.4, rationale="Neither fits well.")
+    )
+    lines = review.render_lines("review")
+    assert [line for line in lines if "llm:" in line] == ["   llm:     review (confidence 0.4)"]
+    assert lines.index("   llm:     review (confidence 0.4)") < _line_of(lines, 1)
+    assert sum("Neither fits well." in line for line in lines) == 1
+
+
+def test_the_candidate_a_model_accepted_stays_in_view_past_max_candidates():
+    review = review_semantics(_verdict_dictionary("accept", [False, True]), max_candidates=1)
+    assert list(review.rows["rank"]) == [1, 2]
+    assert any("llm: accept" in line for line in review.render_lines("review"))
+
+
+def test_suggestions_with_no_selection_flag_keep_the_verdict_on_every_candidate():
+    dictionary = _verdict_dictionary("accept", [None, None])
+    dictionary.attrs["semantic_suggestions"] = dictionary.attrs["semantic_suggestions"].drop(
+        columns="llm_selected"
+    )
+    review = review_semantics(dictionary)
+    assert list(review.rows["llm_decision"]) == ["accept", "accept"]
+
+
+def _code_verdict_dictionary(verdicts, selected=(False, False, False), per_role=1):
+    """One code of a measurement column, its three targets in one slot.
+
+    Codex review of metasalmon pull request 275: a harness judges each target
+    on its own, and the console printed the slot's first verdict alone, so a
+    ``review`` for the constraint hid a ``request_new_term`` for the entity.
+    ``per_role`` gives each target that many candidates; ``selected`` flags a
+    target's first. metasalmon's twins are the tests of the same names in
+    tests/testthat/test-review-console.R.
+    """
+    rows = [
+        _suggestion_row(
+            code_value="-9",
+            dictionary_role=role,
+            target_scope="code",
+            target_sdp_file="codes.csv",
+            target_sdp_field="term_iri",
+            target_row_key="demo-1/spawners/spawner_count/-9",
+            label=f"{role} term" if n == 1 else f"{role} term {n}",
+            iri=f"https://example.org/{role}/-9" if n == 1 else f"https://example.org/{role}/-9/{n}",
+            llm_decision=decision,
+            llm_confidence=0.5,
+            llm_rationale=f"Why {role} got {decision} .",
+            llm_selected=chosen and n == 1,
+        )
+        for role, decision, chosen in zip(("constraint", "entity", "method"), verdicts, selected)
+        for n in range(1, per_role + 1)
+    ]
+    return _dictionary_with(rows)
+
+
+def test_each_target_in_a_shared_code_slot_shows_its_own_verdict():
+    lines = review_semantics(
+        _code_verdict_dictionary(("review", "request_new_term", "retry_search"))
+    ).render_lines("review")
+    assert [line for line in lines if "llm:" in line] == [
+        "   llm:     constraint: review (confidence 0.5)",
+        "   llm:     entity: request_new_term (confidence 0.5)",
+        "   llm:     method: retry_search (confidence 0.5)",
+    ]
+    assert lines.index("   llm:     method: retry_search (confidence 0.5)") < _line_of(lines, 1)
+    for role in ("constraint", "entity", "method"):
+        assert sum(f"Why {role} got" in line for line in lines) == 1, role
+
+
+def test_an_accept_in_a_shared_code_slot_leaves_its_siblings_verdicts_shown_once():
+    lines = review_semantics(
+        _code_verdict_dictionary(("review", "accept", "request_new_term"), selected=(False, True, False))
+    ).render_lines("review")
+    assert [line for line in lines if "llm:" in line] == [
+        "   llm:     constraint: review (confidence 0.5)",
+        "   llm:     method: request_new_term (confidence 0.5)",
+        "       llm: accept (confidence 0.5)",
+    ]
+    entity = next(i for i, line in enumerate(lines) if line.startswith("  ") and "entity term" in line)
+    assert lines.index("       llm: accept (confidence 0.5)") > entity
+
+
+def test_an_accept_is_placed_per_target_not_per_slot():
+    # Two targets in one slot both accepted, one with its candidate flagged and
+    # one with none: the second is left as it came, not cleared because its
+    # sibling's choice is known.
+    review = review_semantics(
+        _code_verdict_dictionary(("accept", "accept", "review"), selected=(True, False, False))
+    )
+    assert list(review.rows["llm_decision"]) == ["accept", "accept", "review"]
+
+
+def test_max_candidates_caps_each_target_in_a_shared_code_slot():
+    # Codex review of pull request 113: the cap counted the slot's rank, so a
+    # first target with five candidates left the code's other targets no row,
+    # and their verdicts nowhere to print. Ranks stay the slot's, as
+    # accept_suggestion() reads them.
+    review = review_semantics(
+        _code_verdict_dictionary(("review", "request_new_term", "retry_search"), per_role=6), max_candidates=5
+    )
+    shown = review.rows.groupby("role", sort=False)["rank"].apply(list).to_dict()
+    assert shown == {
+        "constraint": [1, 2, 3, 4, 5],
+        "entity": [7, 8, 9, 10, 11],
+        "method": [13, 14, 15, 16, 17],
+    }
+    assert [line for line in review.render_lines("review") if "llm:" in line] == [
+        "   llm:     constraint: review (confidence 0.5)",
+        "   llm:     entity: request_new_term (confidence 0.5)",
+        "   llm:     method: retry_search (confidence 0.5)",
+    ]
+
+
+def test_a_targets_accepted_candidate_stays_in_view_past_its_cap():
+    review = review_semantics(
+        _code_verdict_dictionary(("review", "accept", "review"), selected=(False, True, False), per_role=3),
+        max_candidates=1,
+    )
+    assert list(zip(review.rows["role"], review.rows["rank"])) == [("constraint", 1), ("entity", 4), ("method", 7)]
+
+
+def test_after_ingest_the_console_shows_a_harness_accept_under_its_candidate(tmp_path, monkeypatch):
+    # A package path reads the selection flag back from
+    # semantic_suggestions.csv as the text TRUE or FALSE.
+    from metasalmonpy import semantics as sem
+
+    monkeypatch.setattr(
+        sem,
+        "suggest_semantics",
+        functools.partial(sem.suggest_semantics, search_fn=_crosswalk_hits),
+    )
+    path = Path(
+        create_sdp(
+            {"spawners": pd.DataFrame({"stream_name": ["Goldstream"], "spawner_count": [120]})},
+            path=tmp_path / "pkg",
+            dataset_id="demo-1",
+            seed_semantics=True,
+            seed_verbose=False,
+            check_updates=False,
+        )
+    )
+    built = write_semantic_review_packet(str(path), search_fn=_crosswalk_hits, quiet=True)
+    rows = []
+    for slot in _slots(read_semantic_review_json(Path(built["path"]))):
+        if len(slot["candidates"]) > 1:
+            rows.append(
+                _crosswalk_harness_row(
+                    slot["target"],
+                    llm_decision="accept",
+                    llm_confidence=0.9,
+                    llm_selected_candidate_index=2,
+                    llm_selected_iri=slot["candidates"][1]["iri"],
+                    llm_rationale="The second fits.",
+                )
+            )
+        else:
+            rows.append(
+                _crosswalk_harness_row(
+                    slot["target"], llm_decision="review", llm_confidence=0.2, llm_rationale="Too few."
+                )
+            )
+    _write_crosswalk_harness(rows, path / "review" / "semantic-assessments-pass-1.csv", built["packet_id"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        ingest_semantic_assessments(str(path), search_fn=_crosswalk_hits, quiet=True)
+
+    review = review_semantics(str(path), columns=["spawner_count"])
+    variable = review.rows[review.rows["role"] == "variable"]
+    assert list(variable["rank"]) == [1, 2]
+    assert list(variable["llm_decision"]) == ["", "accept"]
+
+
+def test_max_candidates_still_bounds_a_slot_whose_accept_names_no_selected_candidate():
+    review = review_semantics(_verdict_dictionary("accept", [None, None]), max_candidates=1)
+    assert list(review.rows["rank"]) == [1]

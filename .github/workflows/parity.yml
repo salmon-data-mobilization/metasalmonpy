@@ -12,7 +12,8 @@ jobs:
   #   * `KnbCoreDependencyTests` and the core-deps property behind PARITY.md
   #     row 30 only mean something in a run that genuinely lacks the extras.
   #   * The extras-gated tests (EML, KNB, context readers) only mean something
-  #     in a run that has them. Before this matrix existed there was one job
+  #     in a run that has them. The [verify] backend controls also need HTTPX.
+  #     Before this matrix existed there was one job
   #     installing `.[test]` -- `build` plus `pytest`, and neither extra -- so
   #     CI was core-deps-shaped by accident and 94 tests never ran here at all
   #     (hub backlog #92).
@@ -37,17 +38,18 @@ jobs:
             # Modules that must be ABSENT. `[test]` is `build` plus `pytest`,
             # so this leg is core-deps-shaped -- but only incidentally, and an
             # incidental property is the one that quietly stops holding.
-            absent: "yaml lxml openpyxl pypdf xlrd"
+            absent: "yaml lxml openpyxl pypdf xlrd httpx"
             present: ""
+          # Preserve the existing check name; this leg also executes [verify].
           - label: with [eml] and [context] extras
-            extras: "test,eml,context"
+            extras: "test,eml,context,verify"
             absent: ""
             # Modules that must be PRESENT. Without this check a typo in the
             # extras list would turn this leg into a second core-deps run: the
             # extras-gated tests would go back to skipping, and the check would
             # still be green -- backlog #92 recurring with a job named after
             # the coverage it had stopped providing.
-            present: "yaml lxml openpyxl pypdf xlrd"
+            present: "yaml lxml openpyxl pypdf xlrd httpx"
     env:
       OPENAI_API_KEY: ""
       OPENROUTER_API_KEY: ""
@@ -113,6 +115,16 @@ jobs:
         run: python -m pip install --upgrade pip && python -m pip install -e ".[test]"
       - name: Clone metasalmon
         run: git clone --depth 1 https://github.com/salmon-data-mobilization/metasalmon /tmp/metasalmon
+      # install_deps() takes Posit Package Manager's Linux binary when one
+      # exists, but builds from CRAN source when CRAN is ahead of it, and the
+      # source build needs system headers that setup-r does not install. On
+      # 2026-11-24 CRAN served R's curl 8.2.0 while Package Manager's binaries
+      # were still 8.1.0, so the build failed for want of libcurl's headers
+      # before any test ran. Installing those headers makes the job hold up
+      # whenever the binaries lag. It is not a guard: it hides no failure, and
+      # it stays for as long as metasalmon imports curl.
+      - name: Install system libraries for R source builds
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libcurl4-openssl-dev
       - name: Install metasalmon dependencies
         run: |
           Rscript -e 'install.packages("remotes")'
@@ -126,6 +138,10 @@ jobs:
       # run in every job; each file's last test re-runs the R oracle script
       # beside its fixture against the metasalmon installed above, so a change
       # on the R side turns this job red instead of drifting.
+      # `tests/test_semantic_review_parity.py` (hub B-327) runs only here: it
+      # compares the vendored review-packet contract with the clone above byte
+      # for byte, and hands every conformance case's review session across the
+      # language boundary in both directions.
       - name: Run parity test (R↔Python)
         env:
           R_LIBS: /tmp/metasalmon-lib

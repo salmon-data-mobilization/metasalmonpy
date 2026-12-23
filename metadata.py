@@ -6,11 +6,13 @@ from .conditions import (
     _PackageValueError as _ValueError,
 )
 
+import math
 import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Optional, Union
 
+import numpy as np
 import pandas as pd
 
 from .resource_types import _DATE_RE, parse_datetime_token
@@ -22,9 +24,54 @@ from .sdp_schema import sdp_profile_version
 # treats them as whitespace, so neither may this package.
 READR_TRIM_CHARS = " \t\r\n"
 
-# metasalmon calls ``grepl()`` WITHOUT ``perl = TRUE`` in every validator that
-# uses a POSIX character class, so those classes are resolved by TRE, which is
-# Unicode-aware in a UTF-8 locale. The exact membership below was enumerated by
+# Q-63 (2026-09-25): ASCII case, spaces and tabs only. Cell and decoded XML
+# value consumers use match(), requiring the marker at the value's start.
+_REVIEW_IRI_RE = re.compile(r"[ \t]*[Rr][Ee][Vv][Ii][Ee][Ww][ \t]*:[ \t]*")
+
+
+def _review_iri_text(value) -> str:
+    """Render one marker input without trimming a character from it."""
+    if isinstance(value, pd.Series):
+        value = value.iloc[0] if len(value) else None
+    elif isinstance(value, (list, tuple)):
+        value = value[0] if len(value) else None
+    if value is None or (not isinstance(value, (list, dict)) and pd.isna(value)):
+        return ""
+    return str(value)
+
+
+def _is_review_iri(value) -> bool:
+    """Recognize the ruled marker on the raw scalar, before other trimming."""
+    return _REVIEW_IRI_RE.match(_review_iri_text(value)) is not None
+
+
+def _strip_review_iri(value) -> str:
+    """Remove one marker and adjacent ASCII spaces/tabs; preserve everything else."""
+    text = _review_iri_text(value)
+    marker = _REVIEW_IRI_RE.match(text)
+    return text[marker.end():] if marker else text
+
+
+def _contains_review_iri(text: str, iri_values=()) -> bool:
+    """Keep the literal XML guard and inspect original IRI-bearing values.
+
+    XML serialization writes a tab in an attribute as a character reference
+    (``&#09;``), so matching only its bytes would miss an admitted marker.
+    Preserve the existing case-sensitive ``REVIEW:`` serialized check: an
+    unanchored case-insensitive scan also matches narrative ``Peer review:``
+    and ``preview:``. The consumer selects its emitted IRI fields: free text
+    beginning ``Review:`` is also ordinary narrative. Inspect selected raw
+    values with the anchored predicate, without reparsing or entity decoding.
+    """
+    if "REVIEW:" in text:
+        return True
+    return any(_is_review_iri(value) for value in iri_values)
+
+# metasalmon's POSIX-class validators use TRE without ``perl = TRUE``, which is
+# Unicode-aware in a UTF-8 locale. Its shared absolute-IRI predicate now also
+# explicitly rejects the same 15 non-ASCII whitespace members under C (B-137,
+# metasalmon PR 230), retaining TRE's ASCII/POSIX component. The exact classes
+# below were enumerated by
 # running ``grepl()`` over every codepoint up to U+2FFFF under metasalmon
 # v0.1.7's R 4.5.2. Approximating either class with Python's ``\s``/``\S`` is
 # wrong in BOTH directions and must never be done:
@@ -40,10 +87,10 @@ READR_TRIM_CHARS = " \t\r\n"
 # verified by the same enumeration — so an ASCII class is correct there and
 # these constants must NOT be applied to it.
 #
-# Retirement condition: these constants stay for as long as metasalmon resolves
-# POSIX classes through TRE. They are only removable if metasalmon itself
-# switches those validators to ``perl = TRUE`` (or to explicit ranges), at which
-# point the replacement must be re-enumerated against that release, not guessed.
+# Retirement condition: keep these constants while their effective membership
+# matches the corresponding R validators, including explicit supplements. A
+# change of engine or spelling alone does not retire them. If R changes that
+# membership, re-enumerate the replacement against that release, not by guessing.
 #
 # R ``[[:space:]]`` -- note the deliberate gaps: U+2007, U+00A0, U+0085 and
 # U+202F are NOT whitespace to TRE.
@@ -51,6 +98,21 @@ R_SPACE_CLASS = (
     "\t-\r\x20\u1680\u2000-\u2006\u2008-\u200a"
     "\u2028\u2029\u205f\u3000"
 )
+
+_ABSOLUTE_IRI_SHAPE_RE = re.compile(
+    rf"[A-Za-z][A-Za-z0-9+.\-]*:[^{R_SPACE_CLASS}]+"
+)
+
+
+def _absolute_iri_shape(value: str) -> bool:
+    """R's ``.ms_absolute_iri_shape``; callers own blanks and REVIEW markers.
+
+    This is only scheme/colon/non-whitespace shape, not resolution, scheme
+    selection or HTTP authority validation. Use TRE's enumerated whitespace
+    rather than Python's broader ``\\s``. Fullmatch also rejects a final LF,
+    which Python's ``$`` anchor can otherwise leave outside the match.
+    """
+    return _ABSOLUTE_IRI_SHAPE_RE.fullmatch(value) is not None
 
 # R ``[[:cntrl:]]`` -- C0 and C1 controls plus the Unicode line/paragraph
 # separators.
@@ -600,8 +662,14 @@ def infer_table_metadata_from_resources(resources: Mapping[str, pd.DataFrame], d
                 "primary_key": id_cols[0] if id_cols else pd.NA,
             }
         )
+    # The inferred frame does not explicitly carry method_iri or other optional
+    # fields the minimal rows lack. Add only what the selected schema declares,
+    # as R's inference does; preserving existing extras remains the writer's
+    # separate responsibility (B-252). Deferred to avoid the module import cycle.
+    from .sdp_field_setters import _in_declared_order
+
     return fill_review_placeholders_table_meta(
-        normalize_table_meta(pd.DataFrame(rows))
+        _in_declared_order(pd.DataFrame(rows), "tables.csv")
     )
 
 
@@ -687,8 +755,8 @@ def _readr_reads_as_date_time(text: str) -> bool:
         return True
 
 
-def _text_reads_as_dates(texts) -> bool:
-    """Whether ``readr::read_csv()`` would read this text as a ``Date`` or ``POSIXct`` column.
+def _readr_date_type(texts) -> Optional[str]:
+    """The ``date`` / ``datetime`` kind of readr's column guess, or ``None``.
 
     readr, R's documented reader, guesses one type for each column, and R's
     seeder never selects a ``Date`` or ``POSIXct`` column. ``pandas.read_csv``
@@ -702,15 +770,25 @@ def _text_reads_as_dates(texts) -> bool:
     vroom 1.7.1, and pinned token by token in
     ``tests/test_codes_target_categorical.py``.
 
-    A time of day, which readr reads as ``hms``, is not covered.
+    The role and value-type inferrers share this guess with the seeder
+    (B-349). Date shape wins before the datetime parser, as it did in B-188;
+    this matters because that parser also accepts bare ISO dates. A time of
+    day, which readr reads as ``hms``, is not covered.
     """
     present = [str(text).strip(READR_TRIM_CHARS) for text in texts]
     present = [text for text in present if text]
     if not present:
-        return False
-    return all(_DATE_RE.match(text) for text in present) or all(
-        _readr_reads_as_date_time(text) for text in present
-    )
+        return None
+    if all(_DATE_RE.match(text) for text in present):
+        return "date"
+    if all(_readr_reads_as_date_time(text) for text in present):
+        return "datetime"
+    return None
+
+
+def _text_reads_as_dates(texts) -> bool:
+    """Whether readr guesses a date kind; keep B-188's boolean seeder hook."""
+    return _readr_date_type(texts) is not None
 
 
 def code_list_values(series, code_limit: int = CODE_LIST_LIMIT) -> list:
@@ -804,6 +882,134 @@ def _parse_dates(series: pd.Series) -> pd.Series:
     return parsed.dropna().dt.date
 
 
+# The words that make a date column administrative: it records when a row was
+# processed, entered, created, modified, loaded or checked, not when the thing
+# it describes was observed. Hub item B-441, the mirror of metasalmon's B-440
+# (``.ms_is_administrative_date_column()``), with the same word lists.
+_ADMIN_DATE_WORDS = frozenset(
+    {
+        "process", "processed", "processing",
+        "create", "created", "creation",
+        "modify", "modified", "modification", "mod",
+        "update", "updated",
+        "edit", "edited",
+        "load", "loaded",
+        "import", "imported",
+        "insert", "inserted",
+        "upload", "uploaded",
+        "submit", "submitted", "submission",
+        "receive", "received", "receipt",
+        "qc", "verify", "verified", "verification",
+        "audit", "audited",
+        "export", "exported",
+    }
+)
+_ENTRY_DATE_WORDS = frozenset({"entry", "entered"})
+# What may stand beside an entry word without qualifying it: the date part
+# itself, and the "data" of "data entry".
+_ENTRY_DATE_FILLER_WORDS = frozenset(
+    {"date", "time", "timestamp", "datetime", "dt", "dtt", "on", "at", "day", "data", "last"}
+)
+
+
+def _strip_date_affix(token: str) -> str:
+    """The token without a glued date part, so ``datecreated`` reads ``created``."""
+    token = re.sub(r"^last", "", token, count=1)
+    token = re.sub(r"^(date|time|dt)", "", token, count=1)
+    return re.sub(r"(date|timestamp|time|dtt|dt|on|at)$", "", token, count=1)
+
+
+def _is_administrative_date_column(name) -> bool:
+    """Whether a column name is an administrative date, not an observation date.
+
+    Temporal coverage reads observation dates only (hub item B-441, mirroring
+    metasalmon's B-440). Glued and camel-cased spellings count too:
+    ``DateCreated``, ``processdate``, ``lastmodified``, ``CREATED_DTT``.
+
+    ``entry`` and ``entered`` are administrative only on their own or as "data
+    entry", because ``river_entry_date`` and ``fw_entry_date`` are when fish
+    entered fresh water, which is an observation.
+    """
+    if name is None:
+        return False
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", str(name))
+    tokens = [token for token in re.split(r"[^a-z0-9]+", spaced.lower()) if token]
+    if not tokens:
+        return False
+    cores = [_strip_date_affix(token) for token in tokens]
+
+    if any(token in _ADMIN_DATE_WORDS or core in _ADMIN_DATE_WORDS for token, core in zip(tokens, cores)):
+        return True
+    is_entry = [
+        token in _ENTRY_DATE_WORDS or core in _ENTRY_DATE_WORDS
+        for token, core in zip(tokens, cores)
+    ]
+    if not any(is_entry):
+        return False
+    # Any other word qualifies the entry (`river`, `fw`), so it is a date
+    # something was observed entering, not a data-entry date.
+    return all(
+        entry or token in _ENTRY_DATE_FILLER_WORDS or core == ""
+        for entry, token, core in zip(is_entry, tokens, cores)
+    )
+
+
+def _longitude_sign_is_suspect(lons, lats) -> bool:
+    """Whether every coordinate lies in the mirror of the North American salmon range.
+
+    Longitudes that are all positive there are the shape a dropped minus sign
+    takes: British Columbia lakes read as lon=122..137, lat=48..60 land in Asia.
+    The same numbers are right for data from Japan or the Russian Far East, so
+    the sign is never flipped; the extent gets a review note the user must
+    resolve (hub item B-441, mirroring metasalmon's B-440 and its
+    ``.ms_longitude_sign_is_suspect()``). The longitude floor of 50 keeps Europe
+    east of Greenwich (Norway, the Baltic) out of the window.
+
+    Retires when: the spatial extent is inferred from coordinates that declare
+    their own sign convention (a geometry with a coordinate reference system,
+    or an explicit hemisphere column), so a bare positive number is no longer
+    the only evidence of where the data are.
+    """
+    return bool(
+        lons
+        and lats
+        and min(lons) >= 50
+        and max(lons) <= 180
+        and min(lats) >= 30
+        and max(lats) <= 75
+    )
+
+
+def _extent_coordinate(value) -> str:
+    """Match glue's scalar R double in an extent (default scipen = 0)."""
+    number = float(value)
+    if number == 0:
+        return "0"
+    if math.isinf(number):
+        return "Inf" if number > 0 else "-Inf"
+    # R's formatReal counts significant digits on the scaled, rounded value,
+    # then prints the *original* double at that precision. A blanket '.15g'
+    # differs near ties and can choose the wider notation (e.g. 0.0001).
+    magnitude = np.longdouble(abs(number))
+    shift = math.floor(math.log10(abs(number))) - 14
+    ten = np.longdouble(10)
+    if -22 <= shift < 0:
+        scaled = magnitude * ten ** -shift
+    elif shift <= -308:
+        scaled = (magnitude * ten ** 303) / ten ** (shift + 303)
+    else:
+        scaled = magnitude / ten ** shift
+    if scaled < 1e14:
+        scaled *= 10
+        shift -= 1
+    digits = str(int(np.rint(scaled)))
+    precision = len(digits.rstrip("0"))
+    exponent = shift + len(digits) - 1
+    fixed = format(number, f".{max(0, precision - exponent - 1)}f")
+    scientific = format(number, f".{precision - 1}e")
+    return fixed if len(fixed) <= len(scientific) else scientific
+
+
 def infer_dataset_metadata_from_resources(resources: Mapping[str, pd.DataFrame], dataset_id: str = "dataset-1") -> pd.DataFrame:
     dates = []
     lat_values = []
@@ -815,7 +1021,15 @@ def infer_dataset_metadata_from_resources(resources: Mapping[str, pd.DataFrame],
         keywords.extend(re.sub(r"_", " ", name).strip() for name in names)
         for col in names:
             lower = col.lower()
-            if re.search(r"date|time|timestamp|dtt|obsdate|survey|year", lower):
+            # Temporal coverage is when the data were observed, so a date that
+            # records when a row was processed, entered or edited is left out:
+            # a `process_date` from 2017 put `temporal_end` eighteen years
+            # after a 1977-1999 survey stopped (hub item B-441, mirroring
+            # metasalmon's B-440). With only such dates there is no coverage to
+            # infer, and the fields stay blank for the user.
+            if re.search(
+                r"date|time|timestamp|dtt|obsdate|survey|year", lower
+            ) and not _is_administrative_date_column(col):
                 dates.extend(_parse_dates(df[col]).tolist())
             if re.search(r"(^|_)lat(itude)?($|_)", lower):
                 lat_values.extend(pd.to_numeric(df[col], errors="coerce").dropna().tolist())
@@ -825,10 +1039,22 @@ def infer_dataset_metadata_from_resources(resources: Mapping[str, pd.DataFrame],
     temporal_start = min(dates).isoformat() if dates else pd.NA
     temporal_end = max(dates).isoformat() if dates else pd.NA
     spatial_extent = (
-        f"lon={min(lon_values)}..{max(lon_values)}, lat={min(lat_values)}..{max(lat_values)}"
+        f"lon={_extent_coordinate(min(lon_values))}..{_extent_coordinate(max(lon_values))}, "
+        f"lat={_extent_coordinate(min(lat_values))}..{_extent_coordinate(max(lat_values))}"
         if lat_values and lon_values
         else pd.NA
     )
+    # A `REVIEW REQUIRED:` note, not a warning, so it stays in dataset.csv
+    # where strict validation, review_metadata() and the setters already find
+    # every unresolved placeholder. The inferred extent stays in the note,
+    # unflipped. The words are metasalmon's.
+    if _longitude_sign_is_suspect(lon_values, lat_values):
+        spatial_extent = (
+            f"REVIEW REQUIRED: every longitude is positive ({spatial_extent}), "
+            "which places the data in the eastern hemisphere. Western-hemisphere "
+            "longitudes are negative, so check the sign in the source data, then "
+            "replace this note with the confirmed extent."
+        )
     unique_keywords = []
     seen = set()
     for keyword in keywords:

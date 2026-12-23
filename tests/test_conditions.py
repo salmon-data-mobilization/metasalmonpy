@@ -40,14 +40,21 @@ def test_dependency_exception_is_rethrown_unchanged(monkeypatch):
 
 
 def test_existing_specialized_errors_keep_names_messages_and_metadata():
-    from metasalmonpy import knb_publication, reproducibility, sdp_methods
+    from metasalmonpy import (knb_publication, ontology_release, reproducibility,
+                              sdp_methods, semantic_review_deprecation, semantic_review_ingest)
     cases = [
         (knb_publication.KnbHttpError("denied", status=403), conditions.MetasalmonPublicationError, RuntimeError),
         (sdp_schema.SdpSchemaError("bad bundle"), conditions.MetasalmonValidationError, RuntimeError),
         (sdp_methods.SdpExtensionError("bad extension"), conditions.MetasalmonValidationError, ValueError),
         (reproducibility.ReproducibilityManifestError("bad manifest"), conditions.MetasalmonValidationError, ValueError),
+        (ontology_release.OntologyReleaseError("bad release"), conditions.MetasalmonRetrievalError, RuntimeError),
+        (semantic_review_deprecation.LLMDeprecationWarning("deprecated"), conditions.MetasalmonLlmWarning, FutureWarning),
     ]
     assert cases[0][0].status == 403
+    refused = semantic_review_ingest.SemanticReviewError("stale_packet", "bad answers")
+    assert refused.code == "stale_packet"
+    assert isinstance(refused, conditions.MetasalmonValidationError)
+    assert isinstance(refused, ValueError)
     for error, family, builtin in cases:
         assert isinstance(error, family)
         assert isinstance(error, builtin)
@@ -130,11 +137,14 @@ def test_owned_constructor_and_warning_inventory_has_no_unclassed_sites():
     domains = {
         "Validation": {"dictionary", "sdp_schema", "validation", "sssom",
                        "measurement_decompositions", "reproducibility",
-                       "observation_structures", "sdp_methods", "semantic_closure"},
-        "Llm": {"llm_review", "chat_decomposition"},
+                       "observation_structures", "sdp_methods", "semantic_closure",
+                       "semantic_review_ingest", "semantic_review_json",
+                       "semantic_review_packet"},
+        "Llm": {"llm_review", "chat_decomposition", "semantic_review_deprecation"},
         "Publication": {"knb_archive", "knb_environments", "knb_publication",
                         "eml", "edh_xml", "dwc_dp", "dwc_dp_export", "github_io"},
-        "Retrieval": {"term_search", "term_search_smn", "ontology_fetch", "ices_vocab"},
+        "Retrieval": {"term_search", "term_search_smn", "ontology_fetch", "ices_vocab",
+                      "ontology_release"},
     }
     emissions = []
     for path in package_root.glob("*.py"):

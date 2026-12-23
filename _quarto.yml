@@ -29,12 +29,16 @@ website:
         href: getting-started.qmd
       - text: "Guides"
         menu:
+          - text: "Configuration"
+            href: guides/configuration.qmd
           - text: "Errors and warnings"
             href: guides/conditions.qmd
           - text: "Package lifecycle"
             href: guides/package-lifecycle.qmd
           - text: "Semantic review"
             href: guides/semantic-review.qmd
+          - text: "Public catalogue discovery"
+            href: guides/catalogue-discovery.qmd
           - text: "Term requests"
             href: guides/term-requests.qmd
           - text: "EDH and validation"
@@ -74,7 +78,7 @@ quartodoc:
   dir: reference
   title: "API reference"
   package: metasalmonpy
-  version: "0.5.0"
+  version: "0.6.3"
   parser: numpy
   css: reference/_styles-quartodoc.css
   options:
@@ -92,9 +96,11 @@ quartodoc:
         href: getting-started.qmd
       - section: "Guides"
         contents:
+          - guides/configuration.qmd
           - guides/conditions.qmd
           - guides/package-lifecycle.qmd
           - guides/semantic-review.qmd
+          - guides/catalogue-discovery.qmd
           - guides/term-requests.qmd
           - guides/edh-validation.qmd
           - guides/github-access.qmd
@@ -145,6 +151,15 @@ quartodoc:
         - set_sdp_code
         - semantic_suggestions
         - semantic_llm_assessments
+    - title: "Harness review (packet and ingest)"
+      desc: >-
+        Model judgement runs outside the package: write a review packet, have
+        your harness judge it, and read the assessments back.
+      contents:
+        - write_semantic_review_packet
+        - ingest_semantic_assessments
+        - SemanticReviewError
+        - LLMDeprecationWarning
     - title: "Semantic helpers"
       desc: "Search vocabularies, rank candidates, and review semantic decompositions."
       contents:
@@ -159,7 +174,9 @@ quartodoc:
       desc: "Fetch ontology sources and report semantic coverage."
       contents:
         - fetch_salmon_ontology
+        - OntologyReleaseError
         - validate_semantics
+        - verify_sdp_semantic_iris
         - suggest_facet_schemes
     - title: "Term request workflow"
       desc: "Detect ontology gaps and draft curator-reviewed requests."

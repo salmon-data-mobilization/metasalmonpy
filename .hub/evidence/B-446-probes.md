@@ -1,0 +1,3 @@
+# B-446 discovery outputs
+
+`B-446-discovery-R.tsv` and `B-446-discovery-Python.tsv` are the sorted stdout of the unmodified `B-441-discovery-probe.R` and `B-441-discovery-probe.py`. Both probes and both sorts ran with `LC_ALL=C`. The R checkout was `a0d00db1eeabfff03fd87fb8d8816c8fe5e04a37` (R 4.5.2). Python 3.11.14 imported this worktree. See [the workpad](../workpads/B-446.md) for the commands, the before/after comparison, and why the locale matters on a paired-unit tie.

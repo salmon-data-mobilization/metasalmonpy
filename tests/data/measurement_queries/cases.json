@@ -1,0 +1,111 @@
+{
+  "headers": {
+    "trawl": {
+      "measurements": {
+        "fishWeightKg": null,
+        "forkLengthCm": null,
+        "body_mass_kg": null,
+        "water_depth_meters": null,
+        "fork_length_cm": null,
+        "length_mm": null,
+        "mm": null,
+        "total_weight_kg": null,
+        "mean_length_mm": null,
+        "temp_c": null,
+        "water_temp_degC": null,
+        "flow_cms": null,
+        "area_m2": null,
+        "length_in_metres": null,
+        "egg_diameter_mm": null,
+        "girth_cm": null,
+        "smolt_weight_g": null,
+        "fish_number_length_mm": null,
+        "catch_kg": null,
+        "gauge_height_m": null,
+        "fish_length_in_metres": null,
+        "Water temp (°C)": null,
+        "Runoff (m³/s)": null,
+        "Surface area in square metres": null,
+        "Wind spd in km/h": null,
+        "max_grnd_spd": null,
+        "min_wind_dir": null,
+        "daily_total_rain": null,
+        "daily_total_snow": null,
+        "total rainé": null,
+        "Instantaneous water level (cm) / benchmark": null,
+        "Max discharge / flow estimate": null
+      }
+    }
+  },
+  "metadata": {
+    "survey": {
+      "measurements": {
+        "depth_cm": {"column_label": "River depth (ft)"},
+        "width_cm": {"column_label": "Channel width (m)", "unit_label": "feet"},
+        "height_cm": {"column_label": "Gauge height", "unit_label": "MISSING METADATA:"},
+        "length_mm": {"column_label": "Fork length (cm)", "column_description": "  Review Required : use prose instead"},
+        "fish_weight_g": {"column_description": "MISSING DESCRIPTION: use prose instead"},
+        "mass_kg": {"column_description": "MISSING METADATA: use prose instead"},
+        "depth_mm": {"column_label": "Probe depth (m)", "column_description": "Measured depth (main channel) in metre units"},
+        "speed_cms": {"column_label": "cms"},
+        "river_width_mm": {"column_label": "River width in metres (cm)"},
+        "speedValue": null
+      },
+      "units": {
+        "speedUnit": ["kph", "kph", "kph", null, " "]
+      }
+    }
+  },
+  "modifier_descriptions": {
+    "observations": {
+      "measurements": {
+        "depth": {"term_iri": "https://example.org/depth", "column_description": "Missing days were filled with the mean"},
+        "width": {"term_iri": "https://example.org/width", "column_description": "Review: mean of three passes"},
+        "height": {"column_description": "REVIEW REQUIRED: mean of three passes"},
+        "length": {"column_description": "MISSING DESCRIPTION: mean of three passes"},
+        "mass": {"column_description": "MISSING METADATA: mean of three passes"},
+        "velocity": {"term_iri": "https://example.org/velocity", "column_description": "\u00a0REVIEW REQUIRED: mean"}
+      }
+    }
+  },
+  "paired": {
+    "north": {
+      "measurements": {
+        "depthValue": null,
+        "lengthValue": {"column_label": "Length (cm)"},
+        "heightValue": {"column_label": "Height (cm)", "unit_label": "feet"},
+        "fishCountValue": null,
+        "unknownValue": null,
+        "emptyValue": null,
+        "massValue": null
+      },
+      "units": {
+        "DEPTHunit": ["mm", " cm ", "cm", null, " "],
+        "lengthUnit": ["mm", "mm", "mm", "mm", "mm"],
+        "heightUnit": ["mm", "mm", "mm", "mm", "mm"],
+        "fishCountUnit": ["kg", "kg", "kg", "kg", "kg"],
+        "unknownUnit": ["mm", "unknown", "unknown", null, " "],
+        "emptyUnit": [null, " ", "", null, " "],
+        "massUnit": ["g", "KG", null, " ", null]
+      }
+    },
+    "south": {
+      "measurements": {"depthValue": null, "widthValue": null},
+      "units": {"DEPTHunit": ["mm", "m", "m", null, " "]}
+    },
+    "unit_ties": {
+      "measurements": {
+        "massValue": null,
+        "readingValue": null,
+        "distanceValue": null,
+        "weightValue": null
+      },
+      "units": {
+        "massUnit": ["g", "KG", "g", "KG", null],
+        "readingUnit": ["°C", "m", "°C", "m", null],
+        "distanceUnit": ["mm", "m", "cm", null, null],
+        "weightUnit": ["kg", "KG", "kg", "KG", null]
+      }
+    }
+  }
+}

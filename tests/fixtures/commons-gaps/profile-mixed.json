@@ -1,0 +1,25 @@
+{
+  "gaps": [
+    {
+      "concept": "concepts/synthetic-shared", "title": "Synthetic shared control",
+      "context": "data-informatics", "registry": "smn", "status": "no-term", "mint_target": "smn",
+      "state": "open", "proposal": null, "rejected_because": null, "evidence_needed": null,
+      "blocked_by": [], "conflicts": null, "card_status": "draft", "verified": false,
+      "note": "Invented routing control for the shared registry request path."
+    },
+    {
+      "concept": "concepts/synthetic-profile", "title": "Synthetic profile control",
+      "context": "data-informatics", "registry": "smn", "status": "no-term", "mint_target": "profile",
+      "state": "open", "proposal": null, "rejected_because": null, "evidence_needed": null,
+      "blocked_by": [], "conflicts": null, "card_status": "draft", "verified": false,
+      "note": "Module example-profile supplies the meaning needed by question example-q."
+    },
+    {
+      "concept": "concepts/synthetic-agency", "title": "Synthetic agency control",
+      "context": "data-informatics", "registry": "gcdfo", "status": "no-term", "mint_target": "gcdfo",
+      "state": "open", "proposal": null, "rejected_because": null, "evidence_needed": null,
+      "blocked_by": [], "conflicts": null, "card_status": "draft", "verified": false,
+      "note": "Invented routing control for the agency registry request path."
+    }
+  ]
+}

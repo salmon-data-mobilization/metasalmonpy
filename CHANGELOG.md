@@ -2,29 +2,788 @@
 
 ## Unreleased
 
+* Package-origin error and warning bases with validation, model-review, publication and retrieval families (hub B-58). Existing builtin catches, warning filters, specialized errors, metadata and dependency exceptions are preserved. The errors and warnings guide documents the selective catch boundary; no release version is bumped by this change.
+* **metasalmonpy is licensed under CC BY 4.0 and has a `CITATION.cff`** (hub item B-459). Releases up to 0.6.3 carried no licence file and no licence in `pyproject.toml`. `LICENSE.md` now holds the CC BY 4.0 legal code, identical to metasalmon's, and `pyproject.toml` declares `CC-BY-4.0`, so the sdist and the wheel carry the licence. Building from source now needs setuptools 77 or later, the first that reads that declaration. `CITATION.cff` gives the title, author, abstract, keywords and licence that GitHub's citation box and a Zenodo archive of a release read; it has no version field, so the version stays where it is kept now. Not a behavioural change: metasalmon took the same licence and citation file in its 0.6.3 (metasalmon pull request #298).
+
+## 0.6.3
+
+Joint patch with metasalmon 0.6.3. An SSSOM mapping set may record a reviewed non-match with `predicate_modifier` `Not`. A `Not` row is never read as a match, and any other `predicate_modifier` value is refused. The SDP schema pin and the vendored bundle move to `sdp-0.3.3`, so a package written with a blank `spec_version` declares `sdp-0.3.3`, and every semantic-review `packet_id` changes.
+
+* **SSSOM mapping sets may record a reviewed non-match, and a `Not` row is never read as a match** (hub item B-451, the metasalmonpy half of metasalmon's B-450). The PSC vocabulary build now records a reviewed finding that two terms are not a match with SSSOM's `predicate_modifier` column, value `Not` (psc-salmon-vocabularies `3c8f1c0`). The reader already read, kept and wrote that column; its rules about it change. Mirrored with metasalmon; no deliberate difference.
+
+  - **`predicate_modifier` is empty or exactly `Not`.** `read_sssom_mapping_set()`, `write_sdp_sssom()` and `validate_sdp_sssom()` now refuse any other value, such as `not`, ` Not` or `Yes`, as they already refuse a value outside the enums of `mapping_justification`, `mapping_cardinality` and `predicate_type`. A missing value in memory counts as empty.
+  - **A `Not` row is not a positive mapping beside `sssom:NoTermFound`.** "Not a close match to this term" and "no term exists" agree, so a set may carry both for one subject. Before, it was refused as a contradiction. A positive mapping beside a `sssom:NoTermFound` record is still refused.
+  - **`Not` on a `sssom:NoTermFound` record is refused**, in `subject_id` or `object_id`, because the SSSOM specification leaves its meaning unspecified. Before, it was read as a gap.
+  - **A set that both asserts and negates one subject/predicate/object mapping is refused with a message saying so.** Before, the same set was refused as a "duplicate". A repeated mapping is still a duplicate, and a negated mapping may sit beside a positive one with another predicate.
+  - **`verify_sdp_semantic_iris()` skips `Not` rows**, as it skips review-ledger rows that were not accepted: a negated row records a rejected candidate and selects no IRI. An IRI that a positive row also carries is still checked.
+  - The canonical writer is unchanged, and a set without the column keeps its bytes. The vendored SSSOM fixtures and their checksums are unchanged.
+
+* **The SDP schema pin and the vendored bundle move to the `sdp-0.3.3`
+  release, together and byte for byte** (hub item B-444, the metasalmonpy half
+  of metasalmon's B-443, metasalmon pull request #295). `SDP_SPEC_TAG`, and
+  with it `DEFAULT_SDP_SCHEMA_BASE_URL`, names the `sdp-0.3.3` tag
+  (smn-data-pkg `466d3e8`, tagged 2026-11-24). The eight files the schema
+  loader reads are re-vendored from that tag with `git cat-file blob`, and
+  `data/sdp-bundle-manifest.json` names the tag and each file's SHA-256, the
+  same hashes as metasalmon's manifest. Four of the eight change. In three,
+  only the version string changes: the v0.3 profile's `sdp:version`,
+  `sdp.rules.yaml`'s `version` and the `spec_version` example in
+  `dataset.schema.json`. The fourth, `tables.schema.json`, rewords the
+  `method_iri` description to state the ruled vocabulary-graph check: a method
+  IRI may reach a resource typed `sosa:Procedure` through zero or more
+  `skos:broader` steps. Nothing a validator reads changes. `sdp-0.3.3` is a
+  patch release, so the profile keeps its `v0.3` path, and a written
+  `datapackage.json` carries the same profile, rules and schema URIs.
+  Mirrored with metasalmon; no deliberate difference.
+
+  - **metasalmonpy writes `sdp-0.3.3`.** A package written with a blank
+    `spec_version` declares it in `metadata/dataset.csv` and in
+    `datapackage.json`, and `migrate_sdp_methods()` stamps it. A package
+    written at `sdp-0.3.2` passes
+    `validate_salmon_datapackage(require_iris=True)` unchanged. Rewriting one
+    prints the patch-release note, not a warning, and a new test holds both.
+  - **One hint changes.** `review_metadata()` takes the hint for a bare
+    placeholder in `tables.csv`'s `method_iri` from the new description, the
+    same text metasalmon prints.
+  - **Semantic review packets record `sdp-0.3.3`.** A packet's
+    `pins.sdp_profile.version` is the vendored bundle's version, so every
+    `packet_id` changes. The conformance fixtures under
+    `tests/data/semantic_review/v1/` are copied byte for byte from
+    metasalmon's regenerated tree on `main` at `753dbe7`, the merge of pull
+    request #295, and `tests/test_semantic_review_parity.py` finds the two
+    trees identical.
+  - **The R-written round-trip fixture moves by one line.**
+    `tests/data/resource_types/r-package/datapackage.json` declares
+    `sdp-0.3.3`. metasalmon's own round trip, at #295's head `f65b55d`, whose
+    package code `753dbe7` merged unchanged, wrote that change and nothing
+    else, and wrote the same bytes on a second pass.
+
+## 0.6.2
+
+Joint patch with metasalmon 0.6.2. The Commons gap reader holds a
+`mint_target: profile` gap as `profile-target`.
+
+* The Commons gap reader accepts `mint_target: profile` and holds the row as `profile-target`, so it does not produce a term request or prevent other gaps from being routed.
+
+## 0.6.1
+
+Joint patch with metasalmon 0.6.1. `find_terms()` reports unsupported sources
+without hiding supported hits. Measurement names such as `fish_length_in_metres`
+now produce the same variable and unit queries in both packages.
+
+* Measurement searches now read headers the way metasalmon does (B-446). `fish_length_in_metres` searches for `fish length` and the unit `meter`. A unit can also come from parentheses, a whole header, or a paired unit column in the same table. If raw unit spellings tie for most frequent, both SDKs choose the first in Unicode codepoint order, regardless of locale. Unit targets can now report `unit_header` or `paired_unit` in `target_query_basis`. A `REVIEW REQUIRED:` description no longer becomes the search text. Inferred spatial extents use R's coordinate spelling, including `60` rather than `60.0` in a longitude review note.
+
+* **`create_sdp()` now reads a unit at the end of a column name, leaves
+  administrative dates out of temporal coverage, and flags all-positive
+  western longitudes.** Hub queue item **B-441**, the metasalmonpy half of
+  metasalmon's **B-440** (metasalmon pull request #285). Mirrored with
+  metasalmon; no deliberate difference.
+
+  A measurement column whose name ends in a unit, such as `fish_length_mm`,
+  `fish_weight_g` or `depth_m`, now searches for millimeter, gram or meter.
+  Before this change, a numeric column whose name mentioned fish was taken
+  for a count, so it searched for a count variable and seeded the QUDT
+  `COUNT` unit, and `depth_m` got no unit. A column that names a length,
+  weight, depth or other physical quantity is no longer searched as a count
+  unless its name also says count or number. A one-letter `m` or `g` is read
+  as a unit only beside a length or mass word, because `spawners_m` can mean
+  males. A compound unit such as `mercury_mg/kg`, `mercury_mg_kg` or
+  `eggs_per_kg` is not read, because its last token is only the denominator
+  of a ratio. When the search query comes from the label or name rather than
+  a description, the unit token is left out of it, so `fish_length_mm`
+  searches for `fish length`. The unit IRI is still written as a `REVIEW:`
+  draft for you to confirm.
+
+  Dataset temporal coverage now ignores columns that record when a row was
+  processed, entered, created, modified, loaded, received or checked
+  (`process_date`, `CREATED_DTT`, `DateModified`, `data_entry_date`). Before
+  this change, a 2017 processing date set `temporal_end` for a survey that
+  ended in 1999. A qualified entry date such as `river_entry_date` still
+  counts as an observation. If every date column is administrative, the
+  coverage fields stay blank for you to fill in.
+
+  `dataset.csv` now gets a `REVIEW REQUIRED:` note in `spatial_extent` when
+  every longitude is positive and the extent lies in the mirror image of the
+  North American salmon range (longitude 50 to 180, latitude 30 to 75), where
+  a missing minus sign is likely. The note keeps the inferred extent and
+  never changes its sign, because the same numbers are correct for data from
+  Japan or the Russian Far East. Strict validation refuses the note until you
+  replace it with the confirmed extent.
+
+* Unknown `find_terms()` source names now produce `unsupported` diagnostics
+  and an incomplete-lookup warning instead of a successful empty search.
+  Supported results are retained, supported no-match searches remain successful,
+  and mixed unsupported results are not cached. Mirrored with metasalmon.
+
+* Accept the canonical SEMAPV `AgentBasedMatching` justification in SSSOM
+  readers and writers. Unknown justifications remain invalid; this does not
+  accept or review a mapping. Mirrored with metasalmon.
+
+## 0.6.0
+
+**Released together with metasalmon 0.6.0** (roadmap S16 step 1, joint by
+ruling, so no catch-up window opened). Model judgement now runs outside the
+package: `write_semantic_review_packet()` writes the shortlists a harness
+judges, and `ingest_semantic_assessments()` reads its answers back through the
+same validators, against the review-packet contract vendored byte for byte from
+metasalmon. The in-package model call (`llm_assess=True`, the eleven `llm_*`
+arguments and `chat_decomposition()`) is deprecated and is removed in 0.7.0.
+A term search can also be pinned to one smn or gcdfo release, and its result
+records the release it read (tern ECOSYSTEM M-12). Where an entry below says an
+R change is owed or pending, it describes the state when the entry was written;
+`PARITY.md` records what is still open.
+
+* Add bounded, read-only `capture_catalogue_query()` for public KNB/DataONE metadata. Captures preserve raw pages, hashes and provenance, never overwrite evidence, and leave annotations pending. The mirrored R interface is on metasalmon `main` as `capture_catalogue_query()` in `R/catalogue-discovery.R` (metasalmon pull request 227, hub item B-427) [corrected 2026-10-08: this said it was still proposed in a companion pull request]. No publication, model calls or version bump.
+
+  The success receipt is installed atomically. Failure bookkeeping retains raw
+  evidence on a best effort basis and re-raises the original error or keyboard
+  interrupt, including when a secondary filesystem error or warning occurs.
+  Shared offline R/Python fixtures cover complete, capped, empty, unstable,
+  duplicate and malformed catalogue pages without a live request.
+  Timezone-qualified capture timestamps preserve their original fractional
+  precision across supported Python versions, including Python 3.9.
+
+* **Selected semantic-IRI resolution leaves evidence even on failure.**
+  `verify_sdp_semantic_iris()` mirrors R B-130/PR244: selected exact HTTP IRIs,
+  including validated manifest-bound SSSOM references, are GET checked in
+  UTF-8/C order with at most three attempts for transient failures. The default
+  GET reads final response headers in a worker with a 30-second deadline,
+  including DNS and redirects, closes redirect responses without reading their
+  bodies, and kills and reaps an expired worker. The complete
+  deterministic five-column CSV is written before an aggregate failure;
+  candidate/data URLs and model calls are excluded. HTTP success does not
+  establish RDF term presence or semantic suitability. Offline tests prove
+  retry/report behavior and compare report bytes with R; they assert no live
+  network verification. No release number changes.
+  The supported HTTPX/HTTPcore default backend now waits through HTTP103 Early
+  Hints for final headers. The optional `[verify]` extra supplies HTTPX>=0.28.1;
+  core remains pandas + Requests, including injected verifier requesters. Using
+  the default backend without the extra fails clearly before request/report work.
+  Its public manual
+  redirect flow preserves cookies, origin-bound auth, target-host netrc and
+  proxy/CA environment settings without draining bodies or using a private shim.
+  Paired localhost proof passes on Python 3.9.6 and 3.13.11. [corrected
+  2026-10-08: this said both implementation merges remained outstanding; the R
+  half is on metasalmon `main` as `verify_sdp_semantic_iris()` in
+  `R/semantic-iri-verification.R` (metasalmon pull request 244, hub item
+  B-130), and this half is on `main` here.]
+
+### Breaking changes
+
+* **A package's ownership sentinel is now `.sdp-package`, holding the line
+  `sdp-owned`, and `.metasalmonpy-package` is no longer written or
+  recognised** (hub queue item **B-127**, the mirror half of metasalmon's
+  B-113; ruled by Brett 2026-08-24, hub Q14). `write_salmon_datapackage()`,
+  and `create_sdp()` through it, now mark a package directory with one
+  sentinel shared with metasalmon rather than a file named after this
+  implementation, because what owns the directory is the SDP tooling and not
+  one language's copy of it. metasalmon chose the name and content line and
+  made the same change in its pull request #197, and both are recorded in
+  `PARITY.md` row 51. For a directory you already have:
+
+  - **A package that still has its SDP metadata needs nothing.** The
+    `overwrite=True` check recognises it by its metadata CSVs, as it always
+    has, and the next write adds `.sdp-package`.
+  - **A directory whose only sign of being a package is
+    `.metasalmonpy-package` is no longer replaced.** `overwrite=True` now
+    raises *"Refusing to overwrite non-metasalmonpy directory"*. If it is a
+    package you mean to rewrite, rename that file to `.sdp-package`;
+    otherwise write to a new directory.
+  - **An existing `.metasalmonpy-package` is left where it is.** A rewrite no
+    longer manages it, so it survives unless `prune=True` empties the
+    directory. Nothing reads it any more, and you can delete it. The same
+    goes for a `.metasalmon-package` that metasalmon 0.5.0 or earlier wrote.
+  - **`metasalmonpy.package_io.PACKAGE_SENTINEL` is now `".sdp-package"`.**
+    Code that imports the constant to find, create or skip the sentinel
+    follows the new name without a change. Code that spells
+    `".metasalmonpy-package"` itself no longer finds the file this package
+    writes: import the constant instead, or use `".sdp-package"`.
+
+  A package written by one implementation and rewritten by the other now
+  carries one sentinel, `.sdp-package`, where it used to collect one from each.
+
 ### Added
 
-- Package-origin error and warning bases with validation, model-review,
-  publication and retrieval families (hub B-58). Existing builtin catches,
-  warning filters, specialized errors, metadata and dependency exceptions are
-  preserved. The errors and warnings guide documents the selective catch
-  boundary; no release version is bumped by this change.
+* **`find_terms()` and `fetch_salmon_ontology()` read a pinned release of smn
+  or gcdfo** (tern ECOSYSTEM M-12). `find_terms(release={"smn": "0.0.3"})`
+  searches that release instead of the latest ontology. The release is
+  downloaded once per process from its version IRI and checked against its
+  `MANIFEST.sha256` when it has one; `snapshot_dir={"smn": "<dir>"}` reads a
+  local copy of the release directory instead. `attrs["ontology_release"]`
+  records what was searched: the version, the declared `owl:versionIRI`, the
+  file, its SHA-256 and whether a manifest verified it.
+  `fetch_salmon_ontology(release="0.0.3")` returns the release file `accept`
+  prefers, cached under `<cache_dir>/releases/`. A pin never falls back to the
+  latest ontology: a release that cannot be read, or does not match its
+  manifest, raises `OntologyReleaseError`, a new `RuntimeError` subclass. A
+  pinned smn release is read from its RDF/XML, and its terms get the role hints
+  the module reader gives them, except an entity hint that comes only from
+  membership of the `01-entity-systematics` module. metasalmon does the same,
+  and the two are held to one set of fixtures, vendored from metasalmon as
+  `tests/data/ontology_release/`.
 
-**Work that landed after the `0.5.0` number moved, and the reason it is not
-under that heading.** `## 0.5.0` below is the section hub queue item **B-153**
-closed when it set `__version__` to `0.5.0`, and the commit that made that
-version current is B-153's merge, `67fb486` (#33). On 2026-09-16 `v0.5.0` was
-not tagged and no GitHub Release existed for it, so that section described a
-number that had been *claimed* rather than a release that had shipped. Measured
-2026-09-24, it has shipped: `v0.5.0` was tagged on `67fb486` that day and its
-GitHub Release published. Anything merged after `67fb486` belongs here, because
-filing it under `## 0.5.0` would make this file say a version contains a change
-that the commit making the version current does not. metasalmon's `NEWS.md`
-keeps the same shape with its *(development version)* heading, which is what
-this heading mirrors. **The number does not move here**: it is a parity claim,
-and moving it is a separate outward act.
+* **Model judgement runs outside the package: `write_semantic_review_packet()`
+  writes a review packet for a harness to judge and
+  `ingest_semantic_assessments()` reads its assessments back.** Hub queue item
+  **B-327**, the metasalmonpy half of **B-326** (metasalmon pull request #194,
+  merged 2026-09-26 as `5c99487`), step 1 of stream S16. Brett ruled on
+  2026-09-25 (hub Q67) that the model call leaves both packages, and took every
+  recommendation in section 10 of the S16 execplan the same day. The seam is a
+  file, and it is **one contract shared with metasalmon**: the packet schema
+  and the review instructions live in `data/semantic-review/` byte-identically
+  with metasalmon's `inst/extdata/semantic-review/`, and metasalmon's
+  conformance cases are vendored unchanged under
+  `tests/data/semantic_review/v1/`, checked against their `manifest.json`.
+
+  - **The packet** is a deterministic JSON file,
+    `review/semantic-review-packet.json`: every slot that still needs a
+    decision (for a package path, exactly the queue `review_semantics()` shows,
+    re-retrieved at depth `top_n` through `search_fn`, plus the blank slots
+    discovery recovers because retrieval found nothing for them at creation;
+    for an in-memory dictionary, every target in `semantic_targets`, a target
+    with no candidates included), each slot's ranked candidates by index with
+    the evidence the validators read (label, IRI, source, ontology, native
+    type, role hints, term type, resource kind, type IRIs, definition, scores,
+    retrieval query and pass, and every other candidate column under `extra`),
+    the measurement bundles with their current slots, the scored excerpts from
+    the caller's context documents, the instructions, the decision vocabulary
+    and the 30-column assessment schema with an owner and a requiredness per
+    column. Its `packet_id` is the SHA-256 of its canonical bytes with
+    `packet_id` and `producer` removed. **For every shared case the packet
+    written here is byte-identical to metasalmon's, producer aside**, because
+    `semantic_review_json.py` renders exactly what metasalmon's hand-written
+    emitter renders -- `json.dumps(indent=2, ensure_ascii=False)` with numbers
+    by value (a whole number an integer literal, any other through
+    `format_number_token()`) -- and every ordering is by code point.
+  - **The assessment file** is the frozen 30-column row, one per target,
+    bound to the packet it judged by a one-line sidecar `<csv>.packet-id` or
+    by `packet_id=`. Each row is validated in the execplan's order: a declared
+    error, the decision vocabulary and its alias, a confidence in [0, 1] with
+    no clamping, the index cleared on a non-accept before any range check, **an
+    accept whose echoed IRI the packet did not offer is an error and never
+    applied**, an accept without an index or with one out of range downgraded
+    to review, a fractional index refused, an echo naming a different
+    candidate an error, an accept carrying a new-term field an error, and a
+    retry without a query downgraded. A file-level problem raises
+    `SemanticReviewError` with a stable `code` and writes nothing:
+    `packet_version`, `packet_integrity`, `packet_unbound`, `packet_mismatch`,
+    `header`, `unknown_target`, `duplicate_target`, `provenance`, `no_pass_2`.
+  - **A retry is a second harness pass.** A usable `retry_search` query is
+    retrieved here under the packet's source policy and depth -- the only
+    network the ingester reaches -- and merged with metasalmon's merge; when it
+    widens the shortlist a continuation packet
+    (`review/semantic-review-packet-pass-2.json`) holds the widened shortlist,
+    every slot's pass-1 row and every bundle's pass-1 findings, and nothing
+    from that target is merged or escalated until the harness answers it. A
+    duplicate query keeps its reason, an identifier-like one records
+    `identifier_like_query`, and a rejected shortlist earns no second pass: a
+    final `reject_shortlist` escalates at once to `request_new_term`.
+  - **The bundle validators run at every ingest**, rebuilt from the packet, so
+    accepting the fork-length method for `catch_count` still fails through
+    `SEM_METHOD_EVIDENCE_REQUIRED` and accepting `CatchContext` beside
+    `CatchAbundance` still raises `SEM_REDUNDANT_CATCH_CONTEXT`.
+  - **Persistence is one atomic set** under `review/`: the record
+    (`semantic-llm-assessments.csv`), the findings
+    (`semantic-validator-findings.csv`), the continuation packet when owed, and
+    for a package path the undecided slots' rows of `semantic_suggestions.csv`.
+    The metadata CSVs are never touched: applying a choice stays
+    `review_semantics()` -> `accept_suggestion()` -> `apply_sdp_semantics()`.
+    **No unredacted copy of harness text survives**: every harness-owned
+    free-text value goes through `redact_secrets()` at capture, the harness file
+    is never copied into `review/`, and one the harness wrote at the packet's
+    default location is replaced with its redacted form, with a warning.
+  - **`semantic_llm_assessments(path)` reads the persisted record**, typed as
+    the 30-column row with the findings in
+    `attrs["semantic_validator_findings"]`, where it returned `None` for every
+    path before; a symlinked `review/` or record is refused. `prune=True`
+    now also warns about an ingested record under `review/`.
+  - **Neither function reaches a model provider**, and the network is reached
+    only through `search_fn`: `tests/test_semantic_review_packet.py` blocks
+    the provider entry points, `requests` and the socket API, and walks the
+    package's static call graph from the two functions. That walk found the
+    model call reachable through `suggest_semantics()`, which the blank-slot
+    recovery first used for discovery; discovery is now
+    `semantics._semantic_discover_targets()`, moved out of
+    `suggest_semantics()` unchanged, as metasalmon keeps
+    `.ms_semantic_discover_targets()`.
+
+* `detect_semantic_term_gaps(commons_gaps="commons-gaps.json")` reads the
+  Salmon Knowledge Commons `okf-check.py --gaps` export (hub B-279, mirroring
+  metasalmon B-278). The reader keeps every concept record, its lifecycle and
+  source order. Request rendering retains held rows for review and sends only
+  open, unheld SMN/GCDFO targets to a dry-run preview. No term IRI, definition,
+  or type is selected; existing SDP gap behavior and columns remain intact.
+
+### Deprecated
+
+* **`suggest_semantics(llm_assess=True)`, the `llm_*` arguments and
+  `chat_decomposition()` are deprecated and removed in 0.7.0** (hub B-327,
+  S16 execplan section 6, mirroring metasalmon's B-326). `suggest_semantics()`,
+  `infer_dictionary()`, `infer_salmon_datapackage_artifacts()` and
+  `create_sdp()` raise one `LLMDeprecationWarning` -- a `FutureWarning`
+  subclass, so it is shown by default -- per top-level call when an `llm_*`
+  argument holds anything other than its default, after the existing opt-in
+  warnings, and `chat_decomposition()` raises one on every call. The opt-in
+  contract is untouched: context supplied without `llm_assess` still warns that
+  it is ignored and makes no call. Silence it with
+  `warnings.filterwarnings("ignore", category=metasalmonpy.LLMDeprecationWarning)`;
+  the test suite does, once, in `tests/conftest.py`. The five warnings those
+  entry points emit themselves now take `stacklevel=3`, so they are still
+  attributed to the caller through the scope that wraps them.
+
+### Internal
+
+* Record the landed, already ruled R date-text code-row seeder convergence
+  in parity row 64 and its adjacent registration history (hub B-433, factual
+  companion to R B-310/PR232). Runtime and unrelated parity rows are unchanged.
+
+* Document R's explicit Unicode-whitespace supplement in parity row 28 and
+  the shared-class comments (hub B-431, companion to R B-137). The effective
+  Python memberships and runtime behavior are unchanged.
+
+* **Contributor workflow adopts coherent hub batches** after the canonical
+  MetaSalmon policy and this repository adoption both merge. Related eligible
+  items held by one owner may share implementation and detailed evidence while
+  retaining per-item claims, handoff refs and acceptance. Contributor guidance
+  routes common workflow to the canonical `HUB.md` policy.
 
 ### Fixed
+
+* **`review_semantics()` shows a model's accept under the candidate it chose,
+  and any other decision once per slot and role.** An assessment is one row per
+  target, and merging it into the suggestions copies its decision, confidence
+  and rationale onto every candidate, with only `llm_selected` saying which
+  candidate an accept chose. The console printed `llm: accept` under every
+  candidate in the slot, so whoever confirmed a harness's accept of candidate 2
+  could not tell which candidate it meant. The accept now stays on the chosen
+  candidate, which stays in view past `max_candidates`, and any other decision
+  prints once, under `current:`, because it judges the whole shortlist. A
+  measurement column's code holds its constraint, entity and method targets in
+  one slot, and each target's verdict prints on its own line, naming its role.
+  `max_candidates` now caps each of those targets rather than the slot, where
+  five candidates for the first target hid every row of the others, and their
+  verdicts with them; ranks stay the slot's, as `accept_suggestion()` reads
+  them. Suggestions without an `llm_selected` column print as before. And when a
+  packet's retrieval finds nothing for a slot, the slot's earlier rows, which
+  an import keeps since #110, now carry the assessment just imported rather
+  than an earlier one, which could have been an accept. Each is pinned in
+  `tests/test_review_console.py` by a test that failed before the change, and
+  metasalmon makes the same changes in its pull request 275. The semantic
+  review guide gains a section on having your own harness judge the shortlists
+  (`write_semantic_review_packet()`, the answer CSV and its sidecar,
+  `ingest_semantic_assessments()`), and describes the in-package model call as
+  deprecated.
+
+* **`apply_semantic_suggestions(strategy="llm")` applies the candidate the
+  harness chose when the selection flag is text.** A package's
+  `semantic_suggestions.csv`, and the suggestions an ingest of a package path
+  returns, hold `llm_selected` as the text `TRUE` or `FALSE`, and
+  `astype(bool)` read `"FALSE"`, a non-empty string, as true. So every
+  candidate of an accepted target was selected and the first one applied,
+  whichever one the harness chose. The flag is now read as the review console
+  reads it. Pinned in `tests/test_semantic_review_packet.py` by a test that
+  failed before the change; metasalmon, which refused the text with an error,
+  makes the same fix in its pull request 275.
+
+* **The deprecated in-package model call reads a candidate index as metasalmon
+  does.** Hub **B-361** fixed two ways metasalmon's assessment validator
+  mangled a model's answer and recorded no metasalmonpy half for them, but
+  `llm_review._validate_item()` carried both; the 0.6.0 parity audit found
+  them. A decision other than `accept` now has its index cleared before the
+  range check, so a `reject_shortlist` carrying a stray out-of-range index
+  stays a rejection and escalates to `request_new_term`, where it became
+  `review` and surfaced no ontology gap. An index that is not a whole number is
+  refused rather than truncated: `1.9` selected candidate 1, and now the
+  target is recorded as an error row. `2`, `"2"` and `2.0` still select
+  candidate 2, and an index that is not a number at all reads as no selection,
+  as it does in metasalmon, where it failed the assessment before.
+  `tests/test_llm_assessment_validation.py`, the twin of metasalmon's tests for
+  these two points, failed before the change. The path leaves in 0.7.0; this
+  is a port of ruled behaviour, without a new parity-register difference.
+
+* **NuSEDS crosswalk-filled code terms now appear in `review_semantics()` with
+  ranked alternatives when semantic seeding retrieves candidates** (hub queue
+  item **B-426**, the mirror of metasalmon's **B-120**). The crosswalk wrote a
+  final `term_iri` before discovery ran, so a code it filled got no suggestion
+  row, and `include_filled=True` could not recover a shortlist that had never
+  been written. `infer_salmon_datapackage_artifacts()` now records which blank
+  code IRIs the call itself filled, blanks only the temporary discovery input
+  for them, and stamps their candidates with two package-owned columns, on the
+  `semantic_suggestions` attribute and in `semantic_suggestions.csv`:
+  `prefill_origin` (`nuseds_crosswalk`) and `prefill_iri`. `review_semantics()`
+  queues such a slot by default while `codes.csv` still holds the prefill and
+  no decision is recorded; `write_semantic_review_packet()` reports the prefill
+  as the slot's current value, with candidates from retrieval; and
+  `ingest_semantic_assessments()` keeps the provenance when it refreshes the
+  shortlist, and leaves a slot's earlier rows in place when the packet's
+  retrieval found nothing for it, so the slot does not vanish from the queue
+  with its IRI still filled (metasalmon pull request 275 makes the same fix).
+  The prefill remains in `codes.csv` until a reviewer changes it; an
+  explicit caller IRI remains final, `semantic_code_scope="none"` still
+  performs no code discovery, and a manual edit or an applied decision closes
+  the slot. The frozen target and assessment rows are unchanged, and no
+  ontology term is chosen or changed.
+
+* **Direct opt-in semantic review now keeps enough candidates for the LLM's
+  requested shortlist.** Hub **B-302** ports metasalmon's **B-57**: with
+  `llm_assess=True`, the first retrieval pass keeps
+  `max(max_per_role, llm_top_n)` candidates per role. A request shows at most
+  `llm_top_n`, even when `max_per_role` retains more; without LLM assessment,
+  retrieval still keeps `max_per_role`. Injected-search tests pin all three
+  cases without calling a provider. The new `metasalmonpy[dwc]` optional
+  extra declares Frictionless for `dwc_dp_build_descriptor(validate=True)`;
+  handling its validation report remains the separate B-300 decision. This
+  closes an R-first port, without a new parity-register difference.
+
+* **A missing entry in a source list names no source.** Hub queue item
+  **B-421**, which converges metasalmon on this package's reading of a source
+  list: each name trimmed with `str.strip()` and lower-cased, an empty name
+  dropped and a repeat dropped after its first appearance, in the caller's
+  order. One case had no R counterpart to converge on: `None`, NaN and `pd.NA`
+  went through `str()` and became the names `"none"`, `"nan"` and `"<na>"`,
+  searched as nothing and reported in `find_terms()`'s diagnostics as searches
+  that found nothing. metasalmon drops its `NA`, so `find_terms()` and
+  `make_source_policy()` now drop a missing entry too, and the two packages read
+  a source list identically. `find_terms()`'s docstring now states the whole
+  rule, and that `sources=None` searches `sources_for_role(role)`, which it
+  always did and metasalmon now does as well (hub B-420, Q70).
+  `tests/test_find_terms_sources.py`, the twin of metasalmon's
+  `tests/testthat/test-find-terms-sources.R`, failed before the change.
+  A review packet's `source_policy.explicit_allowlist` now records that
+  normalised list too, as metasalmon's has since its half of B-421 (pull
+  request 211); it recorded the list as given, which `PARITY.md` row 65 (g)
+  described while metasalmon did the same, and that clause is amended.
+
+* **`fetch_salmon_ontology()` no longer answers a request for one ontology with
+  another's body, or one representation's request with another's.** Hub queue
+  items **B-334** and **B-336**, the halves of metasalmon's **B-333** and
+  **B-335**. Both packages carried each defect in the same shape, so these are
+  ports rather than register rows, and the two now apply one rule and one cache
+  layout. Each was demonstrated failing before the change
+  (`tests/test_ontology_fetch.py`, whose twin is metasalmon's
+  `tests/testthat/test-ontology-fetch.R`).
+
+  1. **The default fallback is tried for the default url only.** With
+     `fallback_urls=None` a call now tries `https://w3id.org/smn` when `url` is
+     the default and nothing otherwise. The fallback used to be tried after any
+     url, so a call for smn whose url failed returned gcdfo's body, the old
+     default fallback's, with no warning. A list you pass is tried as before,
+     and `[]` still names none.
+  2. **Each URL and representation has its own cached copy and validators.**
+     Every body used to be written to `dfo-salmon.ttl` in `cache_dir`, beside
+     one `etag.txt` and one `last_modified.txt`, so fetching smn and then gcdfo
+     into one directory left gcdfo at the path the smn call had returned, the
+     gcdfo request carried smn's ETag, a Turtle and an RDF/XML fetch of one url
+     did the same, and a fallback's ETag sent to the url on the next call could
+     bring back the fallback's body as the url's on a 304. A copy is now
+     `<key>.ttl`, where `<key>` is the first 16 hexadecimal digits of the
+     SHA-256 of the url as requested, a newline and `accept`, and its
+     validators are `<key>.etag` and `<key>.last_modified`, which is the layout
+     metasalmon writes. A request carries only the validators of the copy that
+     URL returned under that `accept`, a 304 returns that copy, and a 200
+     replaces the copy's validators rather than keeping any the new answer did
+     not send. A copy that is superseded is marked by `<key>.ttl.invalid`
+     while it is (the B-423 entry below). **The returned file name changes
+     accordingly**; copies cached by earlier versions under the old three
+     names are no longer read.
+  3. **A 304 with no cached copy is that url's failure**, and the next url is
+     tried. It used to write the 304's empty body as the copy and return it.
+  4. **A copy holds exactly the bytes the server sent, and is written
+     atomically.** It used to be `response.text` written as UTF-8 by opening
+     the copy for writing, so a text type sent with no charset was decoded as
+     ISO-8859-1 and re-encoded (a UTF-8 e-acute became the four bytes of its
+     misreading), and a write that failed part-way left the copy empty. The
+     copy is now `response.content`, written through `atomic_io.atomic_write()`
+     -- a same-directory temporary and a rename -- as metasalmon writes it with
+     `writeBin()` and `file.rename()`, and metasalmon has stopped adding the
+     final newline it used to, so both packages store the same bytes. A
+     validator file is the header's bytes and a newline, written in binary, as
+     metasalmon writes it, where it used to have no newline.
+
+* **`write_sdp_semantic_closure()` reads its `sources` the way `find_terms()`
+  does.** Hub queue item **B-421**, extended to the closure writer in both
+  packages. It had its own rule, `strip()` and first-wins de-duplication with
+  no lower-casing, so `" SMN"` and `"smn"` were two sources here, and
+  metasalmon's closure had a different rule again. It now reads the list with
+  `_normalize_explicit_sources()`, the rule `find_terms()` and
+  `make_source_policy()` apply, and metasalmon's closure uses its twin, so the
+  three readers in each package, and the two packages, read a list one way. A
+  list with no name left is still refused. `tests/test_semantic_closure.py`
+  failed before the change.
+
+* **Defects in the review-packet contract are fixed before it ships.** Hub
+  queue item **B-425**, the metasalmonpy half of **B-424**. B-327 found each
+  while porting the contract and reproduced metasalmon's behaviour on purpose,
+  so that the shared conformance fixtures would agree; Brett ruled on
+  2026-09-26 that they be fixed now, in both packages. The vendored fixtures
+  under `tests/data/semantic_review/v1/` are metasalmon's regenerated copies,
+  byte for byte, and each fix is pinned by a test in
+  `tests/test_semantic_review_packet.py` that failed before it.
+
+  1. **The `propose_new_term` alias no longer counts as a downgrade.** The
+     ingest summary counts a downgrade when the recorded decision differs from
+     the one the harness wrote, and it compared the recorded decision with the
+     harness's text lowercased but with the alias unread, so a harness that
+     wrote `propose_new_term` was recorded as `request_new_term`, correctly,
+     and counted as downgraded. That was metasalmon's count, mirrored: R
+     exempted the alias with a named subset that never compared equal. Row
+     validation and the count now read the decision through one helper
+     (`semantic_review_ingest._read_decision()`), and the `row_errors` case
+     records four downgrades where it recorded five.
+  2. **Every role of a code value of a measurement column reaches the packet
+     as its own target.** Discovery gives such a code a constraint, an entity
+     and a method target, and all three write into the code's one `codes.csv`
+     `term_iri`, so they share one slot id. A target unit was keyed by its slot
+     alone, so the three collided: an in-memory `write_semantic_review_packet()`
+     raised *"units must have unique keys"*, and a package path kept only the
+     first role's shortlist, because it took one queued target per slot. A
+     target unit's key is now its slot and its role,
+     `target:<slot_id>|<dictionary_role>` (`semantic_review_packet._target_address()`,
+     metasalmon's `.ms_semantic_review_target_address()`), so every packet
+     holding a target unit has new bytes and a new `packet_id`; bundle keys are
+     unchanged, and `packet_version` stays `semantic-review-packet/1.0`
+     because the contract has not been released and nothing reads a target
+     key back. On a package path the queue now gives one target per slot and
+     role, and blank-slot recovery asks whether each target, not each slot, has
+     a suggestion row, so a role that found nothing at creation is recovered
+     even when another role of its slot has rows; a slot with a recorded
+     decision still recovers nothing. The ingester's rewrite of
+     `semantic_suggestions.csv` replaces rows target by target, so finalizing
+     one role no longer drops another role's rows, whether that role is still
+     awaiting its second pass or was accepted a pass earlier. The vendored
+     schema's `unit_key` description says what a target key holds, and the new
+     shared case `code_roles` pins the in-memory build.
+  3. **`prune=True` warns before it deletes a review record in a package with
+     no shortlist file.** `package_io._warn_pruning_recorded_decisions()`
+     returned early when there was no `semantic_suggestions.csv`, before it
+     asked whether `review/` held an ingested record, as metasalmon's did. A
+     packet that holds only blank slots with no candidates leaves exactly that
+     package: ingesting `review` or `request_new_term` answers for it writes
+     `review/semantic-llm-assessments.csv` and no shortlist file, so a later
+     rewrite with `prune=True` deleted the whole record without a word (raised
+     in the Codex review of pull request #72). The record is now looked for
+     first, whatever the shortlist file's state.
+  4. **Two assessment records concatenate** (this package only). A record from
+     `ingest_semantic_assessments()` or `semantic_llm_assessments(path)`
+     carried its validator findings as a DataFrame in
+     `attrs["semantic_validator_findings"]`, and `pd.concat()` compares its
+     inputs' `attrs` whenever every input has some: a DataFrame has no truth
+     value, so concatenating two records, from two sessions or two packages,
+     raised `ValueError` -- the hazard B-370 removed from the retriever. The
+     findings now ride there column by column, as
+     `DataFrame.to_dict("list")` renders them
+     (`semantic_review_ingest.findings_attr()`), so records concatenate, and
+     keep the findings when theirs are equal; `pd.DataFrame()` of the attribute
+     is the findings frame, with its nine columns even when there are none, and
+     the ingest result's `findings` member is the frame itself. metasalmon
+     attaches the findings tibble as an attribute, where nothing compares it,
+     and `PARITY.md` row 65 records the difference. The deprecated
+     `suggest_semantics(llm_assess=True)` still attaches a frame, and goes with
+     it in 0.7.0.
+
+* **A retry query written as a CURIE is recognised as an identifier whatever
+  letters it holds.** Hub queue item **B-381**, the mirror of metasalmon's
+  **B-380**. B-362 ported metasalmon's retry-query classifier with the quirk
+  in its identifier pattern reproduced on purpose: R ended the CURIE in
+  `[^\\s]+`, which its default regular-expression engine reads as "neither a
+  backslash nor the letter s", so `smn:species` and `smn:MeshSize` were
+  lexical queries and `abc:d e` was an identifier, in both packages. metasalmon
+  now ends it in `[^[:space:]]+`, and the port follows in the same shape: the
+  local part negates R's whitespace class as `llm_review.py` already writes it
+  out for the normalizer, not Python's `\S`, which would also refuse the
+  no-break spaces, NEL and U+001C-U+001F that R keeps in a CURIE. Both callers
+  change: the assessment ingester records such a query as
+  `identifier_like_query` and does not issue it (the `retry_dead_ends` case now
+  makes one search call where it made two), and the deprecated in-package
+  retry asks the model for a plain-language replacement query, as it always
+  has for an identifier-like one, instead of searching the CURIE.
+  `tests/data/llm_review/r-retry-query-verdicts.json` is regenerated by running
+  R at metasalmon `0af9ddd`, the B-380 commit, over a corpus that gains five
+  cases (among them `abc:s`, B-380's own case, and a no-break space inside a
+  CURIE, which pins the class against `\S`); the three cases that pinned the
+  quirk flip, and nothing else in the file moves.
+
+* Installation instructions now use the released `v0.5.0` source archive,
+  rather than `main`, and explain the difference between a release parity claim
+  and unreleased changes. The obsolete claim that no tag packages
+  `metasalmonpy` is removed (hub backlog #110).
+* **Implicit empty HTML bodies no longer expose head titles as context.**
+  Hub B-435 records body-element scope even when body or optional head-end
+  tags are omitted and the elements contain no visible text. Such files are
+  skipped with the existing empty-context warning; genuine head-only and
+  frameset/frame no-body fallback, hidden script/style exclusion, text
+  decoding and chunking remain unchanged.
+
+* **HTML context excerpts now follow metasalmon's body selection.** Hub
+  **B-386** excludes head, script and style text when a body exists, while
+  keeping Python's `html.parser`. A document with no body retains metasalmon's
+  whole-document fallback, so a head-only title can still be context text;
+  script and style never are. The existing decoder, chunking, source labels
+  and remaining library-specific extraction scope stay unchanged.
+
+* `verify_sdp_semantic_iris()` preserves legal semicolons in the eleven scalar
+  fields explicitly declared by the canonical metadata schemas (B-130). The
+  dictionary constraint list and SSSOM pipe lists keep their existing
+  separators; unknown extension fields keep their existing representation.
+  The verifier previously could report success after checking a truncated
+  scalar prefix. No identifier, report column or retry policy is changed.
+  The same exactness now covers five scalar slots in the three extension
+  files already collected: observation component relations, decomposition
+  concepts/components, and the retained legacy procedure/protocol registry.
+  A bound decomposition concept was already checked through its dictionary
+  term; its illicit extra prefix request is now removed as well. The legacy
+  registry is not reinstated in the current SDP profile.
+  An explicit supported `semantic_review.path` in the reviewed EML sidecar
+  now selects only that ledger, avoiding false failures from unused legacy
+  selections. Absent, unqualified or ordinarily malformed sidecars retain
+  the existing two-ledger fallback; Q62 tag refusal and selected-resource
+  containment remain native gates. No new hash or target validation is added.
+
+* Selected semantic-IRI verification removes credentials embedded in an
+  external final URL before returning results or writing the deterministic
+  report. Exact selected identifiers and other URL components are preserved.
+
+* **Every semantic review marker consumer uses Q63's ASCII spelling.** B-345,
+  paired with R's B-344: optional ASCII spaces/tabs, `REVIEW` in any ASCII
+  case, optional spaces/tabs and a colon. Stripping removes one marker and
+  spaces/tabs after the colon, preserving the suffix. Review decisions,
+  package prefills, dictionary/package validation, method migration,
+  deterministic bundle validation and decoded IRI-bearing EML/OAI-ORE fields
+  share that definition. Document guards retain their existing case-sensitive
+  literal `REVIEW:` serialized check. Titles, abstracts and labels beginning
+  `Review:`, ordinary identifiers, and `Peer review:`/`preview:` narrative
+  remain accepted. Dotless-i, Unicode space and line breaks before the marker
+  or colon are excluded; malformed parsed IRIs retain the strict shape check.
+  Newly swept dataset/code IRI fields retain that same strict shape owner,
+  with existing placement exclusions; default validation stays unchanged.
+  The existing CSV reader's trim approximation remains a boundary: a quoted
+  leading LF in an accepted suffix is preserved on write but trimmed on read.
+
+* **Strict REVIEW marker checks cover all four metadata files** (hub B-230,
+  mirroring landed metasalmon B-177). Dataset and codes markers now join table
+  and dictionary findings in strict refusal and default semantic warnings.
+  The EDH collector includes dataset markers, and the metadata scan retires
+  its interim file allowlist while keeping schema-declared fields and the
+  dictionary validator's fixed six IRI fields. Marker spelling, placement and
+  malformed-IRI checks remain unchanged.
+
+* **Multiline context uses its first token for phrase anchors** (hub B-385,
+  porting metasalmon B-384). An underscore or hyphen on a later line no longer
+  rejects an otherwise anchored procedure chunk. Identifier-like leading
+  tokens, mismatched phrases and exact identifier anchors keep their existing
+  checks. The shared evidence pin is regenerated from landed R source.
+
+* **Optional writer fields follow the selected schema (hub B-252).** A direct
+  `write_salmon_datapackage()` call no longer adds bundled optional fields absent
+  from both the caller's dataset, table or codes frame and the selected schema.
+  Table inference also aligns its minimal frame to that schema. Existing caller
+  extras remain, including fields inference deliberately supplies. Dictionary
+  validation still adds its optional semantic fields, as R does; public reader
+  normalization is unchanged. Paired R/Python probes corrected the original
+  `create_sdp()` premise, and default output bytes match the pre-fix baseline.
+
+* **SSSOM optional fields use their schema ranges** (hub B-270, mirroring
+  metasalmon B-269). `subject_category`, `object_category` and
+  `similarity_measure` accept text without a CURIE prefix declaration.
+  `predicate_type` uses the predicate-legal SSSOM entity-type enum in rows and
+  propagated metadata; invalid values and the two schema-forbidden predicate
+  types are refused. Genuine reference, package-profile and byte contracts
+  stay intact, and packages round-trip all four fields.
+
+* **Semantic closure refuses undefined YAML tag handles** (hub B-429, the
+  separately tracked Q62 port after B-341). An undeclared handle such as
+  `!e!foo` now reports `eml-mapping.yml` before either closure output is written
+  or its sidecar bytes change. Known core tags, bare `!` and quoted lookalikes
+  remain accepted; unrelated malformed and non-mapping YAML retain their
+  existing default-path fallback.
+
+* **NuSEDS AREA is labelled as a sub-district (hub B-402).** The sample
+  column dictionary now describes AREA as a DFO sub-district code, matching
+  metasalmon's B-401 correction. Its identifiers and semantic IRI fields stay
+  unchanged.
+
+* **Semantic closure reports actual code-row addresses (hub B-266).** A
+  code-resolved procedure's gap or incomplete-evidence report names every
+  carrying `codes.csv term_iri` row, with its dataset/table/column/code keys,
+  rather than a nonexistent `method_iri` field. Shared IRIs retain separate
+  addresses and request drafts. Warnings distinguish unique IRIs from package
+  addresses, and code ordering follows the R B-265 port.
+
+* **Configuration inventory (hub B-59 companion).** Add a guide to the current
+  Python schema overrides, retrieval switches and provider/credential fallbacks,
+  with their precedence and the planned in-package provider removal in 0.7.0.
+  It documents actual Python names and existing private warning/UUID state;
+  no API or runtime behavior changes.
+
+* **Semantic closure refuses unknown YAML tags in its EML sidecar.** Hub
+  **B-341**, the Python half of Brett's Q62 ruling, reports the sidecar file
+  when `!expr` or another tag PyYAML cannot construct appears, before writing
+  either closure file or changing the sidecar. Untagged declared paths remain
+  authoritative; the reader's existing fallback for malformed or non-mapping
+  YAML is unchanged. Metasalmon's corresponding closure reader is B-340, and
+  no new parity-deviation row is introduced.
+
+* **Strict validation refuses malformed semantic and table IRIs.** B-343,
+  paired with R's B-342 and the Q63 ruling: the six dictionary semantic IRI
+  fields and every `*_iri` field in `tables.csv` require the existing absolute
+  IRI shape under `require_iris=True`, including undeclared table extensions.
+  A shared shape helper uses R's enumerated whitespace class. Blanks keep
+  their existing checks, recognized REVIEW markers are reported once, and
+  method/protocol placements keep their existing unconditional checks.
+  Existing semicolon-separated `constraint_iri` lists are checked component
+  by component; empty components remain malformed and a REVIEW marker in
+  any component is reported once for that dictionary row.
+  Direct dictionary whitespace is present and malformed; missing values and
+  exact empty strings retain their checks. CSV checks consume parsed values
+  after the reader's existing ASCII trim. Non-strict validation and the separately tracked dataset/codes/extra
+  dictionary scan gaps are unchanged. No term IRI or grammar is selected.
+
+* **Date columns keep their temporal role without a date-like name.** B-349,
+  porting Brett's 2026-09-25 ruling: all present date/datetime objects or text
+  accepted by B-188's readr guess infer `temporal`; value typing shares that
+  guess and distinguishes `date` from `datetime`. The bundled NuSEDS
+  `START_DTT` and `END_DTT` columns read by pandas now infer `date` instead
+  of `string`. Identifier and identifier-qualifier precedence, explicit
+  categorical intent, empty/mixed non-date columns and ordinary code lists
+  retain their existing roles. R is unchanged; no new parity-deviation row.
+
+* **EML temporal coverage accepts the SDP UTC-instant spelling.** B-355,
+  mirroring B-354 and Brett's 2026-09-25 ruling: each
+  `YYYY-MM-DDThh:mm:ssZ` endpoint is split into `calendarDate` and `time`.
+  Joining the two fields with `T` restores the persisted value exactly,
+  including `Z`. Years and dates remain a single `calendarDate`, mixed
+  endpoints work independently, and off-profile text remains intact for
+  validation. The public writer's EML 2.2.0 schema check stays in force.
+
+* **Vocabulary-backed columns keep their values when applying a dictionary.**
+  Hub **B-347**, paired with metasalmon **B-346**, implements Brett's
+  2026-09-25 ruling: if any codes row for the same table and column names a
+  vocabulary and has no code value, that column skips the code list and its
+  unlisted-value warning. Missing, blank and omitted `code_value` all qualify.
+  A vocabulary-only row beside enumerated codes still backs the whole column;
+  declared type and categorical-role behavior remain in force. Ordinary code
+  lists continue to apply labels and report unlisted values. This is a ruled
+  repair in both packages, with no new parity-deviation row.
+
+* **SSSOM metadata refuses explicit YAML tags.** Hub **B-353**, the Python
+  half of **B-352**, implements Brett's 2026-09-25 Q62 ruling. Local tags such
+  as `!expr`/`!foo`, `!!` tags and verbatim tags now fail with the existing
+  not-valid-YAML error naming the file, including anchored, nested and flow
+  values and compact block-list mappings/sequences. Quoted exclamations and
+  ordinary plain text remain text; tag-like text in a trailing YAML comment
+  is ignored, while quoted hashes and IRI fragments remain content. Package
+  validation still proves the mapping file was read and no expression was
+  evaluated; it now refuses the tagged package. No dependency, public
+  signature, canonical writer bytes or parity-register row changed.
+
+* **Whole-number float years keep their temporal role when a CSV cell is
+  blank.** Hub **B-348**, porting Brett's 2026-09-25 ruling: the year-shape
+  predicate reads numeric `2001.0` as `2001`, matching R's `as.character()`.
+  The `BY` column from `BY,n / 2001,1 / ,2 / 2003,3` now types `temporal`
+  through `infer_column_role()`. Fractional values such as `1850.5` and text
+  such as `"1850.0"` remain non-year-shaped; float spawner counts retain their
+  measurement role. Other character rendering and R's implementation are
+  unchanged. This is a ruled port, with no new parity-deviation row.
 
 * **A persisted assessment reads back as written, and a retry query gets the
   verdict metasalmon gives it.** Hub queue item **B-362**, the metasalmonpy
@@ -66,22 +825,6 @@ and moving it is a separate outward act.
      measured under a UTF-8 locale, written out because Python's `\s` also
      swallows no-break spaces.
 
-     Every other verdict was pinned by **running** R (4.5.2, metasalmon
-     `main` @ `98cb9e6`, UTF-8 locale) over a 32-pair corpus,
-     `tests/data/llm_review/retry-query-corpus.json`, and the port reproduces
-     all of them, including two that are only right because they are R's:
-     TRE reads the `[^\s]` in R's CURIE pattern as "neither a backslash nor
-     the letter s", so `abc:d e` is identifier-like and `smn:species` is not;
-     and `trimws()` strips only space, tab, CR and LF, so a lone vertical tab
-     becomes an empty usable query. Both are reproduced on purpose -- the
-     review record needs one verdict in both packages -- and the code says
-     what retires them. The generator, `r-retry-query-verdicts.R`, sits beside
-     the fixture so the verdicts can be re-measured when R changes.
-
-     Not a `PARITY.md` row: this closes an unregistered difference rather than
-     opening one, and the one deliberate departure from *current* R is the
-     ruled convergence point R itself is moving to.
-
 * **The bundle validators give metasalmon's verdicts on the same input.** Hub
   queue item **B-360**, ruled 2026-09-25 when Brett took every recommendation
   in section 10 of the S16 execplan (decision 9): the two packages converge on
@@ -113,18 +856,6 @@ and moving it is a separate outward act.
   rendering them as empty pieces; findings come in R's order (method,
   constraint, modifier, role type, dimension, pair, redundancy); and every
   regex R runs with `perl = TRUE` runs ASCII-only here too, as PCRE does in R.
-
-  Pinned by `tests/test_validator_parity.py` on
-  `tests/data/validator_parity/cases.json`: 118 dimension inputs, 75 evidence
-  strings, 14 hint strings, 18 role-type candidates, 28 field-anchored evidence
-  cases and 30 whole bundles through the driver, all scored by metasalmon's own
-  functions (`expected-from-r.R` beside them, run against metasalmon `main` at
-  `98cb9e6`) and identical here; the `parity` job re-runs the R script.
-  Measured before the change on the same cases: **74 disagreed with R** — 51
-  of the 118 dimension inputs, 7 of the 34 method-evidence strings, 5 of the 14
-  hint strings, 3 of the 18 role-type candidates and 8 of the 30 bundles.
-  After it, none. This is convergence, not a `PARITY.md` row: the difference
-  was never registered, and after this there is none.
 
 * **`datapackage.json` and `metadata/dataset.csv` spell a typed instant the
   same way, in the form Brett ruled.** A `datetime`/`Timestamp` in
@@ -237,13 +968,6 @@ and moving it is a separate outward act.
      never by scanning `metadata/semantic/`, so an editor backup or an
      unapproved draft there stays local and unread.
 
-  Each class has a failing-before test in `tests/test_validation_hardening.py`,
-  and every expected message was measured by running metasalmon 0.5.0 over the
-  same package directory on disk: for the two issue classes R and Python emit
-  byte-identical messages, pluralisation included. The differential fixture
-  `pk-missing-values` gains a second expected row, because the example's
-  `POP_ID` is declared required — R reports the same pair.
-
 * **`migrate_sdp_methods()`'s nothing-to-migrate report carries the same three
   columns as every other exit.** Its early return built
   `pd.DataFrame(columns=["table_id", "method_iri"])`, so
@@ -254,83 +978,24 @@ and moving it is a separate outward act.
   implementations**; hub queue item **B-144**, the mirror half of metasalmon
   backlog **#112** (hub **B-112**, metasalmon pull request #117).
 
-  **This runs backwards, and the direction is the point.** This package carried
-  the internally consistent three-column frame *first* and gave it up at S10
-  chunk A (pull request 14, 2026-08-22) to mirror R's two-column early return —
-  but R's other two exits had three columns all along, so what chunk A mirrored
-  was an inconsistency rather than a shape. Under the amended mirror contract
-  (Brett, 2026-08-17) which side is right is a ruling and not an implementer's
-  call, so **R was the side that moved** and this restores what was here before
-  chunk A. It is catch-up to a ruling rather than a chosen difference, so it
-  opens no `PARITY.md` row; row **9** is amended in place instead, which is
-  where that row's `1:1` claim lived.
-
-  The comment above the frame moved with it. It read *"Two columns, not three:
-  R's nothing-to-migrate report frame has no `columns` column … and the
-  differential run showed it"* — an accurate report of what the differential
-  saw and a wrong conclusion about what the shape should be, and a fix that left
-  it standing would leave the next reader an explanation for a behaviour that no
-  longer exists.
-
-  Reproduced before the fix and pinned after it by
-  `test_every_migration_exit_reports_the_same_three_table_columns`, which pins
-  **all three** exits — the no-op early return, the populated build and the
-  no-placement empty frame — rather than only the one that was wrong, because
-  pinning one leaves the others free to drift away from it and the failure would
-  look identical. Its R counterpart pins the same three. Measured by running
-  both implementations rather than by reading either: on metasalmon `main`
-  (`9eec204`) all three R exits return `table_id`, `method_iri`, `columns`, all
-  `character`, with `report$tables$columns` empty rather than `NULL` at the
-  no-op exit; here all three now return the same three names at `object` dtype,
-  the type the populated build renders because it joins the bound column names
-  into one string.
+  R was the side that moved: this restores the frame this package had
+  before S10 chunk A, and `PARITY.md` row 9 is amended in place.
 
 * **The test suite runs from a checkout at any path.** The repository root is
   the package, and pytest named it after the directory the checkout sits in, so
   the suite only worked when that directory was called `metasalmonpy`. Hub
-  queue item **B-191**. Measured 2026-09-23 on `3f8349a`, with the package
-  installed editable as CI installs it. From a directory named like a hub
-  worktree (`salmon-data-mobilization-metasalmonpy-B-191`), pytest 8.4.2 and
-  9.1.1 imported the root as a bare `__init__` module and **all 935 tests
-  errored at setup**. pytest 7.4.4 was unaffected. From a directory named
-  `checkout`, the suite went **green against a different tree**: pytest
-  imported the root a second time under that name, and `import metasalmonpy`
-  found whichever copy was installed. With nothing installed, only a directory
-  named `metasalmonpy` loaded the suite at all. CI never saw any of it, because
-  `actions/checkout` names the directory after the repository.
-
-  `tests/conftest.py` now binds `metasalmonpy` to the checkout it lives in by
-  file location. On pytest 8 and later it also collects the checkout root as a
-  plain directory, so pytest never imports it under a name of its own.
-  `tests/__init__.py` is gone, because it made pytest name every test module
-  after the checkout directory. That turns the one relative sibling import, in
-  `tests/test_validation_hardening.py`, into a top-level one.
-  `tests/test_import_route_guard.py` runs a copy of the checkout under both
-  names. It fails on the unfixed tree even from a directory named
-  `metasalmonpy`, which is the view CI now has, and it fails when any one of
-  the three measures above is removed. The wheel's file list is unchanged.
-  This changes how the suite finds the package and nothing the package does,
-  so it opens no `PARITY.md` row.
+  queue item **B-191**. `tests/conftest.py` now binds `metasalmonpy` to the
+  checkout it lives in, `tests/__init__.py` is gone, and
+  `tests/test_import_route_guard.py` runs a copy of the checkout under two
+  directory names. Nothing the package does changes.
 
 * **The documented `pip install -e ".[test]" && pytest -q` runs the whole
   suite.** Hub queue item **B-227**. `tests/test_validation.py` and
-  `tests/test_term_deduplication.py` imported `validation` and
-  `term_deduplication` by top-level name, which resolves only when the checkout
-  root is on `sys.path`. `python -m pytest` from the root puts it there, which
-  is why CI, which runs that form, never saw the problem. Bare `pytest` does
-  not, and neither form does from inside `tests/`. Measured 2026-09-25 on
-  `25dc7f3`, bare `pytest` from the root and either form from inside `tests/`
-  stopped at two collection errors, *No module named 'validation'* and *No
-  module named 'term_deduplication'*, and ran nothing. Both modules now
-  import from `metasalmonpy.validation` and
-  `metasalmonpy.term_deduplication`. Each form, from the root and from inside
-  `tests/`, gives every test the outcome it had under `python -m pytest` from
-  the root. A third job in `.github/workflows/parity.yml`, `bare-pytest`, runs
-  the documented command on every pull request. It failed on the two imports
-  before they changed, so the next top-level import fails a pull request
-  rather than a contributor's first run. The two existing jobs are unchanged.
-  This changes how two test modules import the package and nothing the
-  package does, so it opens no `PARITY.md` row.
+  `tests/test_term_deduplication.py` imported package modules by top-level
+  name, which bare `pytest` cannot resolve, so it stopped at two collection
+  errors; they now import through `metasalmonpy`, and a `bare-pytest` job in
+  `.github/workflows/parity.yml` runs the documented command on every pull
+  request.
 
 * **A measurement column whose values all look like years is no longer typed
   `temporal`.** Ported from metasalmon pull request #152 (backlog **#53**),
@@ -375,18 +1040,6 @@ and moving it is a separate outward act.
   `readr::read_csv()` on the same text gives R a `temporal` column. That was
   true before this change and still is.
 
-  Pinned by `tests/test_year_shaped_measurement_role.py`, the port of
-  `tests/testthat/test-year-shaped-measurement-role.R`. It checks each fixture
-  against `_values_look_yearish()` before asserting its role, and follows one
-  column through `infer_dictionary()` and `suggest_semantics()` to its semantic
-  targets. Its fixtures are `int64`, nullable `Int64`, text and categorical,
-  the storage types this package reads as year-shaped. Measured 2026-09-24 by
-  running metasalmon `main` (`16976b1`) over the same 64 name and value pairs,
-  R and this package now agree on every year-shape verdict and every role,
-  where 18 of the 64 differed before. Over the 1,271 columns in the CSVs of
-  metasalmon, metasalmonpy, smn-data-pkg and salmon-domain-ontology, read with
-  `pd.read_csv()` defaults, no column's role changes.
-
 * **The call `review_semantics()` prints for a measurement column's own slot
   now runs when the column has a code list.** Hub queue item **B-242**, the
   mirror half of metasalmon's **B-151** (metasalmon pull request #153). A
@@ -421,15 +1074,6 @@ and moving it is a separate outward act.
   own slot. Its printed call still refuses as ambiguous, as it did before, and
   never decides the other slot.
 
-  Run through each package's `create_sdp()` on the same inputs, metasalmon
-  `main` (`71a9199`) and this package now print the same arguments for every
-  slot, resolve each printed call to the same slot, and offer the same options
-  when they refuse. This removes
-  `test_a_column_level_slot_sharing_a_role_with_its_codes_is_still_ambiguous`,
-  the pin pull request #28 added with this defect as its retirement condition,
-  and replaces it with mirrors of metasalmon's tests. It is R-shipped-first lag
-  being closed, not a deliberate difference, so it opens no `PARITY.md` row.
-
 * **`apply_salmon_dictionary()` names each code value it turns into a missing
   value.** Hub queue item **B-241**, the mirror half of metasalmon backlog
   **#55** (hub **B-55**, metasalmon pull request #154). A value that is present
@@ -459,15 +1103,6 @@ and moving it is a separate outward act.
   values against the text of `codes.csv` used to blank every one of them
   without a report, where R leaves the column as it is.
 
-  **The other half of #55 owed a test and no fix.** metasalmon's
-  `strict = TRUE` let through a value that its coercion only warns about.
-  `_coerce_series()` has always raised on such a value, through
-  `errors="raise"`, so R moved to where this package already was. Nothing pinned
-  that behaviour, and `ApplyDictionaryFailureReportTests` in
-  `tests/test_dictionary.py` now does, the twin of metasalmon's
-  `tests/testthat/test-edge-cases.R`. This closes R-shipped-first lag and is not
-  a deliberate difference, so it opens no `PARITY.md` row.
-
 * **`accept_suggestion()` refuses an `iri` that is only the `REVIEW:`
   marker.** Hub queue item **B-220**, the mirror half of metasalmon's
   **B-219** (metasalmon pull request #165). It checked that `iri` was not empty
@@ -485,15 +1120,6 @@ and moving it is a separate outward act.
   nothing followed it. An `iri` with a term after the marker is accepted as
   before and recorded without the marker. `apply_sdp_semantics()` is
   unchanged.
-
-  The two packages' strips still remove different spellings, so they still
-  refuse different ones. metasalmon's also removes a space or a tab before the
-  colon, as in `"REVIEW :"`, which this package records as the IRI verbatim,
-  and this package's also removes some whitespace after the colon that
-  metasalmon's leaves, such as a no-break space. Which spellings both should
-  recognise is hub question **Q-63**, and this
-  change settles none of them. This closes R-shipped-first lag and is not a
-  deliberate difference, so it opens no `PARITY.md` row.
 
 * **`detect_semantic_term_gaps()` no longer reports an ontology gap for a slot
   the reviewer has just filled by hand.** Ported from metasalmon pull request
@@ -513,9 +1139,6 @@ and moving it is a separate outward act.
   exactly the gap rows the pre-review file did, and a real non-`smn` gap on the
   same slot is still reported. A hand-picked IRI under `w3id.org/smn/` never
   showed the defect, because the detector counts that namespace as `smn`.
-  `HandPickedAcceptGapTests` in `tests/test_term_requests.py` failed on the
-  detector as it stood. R shipped this behaviour first and the difference was
-  not deliberate, so the port opens no `PARITY.md` row.
 
 * **`review_metadata()`, the four `set_sdp_*()` setters and the blank-required
   check in `validate_salmon_datapackage()` read the schema the settings
@@ -583,11 +1206,6 @@ and moving it is a separate outward act.
   before. That includes hub item **B-176**'s case, ported here as **B-216**: a
   term the reviewer typed, whose type nothing records.
 
-  The twins of metasalmon's tests in `tests/test_review_console.py` failed on
-  the code as it stood: by `iri=` for the unmarked candidate, and by both
-  `iri=` and `rank=` for the marked one. This closes R-shipped-first lag and is
-  not a deliberate difference, so it opens no `PARITY.md` row.
-
 * **`review_metadata()` reports a placeholder in an IRI field once, and the
   call it prints for that row runs.** Hub queue item **B-212**. A
   `MISSING METADATA:`, `MISSING DESCRIPTION:` or `REVIEW REQUIRED:`
@@ -649,15 +1267,6 @@ and moving it is a separate outward act.
   <https://mapping-commons.github.io/sssom/1.0/spec-intro/#iri-prefixes>),
   unchanged in the SSSOM 1.1 draft.
 
-  This applies B-233's reading of the specification rather than deciding it
-  again, and the two readers now accept the same set. Measured 2026-09-25 on
-  twenty files, among them the canonical fixture, each built-in left out, and
-  built-ins declared padded, quoted, redefined and unused: metasalmon `main`
-  `97db837` and this change gave the same verdict on every one. So it is a
-  port and opens no `PARITY.md` row. `tests/test_sssom.py` carries the twins
-  of the six tests B-233 added, on the same canonical fixture, and 14 of their
-  cases failed on `ba1b54a` before the fix.
-
 * **`suggest_semantics()` searches each distinct query, role and sources
   tuple once, where it searched once per target.** Hub queue item **B-243**,
   the port of metasalmon's **B-56** (backlog #56, metasalmon pull request
@@ -675,11 +1284,6 @@ and moving it is a separate outward act.
   as `find_terms()` already refuses to cache a degraded lookup. The LLM
   review's retry searches are unchanged.
 
-  `tests/test_semantic_retrieval_dedup.py` is the twin of metasalmon's
-  `tests/testthat/test-semantic-retrieval-dedup.R`, and its dedup assertions
-  failed on `ba1b54a`: 40 calls for the 9 tuples. This closes R-shipped-first
-  lag and is not a deliberate difference, so it opens no `PARITY.md` row.
-
 * **A line under a released `CHANGELOG.md` heading that the release does not
   contain now fails a check.** Hub queue item **B-201**, the pair of the hub's
   **B-200**. AGENTS.md's *Releases* section now carries the rule metasalmon's
@@ -693,27 +1297,6 @@ and moving it is a separate outward act.
   ancestor of it. The new `changelog-window` workflow runs it on every pull
   request, and AGENTS.md names it as the step before dispatching the Release
   workflow. `MANIFEST.in` keeps it and its tests out of the distributions.
-
-  Replayed over this repository's history, it finds both instances the
-  changelog has held. At `1e9245c` it reports B-144's 37 lines under
-  `## 0.5.0`, which pull request #35 later moved, and 24 lines under
-  `## 0.2.1` from `10d0616`, the calendar fix. Pull request #10 committed that
-  fix after the commit `v0.2.1` names, so the tag does not contain it, and the
-  lines were still under the tagged heading on `main`. Brett ruled on
-  2026-09-25 that the tag stays. The 0.2.1 entry now carries a dated
-  correction saying so, and the check exempts that one commit's lines for as
-  long as the correction names it. With both in place the check passes over
-  `main`; with either missing it does not.
-
-  The script is a port of the hub's copy rather than a vendored one, because
-  the hub's reads this repository only as a sibling checkout and has nowhere
-  to hold a ruling. `tests/test_check_changelog_window.py` compares every
-  definition the two copies share with the hub's `main`, and the workflow runs
-  that comparison, so neither copy can change alone. The tests build a
-  throwaway repository for each shape the hub's tests cover, and replay
-  `1e9245c` and `3f8349a`. Those replays need a full clone with the tags: CI's
-  suite jobs check out one commit and skip them, and the new workflow runs
-  them strictly.
 
 * **`review_metadata()`'s console counts an IRI field reported as a
   placeholder as an IRI, so it points at `review_semantics()` whenever an IRI
@@ -734,10 +1317,6 @@ and moving it is a separate outward act.
   reported under another reason: a placeholder, or `required` under a selected
   schema that calls an IRI field required. The rows `review_metadata()`
   returns and the calls it prints do not change.
-  `tests/test_sdp_field_setters.py` twins metasalmon's test, with every IRI
-  gap a placeholder, and it failed on the footer as it stood. metasalmon fixed
-  the footer first, so this closes R-shipped-first lag and is not a deliberate
-  difference; it opens no `PARITY.md` row.
 
 * **`create_sdp()` with its defaults no longer raises once two targets get
   search candidates.** Hub queue item **B-370**. Every `find_terms()` answer
@@ -765,13 +1344,6 @@ and moving it is a separate outward act.
   review's retry merge raised the same way on `main` when the first pass left
   one candidate frame. It completes now, because the frame it merges into no
   longer carries `attrs`.
-
-  `tests/test_search_answer_attrs.py` pins `suggest_semantics()` and
-  `create_sdp()` with its defaults, and failed on `380a7a4`. The lasting
-  outage in `tests/test_semantic_retrieval_dedup.py` now answers with one
-  candidate per target, as metasalmon's twin does, which the crash had
-  prevented. There is no metasalmon half, because R has no counterpart of
-  pandas' `attrs` comparison.
 
 * **`apply_salmon_dictionary()` gives a coded column the labels in
   `codes.csv`'s `code_label`.** Hub queue item **B-274**. metasalmon applies a
@@ -804,12 +1376,6 @@ and moving it is a separate outward act.
   they are now kept, as text, with a `RuntimeWarning` naming the column. R
   refuses such a data frame, and what this package should do with one is hub
   item **B-397**'s.
-
-  `ApplyDictionaryCodeLabelTests` in `tests/test_dictionary.py` pins each of
-  these and failed on `e089b86`, and `test_apply_salmon_dictionary_with_codes`,
-  which asserted that the categories were the code values, now asserts the
-  labels. There is no metasalmon half and no `PARITY.md` row, because metasalmon
-  already applies the labels.
 
 * **The semantic review no longer records, by any route, an accept whose IRI is
   empty or still a `REVIEW:` marker.** Hub queue item **B-247**, the mirror half
@@ -847,15 +1413,6 @@ and moving it is a separate outward act.
     every review. A row with no IRI offers nothing to accept, and it is now
     dropped without a message. Fields the review cannot decide are still listed.
 
-  Which spellings count as the marker is unchanged: these checks use the same
-  `_strip_review_iri()` and `_is_review_iri()` as before, so the two packages
-  still refuse different spellings where their strips differ. Which spellings
-  both should recognise is hub question **Q-63**'s, and this change implements
-  none of its ruling. The tests are the twins of B-246's in
-  `tests/testthat/test-review-console.R`, each asserting its spelling premise
-  against this package's own strip and detector. This closes R-shipped-first
-  lag and is not a deliberate difference, so it opens no `PARITY.md` row.
-
 * **A declared `datetime` value that its offset carries before year 1 or after
   year 9999 is read, where reading or validating its package raised.** Hub
   queue item **B-388**. `parse_datetime_token()` builds the wall clock a token
@@ -868,13 +1425,8 @@ and moving it is a separate outward act.
   column held one, with a message that named neither the column nor the value.
   Measured on `main` `c7be120` under pandas 3.0.6, 2.2.3 and 1.5.3.
 
-  readr reads these tokens. Under R 4.3.3 and readr 2.2.0,
-  `readr::parse_datetime()` and `readr::read_csv()` with a `col_datetime()`
-  column agree, with no parse problem: `0001-01-01T00:00:00+01` is the POSIXct
-  R prints as `"0-12-31 23:00:00 UTC"`, `0001-01-01T00:30:00+01` is
-  `"0-12-31 23:30:00 UTC"`, and `9999-12-31T23:00:00-02` is
-  `"10000-01-01 01:00:00 UTC"`. metasalmon, on its `main` at `9aeb0ec`, reads
-  and validates a package holding each.
+  readr reads these tokens, and metasalmon reads and validates a package
+  holding each.
 
   Such a token now parses to that instant, as a `numpy.datetime64` at
   microsecond resolution. No `datetime` holds it, and pandas 1.5 cannot hold it
@@ -893,12 +1445,8 @@ and moving it is a separate outward act.
   cycle that starts at the epoch, which leaves the key of every instant a
   `datetime` holds unchanged.
 
-  `tests/test_instant_beyond_datetime_range.py` pins each of these, and 18 of
-  its 21 tests failed on `c7be120`. Two paths do not yet handle such a value:
-  writing it back out, and validating an observation structure that binds its
-  column. Both go through `iso_instant_text()`, and neither is part of this
-  fix. There is no metasalmon half and no `PARITY.md` row, because readr
-  already reads these tokens.
+  Two paths do not yet handle such a value: writing it back out, and
+  validating an observation structure that binds its column.
 
 * **The ICES helpers warn when the request fails, so an empty result no longer
   hides an outage.** Hub queue item **B-378**, the mirror half of metasalmon's
@@ -935,22 +1483,6 @@ and moving it is a separate outward act.
   now reaches only a sink installed on the thread that signalled it, which is
   the scope an R handler has.
 
-  `IcesFailedRequestTests` in `tests/test_ices_vocab.py` mocks `urlopen` and the
-  curl fallback before any helper runs, and records every URL asked for. For
-  each of the four helpers it pins a refused connection, with curl on `PATH`
-  and without it, an HTTP 503, and an answer of `[]`. For `ices_codes()` it
-  pins the whole message, and that a secret in the request or in the failure
-  does not reach it. It also holds two requests on two threads in an
-  interleaving that lost the warning, and pins that the one that failed warns
-  and the other keeps its rows, and that an empty body read through curl
-  warns. `tests/test_term_search_diagnostics.py` pins that a failure signalled
-  on another thread never reaches this thread's sink, and that the curl
-  fallback records an empty body as a failure.
-  Each of these failed on `c7be120`, apart from the answer of `[]`, which was
-  already silent. The timeout and the answer that is not JSON were measured
-  rather than pinned. It is the port metasalmon's B-377 owed here, and it opens
-  no `PARITY.md` row.
-
 * **A `codes.csv` row with no code value gets no semantic suggestions, and the
   review no longer queues a slot it could not address.** Hub queue item
   **B-277**, the mirror half of metasalmon's **B-276**, ruled by Brett
@@ -981,6 +1513,131 @@ and moving it is a separate outward act.
 
 ### Changed
 
+* **`write_sdp_sssom()` writes canonical SSSOM/TSV, so every mapping set's
+  bytes change, and with them every `mapping-sets.json` sha256** (hub queue
+  item **B-351**, the mirror half of metasalmon's **B-350**, which landed in
+  metasalmon pull request 273; ruled by Brett 2026-09-25 for the next minor
+  version, both packages together). The metadata block now has no space after
+  `#`, writes a scalar plain unless a YAML reader would read it back as
+  something other than the same string (so `sssom_version: "1.1"` stays
+  quoted), puts `curie_map` second as the MappingSet slot table does, writes a
+  multivalued slot as a block sequence, and leaves built-in and unused prefixes
+  out of `curie_map`, leaving the slot out entirely when nothing is left. In
+  the table, a cell is quoted only when it contains a double quote,
+  `confidence`, `reviewer_agreement` and `similarity_score` are rounded to at
+  most three decimals, and a missing value sorts before a present one. Slots
+  are not condensed, because condensation is the inverse of propagation, which
+  this profile does not do. `read_sssom_mapping_set()` reads every file it
+  writes: it now accepts a set with no `curie_map`, decodes a quoted key (the
+  writer quotes a prefix YAML would read as a boolean or a null, such as
+  `on`, as R's does) and strips RFC 4180 quoting from a well-formed quoted
+  cell, while a cell an earlier version wrote with a bare `"` inside it still
+  reads byte for byte, and `validate_sdp_sssom()` still accepts a package in
+  the earlier form.
+
+  The two packages write byte-identical mapping sets again, and `PARITY.md`
+  row 11 records the window B-350 opened and its closing.
+
+* **`fetch_salmon_ontology()` takes `timeout_seconds`, 30 by default, and caches
+  in a persistent per-user directory, as metasalmon does.** The follow-ups that
+  converged the two fetchers' remaining differences on 2026-09-26; each was
+  shown failing before the change in `tests/test_ontology_fetch.py`.
+
+  1. **`timeout_seconds`** (default 30, metasalmon's default) bounds the
+     connection, each wait for the server's bytes and the whole transfer,
+     where every request had a fixed 15 s. It is the last parameter, so a call
+     that passes `fallback_urls` by position still works. The transfer bound
+     is the package's own: requests bounds only each wait for bytes, where
+     curl's transfer timeout, which metasalmon's `httr::timeout()` sets,
+     bounds the whole operation, so a server that kept sending slowly was cut
+     off there and not here (Codex's review of pull request 75). The body is
+     now streamed and read against a deadline `timeout_seconds` after the
+     request began, and running past it is that URL's failure, worded as curl
+     words it.
+  2. **The default `cache_dir` is a persistent per-user cache** in the
+     locations R's `tools::R_user_dir()` uses for metasalmon's:
+     `$XDG_CACHE_HOME/metasalmonpy/ontology` when `XDG_CACHE_HOME` is set, on
+     every platform as in R, and otherwise
+     `~/Library/Caches/metasalmonpy/ontology` on macOS,
+     `%LOCALAPPDATA%\metasalmonpy\ontology` on Windows and
+     `~/.cache/metasalmonpy/ontology` elsewhere, found with the standard library
+     alone. It was `metasalmonpy-ontology-cache` under the system temporary
+     directory, where a copy an ETag could have let a later session reuse did
+     not survive a reboot. Copies there are no longer read, and you can delete
+     the directory.
+
+* **The repository no longer declares a `data/ontology` checkout that no clone
+  can produce.** Hub queue item **B-337**. `.gitmodules` declared one
+  submodule, `data/ontology`, whose url `../dfo-salmon-ontology` resolves
+  against this repository's remote to
+  `salmon-data-mobilization/dfo-salmon-ontology`, which does not exist; there
+  was never a gitlink, so git never read it. Three more tracked files assumed
+  the checkout, and all four came over from a website project in the initial
+  commit. Removed: `.gitmodules`; `.pre-commit-config.yaml`, whose only hook ran
+  `scripts/validate-term-tables.R` for files under
+  `data/ontology/release/artifacts/term-tables/` and so could never run; that
+  script; and the two `.quartoignore` lines for the path. Removing the hook
+  removes a check, although not one that ever ran. `devenv.nix` also stops
+  installing pre-commit and telling you to run `pre-commit install`, because
+  with no configuration file pre-commit refuses every commit. Nothing in the
+  package reads the path. `tests/test_repository_config.py` failed before the
+  change: every submodule `.gitmodules` declares must have a gitlink, and no
+  tracked configuration or code may name the path.
+
+* **`fetch_salmon_ontology()` fetches the Salmon Domain Ontology (smn) by
+  default, as metasalmon does.** Hub queue item **B-423**; Q71 clause 1, ruled
+  by Brett on 2026-09-26: smn should be the default starting point, so this
+  package moves. The default `url` is now `https://w3id.org/smn/` and its
+  fallback `https://w3id.org/smn`. The old default, a gcdfo Turtle file at
+  `dfo-pacific-science.github.io/dfo-salmon-ontology/ontology/dfo-salmon.ttl`,
+  answered 404 when measured on 2026-09-25 and again on 2026-09-26, so every
+  bare call made one failing request and was answered by its gcdfo fallback. A
+  bare call now returns smn where it returned gcdfo; to fetch gcdfo, name it:
+  `fetch_salmon_ontology(url="https://w3id.org/gcdfo/salmon")`. The module and
+  function docstrings name smn.
+
+  **When every URL fails, the call now warns and returns the copy it holds for
+  a URL it tried under the `accept` it asked for, if that copy is still
+  eligible, and raises when it holds none** (Q71 clause 2 as Brett clarified
+  it on 2026-10-03: "if the cache matches the requested ontology and refresh
+  fails, continue with a warning. Do not use unrelated, mismatching or
+  otherwise known-stale caches"; metasalmon's B-422 is the twin). It used to
+  raise whatever it held. A copy of another ontology, a copy fetched under
+  another `accept`, a copy in the layout before B-336 and a copy known to be
+  stale are never returned, and are left on disk. A copy is known to be stale
+  once a replacement for it has arrived, which marks it superseded in a
+  `<key>.ttl.invalid` file before the replacement is written (the marker goes
+  when the replacement and its validators are complete, so an interrupted
+  replacement cannot revive the old bytes), or once a 304 for it carries an
+  ETag contradicting the one it was sent, which marks it too; a 304 with no
+  ETag, or with a weak form of the tag it was sent, confirms it. A failed
+  refresh alone never makes a copy stale, and neither does its age. A body
+  that breaks part-way is now that URL's failure, as it is under metasalmon,
+  where it fails inside `httr::GET()`, so the next URL is tried; it used to
+  raise out of the call. `tests/test_ontology_fetch.py` pins the default, the
+  warning, the isolation and the staleness rules, each shown failing before
+  the change; their twins are metasalmon's Q71 tests.
+
+* **A candidate row carries only the target's 19 columns, a retrieval query is
+  trimmed as R trims it, and a role with no source is not searched.** Hub
+  queue item **B-327**: the last three points on which
+  `semantics._retrieve_semantic_target_candidates()` differed from
+  metasalmon's `.ms_retrieve_semantic_target_candidates()`, found while
+  checking what the review-packet exporter's re-retrieval can reach. **(1)**
+  The retriever copied every key of a target onto its candidates, and a
+  discovered measurement or categorical target carries a 20th, `unit_label`,
+  so `suggest_semantics()`'s suggestions, `semantic_suggestions.csv` and a
+  review packet built from them carried a column metasalmon's never do; it
+  now stamps only the frozen 19, as R does, and nothing read the column from
+  a candidate row. **(2)** The query is trimmed of space, tab, CR and LF before
+  it is searched and recorded. **(3)** A role whose source list is empty -- an
+  explicit, empty allowlist -- is not searched at all, where `search_fn` used
+  to be called with no sources and its answer filtered to nothing. Only (1)
+  changes `suggest_semantics()`'s output today, so its pinned capture
+  (`tests/data/semantics/suggest-semantics-pinned.json`, taken under B-382) was
+  re-captured, and the one difference is the dropped column. Not a
+  `PARITY.md` row: an unregistered difference closed.
+
 * **`create_sdp()` and `write_salmon_datapackage()` no longer write a licence
   placeholder.** A blank `license` in `metadata/dataset.csv` used to be filled
   with *"MISSING METADATA: add dataset license (for example, CC-BY-4.0)."*, and
@@ -994,20 +1651,76 @@ and moving it is a separate outward act.
   its `spec/licence-optional` branch, so this mirrors it and opens no
   `PARITY.md` row.
 
-  **Strict validation still requires a licence for now.** metasalmonpy reads
-  the requirement from its bundled SDP schema, which moves only with
-  `SDP_SPEC_TAG`, from a specification release (hub item B-199). Until that
-  release arrives here, `validate_salmon_datapackage(require_iris=True)` reports
-  a blank licence as a blank schema-required field rather than as a
-  placeholder, and `review_metadata()` prints the `set_sdp_dataset()` call that
-  fills it.
-
   **A package written before this change keeps its placeholder,** and strict
   validation refuses it, as it always has. State the licence the publisher
   granted, or clear the field with `set_sdp_dataset(path, license=pandas.NA)`,
   which passes once the licence is optional. Neither a placeholder nor a
   `REVIEW:` marker ever becomes a `datapackage.json` `licenses` entry: the
   placeholder is left out, and the writer refuses the marker.
+
+* **The SDP schema pin and the vendored bundle move to the `sdp-0.3.2`
+  release, together and byte for byte.** Hub queue item **B-199**, the
+  metasalmonpy half of metasalmon's B-198 (metasalmon pull request #148).
+  `sdp-0.3.2` is the first smn-data-pkg release carrying Brett's Q-51 ruling
+  of 2026-09-16, and on 2026-09-23 he ruled that the pin names a release tag
+  for it rather than a commit. `SDP_SPEC_TAG`, and with it
+  `DEFAULT_SDP_SCHEMA_BASE_URL`, now names the `sdp-0.3.2` tag in place of
+  `sdp-0.3.0`, the tag metasalmon pins. Every file the remote loader fetches
+  -- the six metadata schemas, the v0.3 profile and `sdp.rules.yaml` -- is
+  re-vendored from that tag with `git cat-file blob`, never edited by hand.
+  Three of the eight change: `dataset.schema.json`, the profile and the rules.
+  `sdp-0.3.2` is a patch release, so the profile keeps its `v0.3` path, and
+  the profile, rules and schema URIs a written `datapackage.json` carries do
+  not change. `METASALMONPY_SDP_SCHEMA_BASE_URL` and
+  `set_sdp_schema_base_url()` still override the pin.
+
+  What a user can observe:
+
+  - **metasalmonpy writes `sdp-0.3.2`.** A package written with a blank
+    `spec_version` declares `sdp-0.3.2` in `metadata/dataset.csv` and in
+    `datapackage.json`'s `sdp.specVersion`, because both are read from the
+    bundle's rules `version`. `SDP_PROFILE_VERSION` reads it, and
+    `migrate_sdp_methods()` stamps it too.
+  - **Re-writing a package stamped `sdp-0.3.0` prints a note, not a
+    warning.** Every package metasalmonpy 0.5.0 wrote says `sdp-0.3.0` in
+    `dataset.csv`, and `write_salmon_datapackage()` warned whenever that
+    value differed from the loaded schema's. A difference in the patch number
+    alone now prints a note to standard output instead, because a patch
+    release keeps the profile (Brett, 2026-09-27; metasalmon makes the same
+    change with `cli::cli_inform()`). A declared version whose major or minor
+    number differs, or that is not an `sdp-<major>.<minor>.<patch>` label,
+    still raises the `UserWarning`. Either way the package carries both
+    values; clear `spec_version` to adopt the loaded version.
+  - **A licence is recommended, not required.** The bundled
+    `dataset.schema.json` drops `constraints.required` from `license` and
+    marks it `sdp:requirement: recommended` (smn-data-pkg pull request 12).
+    Under the default options `validate_salmon_datapackage(require_iris=True)`
+    accepts a blank licence, a `require_iris=False` run no longer warns that
+    it is blank, and `review_metadata()` no longer lists it. This is the
+    release the licence entry above was waiting for. A placeholder in the
+    field is still refused, as in every field.
+  - **The schema in use admits the ISO instant.** `temporal_start` and
+    `temporal_end` carry
+    `^(\d{4}|\d{4}-\d{2}-\d{2}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)$` in
+    both the pinned and the vendored bundle. That is the spelling this package
+    has written for a typed instant since B-145, so for a four-digit year the
+    package and the profile no longer disagree. No validation outcome changes
+    from the pattern alone, because nothing here reads `constraints.pattern`
+    yet (hub item B-205).
+  - **The hints for three fields change.** When a placeholder carries no
+    instruction of its own, such as a bare `MISSING METADATA:`,
+    `review_metadata()` takes its hint from the schema's field description.
+    `temporal_start` now reads "Start of the period covered by the dataset: a
+    year, a date, or an ISO 8601 instant in UTC.", `temporal_end` reads the
+    same with "End", and `license` reads "Reuse license: an SPDX-style
+    identifier, a license name, or a URL. Leave blank when none has been
+    granted."
+
+  **Online and offline sessions now load the same bytes.** The vendored
+  bundle matches the pinned tag again, and a new manifest,
+  `data/sdp-bundle-manifest.json`, shipped in the wheel, names the tag, its
+  commit and the SHA-256 of each vendored file, as metasalmon's does; an
+  offline test fails when a vendored file disagrees with it.
 
 * **The first retrieval pass gives the shortlist metasalmon gives.** Hub queue
   item **B-382**, the last of the S16 convergence items that precede the
@@ -1032,106 +1745,25 @@ and moving it is a separate outward act.
 
   So `suggest_semantics()` returns different shortlists wherever a search
   answer holds IRI-less candidates or an unscored one, and wherever the depth
-  is 0. Pinned both ways. `tests/data/semantics/r-retrieve-candidates.R` now
-  drives metasalmon's retriever at both passes, and this package matches what
-  it gives at both (run on metasalmon `main` @ `33e65e4` under R 4.5.2; pass 2
-  gives exactly the rows and search calls of the fixture B-363 took at
-  `98cb9e6`).
-  `suggest_semantics()`'s pinned output was re-captured with two
-  configurations the existing three never exercised, `rule-shapes-top3` and
-  `rule-shapes-top0`, and both fail on `main` before the change. The existing
-  three came out byte-identical, which is the measurement that a shortlist
-  without one of those shapes does not change.
-
-  Not a new `PARITY.md` row: this closes a difference that was reported to the
-  hub rather than registered. Row 39, which recorded pass 1 as still
-  differing, is amended to say it no longer does.
+  is 0. `PARITY.md` row 39 is amended to say pass 1 no longer differs.
 
 * **A target's shortlist comes through one function, and a second retrieval
   pass merges into the first the way metasalmon merges it.** Hub queue item
-  **B-363**, the metasalmonpy half of the S16 convergence that precedes the
-  shared review-packet contract (S16 execplan, sections 2.3 and 4, ruled by
-  Brett on 2026-09-25).
-
-  The loop `suggest_semantics()` ran inline over its discovered targets is now
-  `semantics._retrieve_semantic_target_candidates(target, source_policy,
-  max_per_role, search_fn, query=None, retrieval_pass=1)`, the counterpart of
-  `.ms_retrieve_semantic_target_candidates()`. It was moved, not changed:
-  `tests/test_semantic_retrieval.py` replays three retrieval configurations
-  over a multi-table fixture -- 26 targets, every role including
-  `statistical_modifier`, all four scopes, the explicit allowlist, a shortlist
-  without a score column, the role-collision block -- against a capture taken
-  on `main` `ba1b54a` before the move, row for row and column for column,
-  including the order and arguments of every `search_fn` call.
-
-  **What changes is the second pass.** `llm_review._retry_candidates()` now
-  retrieves through that same function with `retrieval_pass=2`, so a retry
-  shortlist is filtered by an explicit allowlist on the way out and ranked
-  with the role-hint bonus as pass 1 is; before, it searched and then sorted
-  on the raw score alone, with no allowlist filter and a `(source, iri,
-  label)` key. **On three points the second pass takes R's rule where today's
-  first pass does not, and the difference is deliberate and dated.** Pass 1
-  keeps one row per `(source, iri)`, so IRI-less candidates from one source
-  collapse to one; fills a missing score with 0 before the bonus, so an
-  unscored hinted candidate can outrank a scored one; and caps at
-  `max_per_role` as given. R deduplicates by candidate identity, leaves a
-  missing score missing (it sorts last, bonus or not) and floors the cap at
-  1. Pass 1 keeps today's rule because this item pins `suggest_semantics()`'s
-  output unchanged; pass 2 takes R's, because the second pass is what this
-  item converges and the retry code this replaced already kept distinct
-  IRI-less rows and missing scores -- the first push of this change routed
-  pass 2 through pass 1's rule and lost both, which the Codex review of that
-  push caught. The retriever's docstring names what retires the branch:
-  pass-1 retrieval converging on R, which the packet exporter needs (B-327).
-  Pinned against R by running it: `tests/data/semantics/r-retrieve-candidates.R`
-  drove `.ms_retrieve_semantic_target_candidates()` at pass 2 over four
-  shared cases (`retrieve-candidates-cases.json`; IRI-less rows differing
-  only in `match_type`, an exact IRI-less repeat, a second row for a seen IRI,
-  a missing score with a matching hint, an explicit allowlist with a padded
-  upper-case source, no score column, a zero depth) and the Python second
-  pass gives the same rows in the same order for all four. And the merge is
-  a port of `.ms_merge_semantic_target_candidates()`,
-  `semantics._merge_semantic_target_candidates()`: the two passes bound, sorted
-  in C order on seven keys -- `score` descending (or `role_hint_bonus` when
-  there is no score), then `source`, `ontology`, `label`, `iri`,
-  `retrieval_pass`, `retrieval_query`, missing values last -- deduplicated by
-  R's candidate identity (`_semantic_candidate_identity()`, ported with its
-  rolling text hash so an IRI-less candidate fingerprints as it does in R),
-  and capped at `max(1, max_per_role)`. Before, the merge sorted on score
-  alone and deduplicated on `(source, iri, label)`, so two rows for one IRI
-  with different labels both survived and a tie could land in either order.
-  The candidate gain a retry records in `llm_exploration_candidate_gain` is
-  counted as `.ms_semantic_bundle_retry()` counts it: identities in the merged
-  shortlist the target did not have before.
-
-  Pinned against R by **running** it: `tests/data/semantics/r-merge-candidates.R`
-  drove R's merge and identity over nine shared cases
-  (`merge-candidates-cases.json`; a rescored duplicate across passes, ties
-  broken in C order including a non-ASCII initial and two pass-2 rows for one
-  IRI, no score column, missing scores and strings, IRI-less fingerprints,
-  a zero cap, an empty pass on either side, a column only the second pass
-  carries) under R 4.5.2 with metasalmon `main` @ `98cb9e6`, and the Python
-  merge gives the same rows, the same identities and the same gain for all
-  nine. `PARITY.md` row 39, which said the merge had no counterpart and this
-  package had no retry pass, is amended in place; both halves had gone stale.
-
-  **B-243** (`suggest_semantics()` searching each distinct query, role and
-  sources tuple once per call) touches this loop. It had not landed when this
-  entry was first written, and it landed first, on `main` at `0235487` (pull
-  request #57, 2026-09-25), so this change is the one that took the other in:
-  `main` was merged into the branch, and B-243's once-per-call wrapper is
-  what `suggest_semantics()` now hands the extracted function as its
-  `search_fn`, as `.ms_search_once_per_call()` wraps
-  `.ms_retrieve_semantic_target_candidates()` in R. The pass-1 pin was
-  re-captured on `main` at `0235487` -- after B-243, before the move -- and
-  is identical to the capture at `ba1b54a`, the fixture's 26 targets being 26
-  distinct tuples, so the committed pin stands.
-
-  The three pass-1 differences above were **found and left in place for pass
-  1**, because the item requires pass-1 output unchanged and none is
-  registered; they are reported to the hub as the convergence the packet
-  exporter will need rather than registered here, and the `pass_one` branch
-  in the retriever is the whole of their footprint.
+  **B-363** (S16 execplan, sections 2.3 and 4, ruled by Brett on 2026-09-25).
+  The loop `suggest_semantics()` ran inline is now
+  `semantics._retrieve_semantic_target_candidates()`, the counterpart of
+  `.ms_retrieve_semantic_target_candidates()`, moved without changing its
+  output. A retry's second pass now retrieves through it, so a retry shortlist
+  is filtered by an explicit allowlist and ranked with the role-hint bonus, as
+  pass 1 is. The merge is a port of `.ms_merge_semantic_target_candidates()`:
+  the two passes sorted in C order on seven keys (`score` descending, or
+  `role_hint_bonus` when there is no score, then `source`, `ontology`,
+  `label`, `iri`, `retrieval_pass`, `retrieval_query`, missing values last),
+  deduplicated by R's candidate identity and capped at `max(1, max_per_role)`,
+  where it sorted on score alone and deduplicated on `(source, iri, label)`.
+  The candidate gain a retry records is counted as metasalmon counts it. Both
+  were checked against R by running it, and `PARITY.md` row 39 is amended in
+  place.
 
 * **Context documents become the excerpts metasalmon builds.** Hub queue item
   **B-364**, ruled 2026-09-25 when Brett took every recommendation in section
@@ -1159,19 +1791,11 @@ and moving it is a separate outward act.
   are the union of its roles' picks in role order, deduplicated and cut to the
   limit, as `.ms_semantic_bundle_context_chunks()` builds them.
 
-  Pinned by `tests/test_context_parity.py` on text-only fixtures under
-  `tests/data/context_parity/`: `expected.json` is what metasalmon's own
-  `.ms_collect_context_chunks()` and `.ms_score_context_chunks()` produced for
-  them (`expected-from-r.R` beside it, run against metasalmon `main` at
-  `98cb9e6`), the offline tests hold this package to it, and the `parity` job
-  re-runs the R script so a change on either side turns CI red. Measured
-  before the change on the same fixtures: 23 chunks of at most 1400 collapsed
-  characters against R's 21 of at most 2200; after it, the pool and every
-  scored ranking are identical. Library-specific extraction for PDF, DOCX,
-  spreadsheets and HTML is deliberately outside the pin and is **`PARITY.md`
-  row 62**, twinned in the hub's `knowledge/parity-deviations.md`.
-  `load_context_chunks()` keeps its signature; its `chunk_size` default moves
-  to 2200 and it gains `overlap=200`.
+  `tests/test_context_parity.py` holds this package to what metasalmon's own
+  functions produce on shared fixtures. Library-specific extraction for PDF,
+  DOCX, spreadsheets and HTML is deliberately outside that pin and is
+  **`PARITY.md` row 62**. `load_context_chunks()` keeps its signature; its
+  `chunk_size` default moves to 2200 and it gains `overlap=200`.
 
 * **The vendored SDP rules file carries the reworded SOSA Procedure rules.**
   Hub queue item **B-166**, the twin of the copy metasalmon made in its pull
@@ -1193,13 +1817,7 @@ and moving it is a separate outward act.
   The file's comments name that path, which resolves in smn-data-pkg and not in
   this package.
 
-  **Nothing this package accepts, rejects or reports changes.** `sdp_schema`
-  reads only the file's top-level `version:` and `profile:` scalars, which are
-  unchanged, and no rule `id` or `severity` moved. The remote loader still pins
-  the `sdp-0.3.0` tag, which serves the older wording, so the vendored rules
-  file is now the bundle's one departure from that tag; `sdp_schema`'s module
-  docstring records it and what retires it. This ports metasalmon's change
-  rather than choosing a difference, so it opens no `PARITY.md` row.
+  Nothing this package accepts, rejects or reports changes.
 
 * **A failed `create_sdp()` no longer destroys the sidecar it was rewriting.**
   Hub queue item **B-179**, the mirror half of metasalmon backlog **#111** (hub
@@ -1284,36 +1902,6 @@ and moving it is a separate outward act.
   Apart from the one case above, this ports R's behaviour. That case is
   `PARITY.md` row **64**, and Brett ruled on 2026-09-25 that R moves to match
   (hub B-310).
-
-### Parity evidence
-
-* **Two tests pin that the EML `calendarDate` carries the spelling
-  `metadata/dataset.csv` holds.** Hub queue item **B-245**, the mirror half of
-  the hub's **B-162**: these are the twins of the two tests B-162 added to
-  metasalmon's `tests/testthat/test-canonical-date-render.R`. No behaviour
-  changed. `eml._add_coverage()` writes `temporal_start` and `temporal_end`
-  through `_as_character()`, which reads like a third renderer beside the two
-  writers. B-162 answered for R that it is not one, and the same construction
-  holds here: `write_eml_from_sdp()` reads the package back from disk, where
-  `read_sdp_csv()` reads every column as `str`, so the EML copies the one
-  rendering a writer made. Nothing pinned that.
-
-  The first test writes `datetime.date(999, 1, 1)` and
-  `datetime.date(2024, 12, 31)` through `write_salmon_datapackage()` and
-  exports the package through `write_eml_from_sdp()`, schema check included.
-  Both `calendarDate` values must equal the `dataset.csv` cells and
-  `datapackage.json`'s `temporal`, and read `0999-01-01` and `2024-12-31`. The
-  second writes the text `999-06-05`. That is not an `xs:date`, so the exported
-  call refuses it, and the test builds the coverage from the frame
-  `validate_salmon_datapackage()` returns as `package`, which is the frame the
-  builder receives. Its `calendarDate` must equal the `dataset.csv` cell. Both
-  pass on the code as it stands, and each fails under a mutation that
-  re-renders the value at the two `calendarDate` lines.
-
-  They live in `tests/test_platform_determinism_guard.py`, after the twins of
-  B-115's writer tests, as they do in metasalmon. The first needs the `[eml]`
-  extra and skips without it; the second runs in both dependency legs. The EML
-  behaves here as it does in metasalmon, so this opens no `PARITY.md` row.
 
 ## 0.5.0
 

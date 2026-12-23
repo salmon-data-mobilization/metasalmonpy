@@ -59,6 +59,10 @@ class _LlmFileNotFoundError(FileNotFoundError, MetasalmonLlmError):
     """Internal FileNotFoundError with the MetasalmonLlmError catch surface."""
 
 
+class _LlmFutureWarning(FutureWarning, MetasalmonLlmWarning):
+    """Internal FutureWarning with the MetasalmonLlmWarning catch surface."""
+
+
 class _LlmTypeError(TypeError, MetasalmonLlmError):
     """Internal TypeError with the MetasalmonLlmError catch surface."""
 
@@ -93,6 +97,14 @@ class _PackageKeyError(KeyError, MetasalmonError):
 
 class _PackageNotADirectoryError(NotADirectoryError, MetasalmonError):
     """Internal NotADirectoryError with the MetasalmonError catch surface."""
+
+
+class _PackageRuntimeError(RuntimeError, MetasalmonError):
+    """Internal RuntimeError with the MetasalmonError catch surface."""
+
+
+class _PackageRuntimeWarning(RuntimeWarning, MetasalmonWarning):
+    """Internal RuntimeWarning with the MetasalmonWarning catch surface."""
 
 
 class _PackageTypeError(TypeError, MetasalmonError):
@@ -145,6 +157,10 @@ class _RetrievalRuntimeError(RuntimeError, MetasalmonRetrievalError):
 
 class _RetrievalRuntimeWarning(RuntimeWarning, MetasalmonRetrievalWarning):
     """Internal RuntimeWarning with the MetasalmonRetrievalWarning catch surface."""
+
+
+class _RetrievalUserWarning(UserWarning, MetasalmonRetrievalWarning):
+    """Internal UserWarning with the MetasalmonRetrievalWarning catch surface."""
 
 
 class _RetrievalValueError(ValueError, MetasalmonRetrievalError):

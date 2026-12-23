@@ -10,6 +10,7 @@ from .conditions import (
 import hashlib
 import html
 import json
+import math
 import os
 import random
 import re
@@ -26,6 +27,7 @@ import requests
 
 from .term_search import _normalize_explicit_sources, sources_for_role
 from .text_safety import redact_secrets
+from .metadata import _is_review_iri
 
 
 LLM_ASSESSMENT_COLUMNS = [
@@ -201,14 +203,130 @@ def policy_sources(policy: dict, role: str) -> tuple[str, ...]:
 
 
 class _TextExtractor(HTMLParser):
+    # libxml2 2.14.4's htmlStartClose head entries establish the native body
+    # scope, except frameset (which remains no-body). Real documents pin all
+    # observed current/legacy/unknown tokens in native-head-body-scope.json. This
+    # applies only within head; ordinary outside-head markup still implies body.
+    _HEAD_BODY_START_TAGS = frozenset({
+        'a', 'abbr', 'acronym', 'address', 'b', 'bdo', 'big', 'blockquote', 'body',
+        'br', 'center', 'cite', 'code', 'dd', 'dfn', 'dir', 'div', 'dl', 'dt', 'em',
+        'fieldset', 'font', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i',
+        'iframe', 'img', 'kbd', 'li', 'listing', 'map', 'menu', 'ol', 'p', 'pre',
+        'q', 's', 'samp', 'small', 'span', 'strike', 'strong', 'sub', 'sup', 'table',
+        'tt', 'u', 'ul', 'var', 'xmp',
+    })
+    # Native html40ElementTable Empty flags: these head elements are void, so
+    # their presence must not hold a following body token inside a container.
+    _HEAD_VOID_TAGS = frozenset({
+        'area', 'base', 'basefont', 'col', 'frame', 'input', 'isindex', 'link',
+        'meta', 'param',
+    })
+
     def __init__(self):
         super().__init__()
-        self.parts = []
+        self._all_parts = []
+        self._outside_head_parts = []
+        self._body_parts = []
+        self._head_depth = 0
+        self._implicit_head_scope = False
+        self._head_content_depth = 0
+        self._no_body_depth = 0
+        self._title_depth = 0
+        self._body_depth = 0
+        self._hidden_depth = 0
+        self._saw_body = False
+        self._saw_implicit_body = False
+
+    @property
+    def parts(self):
+        # xml2 selects the body when it finds one. For a fragment it creates a
+        # body around ordinary body markup, including markup with no visible
+        # text; for a head-only document it finds none and R falls back to the
+        # document, including its title.
+        if self._saw_body:
+            return self._body_parts
+        if self._saw_implicit_body or self._outside_head_parts:
+            return self._outside_head_parts
+        return self._all_parts
+
+    def handle_starttag(self, tag, attrs):
+        head_scope = self._head_depth or self._implicit_head_scope
+        if tag in {"script", "style"}:
+            self._hidden_depth += 1
+        elif tag in {"head", "title"}:
+            # xml2 also places a loose title in an implicit head when body
+            # content follows it; head-only input still uses the fallback.
+            if (tag == "title" and not head_scope and not self._saw_body
+                    and not self._saw_implicit_body and not self._outside_head_parts):
+                # Keep tag inference in the implicit head after the title ends,
+                # without changing the existing text-collection depth/behavior.
+                self._implicit_head_scope = True
+            self._head_depth += 1
+            if tag == "title":
+                self._title_depth += 1
+        elif tag == "body":
+            self._saw_body = True
+            self._body_depth += 1
+            self._head_depth = 0
+            self._implicit_head_scope = False
+            self._head_content_depth = 0
+        elif tag == "noframes":
+            # xml2 retains noframes in its no-body scope. Keep the existing
+            # Python text extraction, but do not infer a body from its tags.
+            self._no_body_depth += 1
+        elif (head_scope and tag not in self._HEAD_BODY_START_TAGS
+              and tag not in self._HEAD_VOID_TAGS and tag != "html"):
+            # Native non-body head containers keep their children in head,
+            # including unknown names. Closing one lets a following body token
+            # establish body; native void elements above do not open a container.
+            self._head_content_depth += 1
+        elif (
+            tag not in {"html", "base", "link", "meta", "frameset", "frame"}
+            and (not head_scope or tag in self._HEAD_BODY_START_TAGS)
+            and not self._head_content_depth
+            and not self._no_body_depth
+            and not self._title_depth
+            and not self._hidden_depth
+        ):
+            # An omitted body still has a scope when body elements are empty
+            # (for example <p><img></p> or <br>). Do not infer that scope only
+            # from nonempty text, which would incorrectly expose a head title.
+            # Frameset/frame are no-body markup and keep the native fallback.
+            self._saw_implicit_body = True
+            # A body element also ends head when its optional end tag is
+            # omitted. Markup inside an open title retains the existing
+            # title treatment rather than implying this body boundary.
+            self._head_depth = 0
+            self._implicit_head_scope = False
+
+    def handle_endtag(self, tag):
+        if tag in {"script", "style"}:
+            self._hidden_depth = max(0, self._hidden_depth - 1)
+        elif tag in {"head", "title"}:
+            self._head_depth = max(0, self._head_depth - 1)
+            if tag == "head":
+                self._head_content_depth = 0
+                self._implicit_head_scope = False
+            if tag == "title":
+                self._title_depth = max(0, self._title_depth - 1)
+        elif tag == "body":
+            self._body_depth = max(0, self._body_depth - 1)
+        elif tag == "noframes":
+            self._no_body_depth = max(0, self._no_body_depth - 1)
+        elif (tag not in self._HEAD_BODY_START_TAGS
+              and tag not in self._HEAD_VOID_TAGS and tag != "html"):
+            self._head_content_depth = max(0, self._head_content_depth - 1)
 
     def handle_data(self, data):
+        if self._hidden_depth:
+            return
         text = data.strip()
         if text:
-            self.parts.append(text)
+            self._all_parts.append(text)
+            if not self._head_depth:
+                self._outside_head_parts.append(text)
+            if self._body_depth:
+                self._body_parts.append(text)
 
 
 # --- Context documents -------------------------------------------------------
@@ -220,8 +338,8 @@ class _TextExtractor(HTMLParser):
 # same source labels and chunk ids, the same token-overlap scoring and the same
 # tie order. The two packages are about to share one review-packet file
 # (B-326 / B-327), so a context document has to become the same excerpts on
-# both sides. What is deliberately NOT shared is the library-specific
-# extraction for PDF, DOCX, spreadsheets and HTML: PARITY.md row 62.
+# both sides. Format-specific extraction remains library-specific (PARITY.md
+# row 62); B-386 aligns HTML body inclusion without replacing either parser.
 #
 # R facts this code leans on, each measured on 2026-09-25 under R 4.5.2:
 #   * `readLines()` accepts LF, CRLF and a bare CR as a line end, discards a
@@ -326,9 +444,9 @@ def _read_context_file(path: Path) -> Optional[str]:
     """``.ms_context_text_from_file()``: the document's text, or ``None`` when it is skipped.
 
     Text formats go through R's own extraction above. PDF, DOCX, spreadsheet
-    and HTML text is library-specific on each side (PARITY.md row 62) and only
-    the shared steps -- the extension gate, the trim and the empty-file skip --
-    are mirrored for them.
+    and remaining HTML parser details are library-specific (PARITY.md row 62).
+    HTML body selection and script/style exclusion follow R's reader; the
+    extension gate, trim and empty-file skip remain shared for every format.
     """
     extension = _r_file_ext(path.name).lower()
     if extension not in SUPPORTED_CONTEXT_EXTENSIONS:
@@ -581,6 +699,27 @@ def load_context_chunks(
     snippet as a pool of chunks, one row each, with metasalmon's source labels
     and chunk ids (``<source>#<n>`` for a file, ``inline_context[<i>]#<n>``
     for the i-th non-empty snippet)."""
+    return collect_context(context_files, context_text, chunk_size, overlap)[0]
+
+
+def collect_context(
+    context_files=None,
+    context_text=None,
+    chunk_size: int = CONTEXT_CHUNK_CHARS,
+    overlap: int = CONTEXT_OVERLAP_CHARS,
+) -> tuple:
+    """The context pool and the inputs it was built from.
+
+    The pool is :func:`load_context_chunks`'s. The inputs are what the review
+    packet records for each context source, in pool order (hub item B-327,
+    mirroring the ``context_inputs`` attribute B-326 gave
+    ``.ms_collect_context_chunks()``): a file's label, ``"file"`` and the
+    SHA-256 of its bytes; an inline snippet's ``inline_context[<i>]``,
+    ``"text"`` and the SHA-256 of its trimmed UTF-8 text. Built here, where
+    the source labels are assigned, so the packet's labels and the excerpts'
+    labels are one rendering. A list rather than a frame so it can never ride
+    on a pool's ``attrs``, which ``pd.concat`` compares.
+    """
     paths = _normalize_context_files(context_files)
     documents = []
     for path in paths:
@@ -605,14 +744,22 @@ def load_context_chunks(
             if value:
                 inline.append(value)
     if not documents and not inline:
-        return pd.DataFrame(columns=["source", "chunk_id", "text"])
+        return pd.DataFrame(columns=["source", "chunk_id", "text"]), []
 
     chunks = []
+    inputs = []
     for document in _unique_context_sources(documents):
         chunks.extend(
             _chunk_context_text(
                 document["text"], document["source"], chunk_size, overlap
             )
+        )
+        inputs.append(
+            {
+                "source": document["source"],
+                "kind": "file",
+                "sha256": hashlib.sha256(Path(document["path"]).read_bytes()).hexdigest(),
+            }
         )
     for index, value in enumerate(inline, start=1):
         snippet_chunks = _chunk_context_text(
@@ -621,7 +768,14 @@ def load_context_chunks(
         for position, chunk in enumerate(snippet_chunks, start=1):
             chunk["chunk_id"] = f"inline_context[{index}]#{position}"
         chunks.extend(snippet_chunks)
-    return pd.DataFrame(chunks, columns=["source", "chunk_id", "text"])
+        inputs.append(
+            {
+                "source": f"inline_context[{index}]",
+                "kind": "text",
+                "sha256": hashlib.sha256(value.encode("utf-8")).hexdigest(),
+            }
+        )
+    return pd.DataFrame(chunks, columns=["source", "chunk_id", "text"]), inputs
 
 
 def _relevant_context(
@@ -1009,6 +1163,13 @@ def _candidates_for_target(
     return suggestions.loc[mask].reset_index(drop=True)
 
 
+def _visible_candidates(candidates: pd.DataFrame, top_n: Optional[int]) -> pd.DataFrame:
+    """Limit package-managed prompts; preserve caller-supplied lists when unset."""
+    if top_n is None:
+        return candidates
+    return candidates.head(max(1, int(top_n)))
+
+
 def _base_assessment(target, config: dict, context: pd.DataFrame) -> dict:
     return {
         **{
@@ -1068,18 +1229,36 @@ def _validate_item(item, candidates: pd.DataFrame, role: str) -> dict:
                 f"Unknown selected_candidate_id for role {role}: {selected_id}"
             )
         selected_index = matching[0]
+    # The index is read as a number and made an integer only once it has
+    # passed the whole-number and range checks below: int() truncates, which
+    # let 1.9 select candidate 1 (hub B-361, defect 3, as metasalmon's
+    # .ms_validate_llm_assessment() reads it). A value that is not a number at
+    # all reads as missing, meaning no candidate was selected.
+    number = None
     if selected_index is not None and not _missing(selected_index):
         try:
-            selected_index = int(selected_index)
-        except (TypeError, ValueError) as exc:
-            raise _ValueError("selected_candidate_index must be an integer.") from exc
-        if selected_index < 1 or selected_index > len(candidates):
-            decision = "review"
-            selected_index = None
-    else:
-        selected_index = None
-    if decision == "accept" and selected_index is None:
+            number = float(selected_index)
+        except (TypeError, ValueError):
+            number = None
+        if number is not None and math.isnan(number):
+            number = None
+    if decision == "accept" and number is None:
         decision = "review"
+    if decision != "accept":
+        # These decisions never select a candidate, so the index is cleared
+        # before it is range-checked: a reject_shortlist carrying a stray
+        # out-of-range index used to become review here and lose its
+        # escalation (hub B-361, defect 2).
+        selected_index = None
+    elif math.isfinite(number) and number != math.trunc(number):
+        raise _ValueError(
+            f"selected_candidate_index must be a whole number, not {number!r}."
+        )
+    elif number < 1 or number > len(candidates):
+        decision = "review"
+        selected_index = None
+    else:
+        selected_index = int(number)
 
     confidence = item.get("confidence")
     try:
@@ -1197,6 +1376,7 @@ def _bundle_payload(
     context: pd.DataFrame,
     source_policy: dict,
     dictionary: pd.DataFrame,
+    top_n: Optional[int],
 ) -> dict:
     first = targets.iloc[0]
     dictionary_row = _dictionary_row(first, dictionary)
@@ -1230,7 +1410,9 @@ def _bundle_payload(
                 }
             )
             continue
-        candidates = _candidates_for_target(suggestions, target)
+        candidates = _visible_candidates(
+            _candidates_for_target(suggestions, target), top_n
+        )
         slots.append(
             {
                 "role": role,
@@ -1317,7 +1499,8 @@ def _bundle_messages(payload) -> list[dict]:
     ]
 
 
-def _assess_generic(target, candidates, context, config) -> dict:
+def _assess_generic(target, candidates, context, config, top_n) -> dict:
+    candidates = _visible_candidates(candidates, top_n)
     try:
         result = _request_json_with_retries(
             _generic_messages(target, candidates, context),
@@ -1341,6 +1524,7 @@ def _assess_bundle(
     config,
     source_policy,
     dictionary,
+    top_n,
 ) -> list[dict]:
     try:
         result = _request_json_with_retries(
@@ -1351,6 +1535,7 @@ def _assess_bundle(
                     context,
                     source_policy,
                     dictionary,
+                    top_n,
                 )
             ),
             config,
@@ -1369,6 +1554,7 @@ def _assess_bundle(
                 _candidates_for_target(suggestions, target),
                 context,
                 config,
+                top_n,
             )
             for _, target in targets.iterrows()
         ]
@@ -1385,10 +1571,12 @@ def _assess_bundle(
     rows = []
     for _, target in targets.iterrows():
         role = str(target["dictionary_role"])
-        candidates = _candidates_for_target(suggestions, target)
+        candidates = _visible_candidates(
+            _candidates_for_target(suggestions, target), top_n
+        )
         item = items_by_role.get(role)
         if item is None or role in duplicated:
-            rows.append(_assess_generic(target, candidates, context, config))
+            rows.append(_assess_generic(target, candidates, context, config, top_n))
             continue
         try:
             rows.append(
@@ -1402,7 +1590,7 @@ def _assess_bundle(
                 )
             )
         except Exception:
-            rows.append(_assess_generic(target, candidates, context, config))
+            rows.append(_assess_generic(target, candidates, context, config, top_n))
     return rows
 
 
@@ -1423,11 +1611,13 @@ _R_TRIMWS_CHARS = " \t\r\n"
 # a UTF-8 locale (metasalmon main @ 98cb9e6): the ASCII whitespace plus the
 # Unicode spaces ``iswspace()`` accepts. Python's ``\s`` is wider -- it also
 # swallows U+001C-U+001F, NEL (U+0085) and the no-break spaces U+00A0, U+2007
-# and U+202F -- so the class is written out rather than borrowed.
-_R_WHITESPACE_RUN = re.compile(
-    "[\\t\\n\\x0b\\x0c\\r \\u1680\\u2000-\\u2006\\u2008-\\u200a"
-    "\\u2028\\u2029\\u205f\\u3000]+"
+# and U+202F -- so the class is written out rather than borrowed. It is R's
+# ``[[:space:]]``, and the identifier check below negates the same class.
+_R_WHITESPACE_CLASS = (
+    "\\t\\n\\x0b\\x0c\\r \\u1680\\u2000-\\u2006\\u2008-\\u200a"
+    "\\u2028\\u2029\\u205f\\u3000"
 )
+_R_WHITESPACE_RUN = re.compile("[" + _R_WHITESPACE_CLASS + "]+")
 
 # R's ``tolower()`` folds non-ASCII letters by locale, so the same pair of
 # queries can be a duplicate in one locale and not in another. The ruled
@@ -1438,17 +1628,21 @@ _ASCII_LOWER = str.maketrans(
 )
 
 _IDENTIFIER_SCHEME_PREFIX = re.compile(r"(?:https?://|urn:|doi:)", re.IGNORECASE)
-# R's second alternative is ``^[A-Za-z][A-Za-z0-9._+-]*:[^\\s]+$``, compiled
-# by TRE, whose bracket expressions have no escapes: ``[^\s]`` there means
-# "neither a backslash nor the letter s", not "non-whitespace". So after the
-# colon R wants one or more characters other than ``\`` and ``s``; a space is
-# allowed and ``smn:species`` is not identifier-like. Measured, not read
-# (``abc:d e`` is TRUE, ``abc:s`` is FALSE, ``abc:S`` is TRUE), and reproduced
-# here on purpose, because the review record needs one verdict in both
-# packages. *Retires when* metasalmon rewrites that class as ``[^[:space:]]``
-# or compiles it with ``perl = TRUE``: this class then becomes ``\S`` in the
-# same stream, and the R-computed fixture flips with it.
-_IDENTIFIER_CURIE = re.compile(r"[A-Za-z][A-Za-z0-9._+-]*:[^\\s]+")
+# R's second alternative is ``^[A-Za-z][A-Za-z0-9._+-]*:[^[:space:]]+$``: a
+# CURIE is identifier-like whatever letters it holds, and whitespace ends it
+# (metasalmon hub item B-380). The local part here negates R's
+# ``[[:space:]]`` as written out above, not Python's ``\S``: the query is
+# normalized first, so the only R whitespace left in it is a single space,
+# and ``\S`` would also refuse the no-break spaces, NEL and U+001C-U+001F,
+# which R keeps in a CURIE. Until B-380 R's class was ``[^\s]``, which TRE
+# reads as "neither a backslash nor the letter s", and this package reproduced
+# that on purpose under B-362 so the review record had one verdict in both
+# packages; B-381 retired the reproduction with R's fix, and
+# ``tests/data/llm_review/r-retry-query-verdicts.json`` was regenerated
+# against it.
+_IDENTIFIER_CURIE = re.compile(
+    "[A-Za-z][A-Za-z0-9._+-]*:[^" + _R_WHITESPACE_CLASS + "]+"
+)
 
 
 def _first_scalar(value):
@@ -1695,6 +1889,7 @@ def _apply_bundle_retry(
     dictionary,
     search_fn,
     max_per_role,
+    top_n,
 ) -> tuple[pd.DataFrame, list[dict]]:
     original_suggestions = suggestions.copy()
     valid_retry = False
@@ -1760,6 +1955,7 @@ def _apply_bundle_retry(
             config,
             source_policy,
             dictionary,
+            top_n,
         )
         reassessed_by_role = {
             str(row["dictionary_role"]): row for row in reassessed
@@ -1805,6 +2001,7 @@ def _apply_generic_retry(
     source_policy,
     search_fn,
     max_per_role,
+    top_n,
 ) -> tuple[pd.DataFrame, dict]:
     if _text(row.get("llm_decision")) != "retry_search":
         return suggestions, row
@@ -1849,7 +2046,7 @@ def _apply_generic_retry(
         return suggestions, row
 
     candidates = _candidates_for_target(merged, target)
-    reassessed = _assess_generic(target, candidates, context, config)
+    reassessed = _assess_generic(target, candidates, context, config, top_n)
     if not _missing(reassessed.get("llm_error")):
         return suggestions, row
     reassessed["llm_exploration_used"] = True
@@ -1995,10 +2192,9 @@ def _chunk_has_anchor(text, anchor: str) -> bool:
     phrase anchor must start the chunk once leading markup (ASCII punctuation
     and digits) is stripped, and the chunk's leading token may not carry ``_``
     or ``-``, so ``CATCH_COUNT_ESTIMATE ...`` does not vouch for
-    ``catch_count``. Both regexes are R's, quirks included: the leading-token
-    pattern spans to the end of the string, so on a multi-line chunk it does
-    not match, the whole chunk stands in as the leading token, and any ``_`` or
-    ``-`` in it fails the phrase anchor.
+    ``catch_count``. The leading-token substitution consumes later lines so
+    only the captured first token is checked for ``_`` or ``-``, matching R's
+    B-384 correction. Punctuation on a later line cannot defeat a phrase anchor.
     """
     raw_text = "" if _missing(text) else str(text)
     lowered = raw_text.lower()
@@ -2013,7 +2209,8 @@ def _chunk_has_anchor(text, anchor: str) -> bool:
         r"^\s*(?:[!-/:-@\[-`{-~0-9]+\s*)+", "", raw_text, flags=re.ASCII
     )
     leading_token = re.sub(
-        r"^\s*([a-zA-Z0-9][a-zA-Z0-9_-]*).*$", r"\1", unmarked, flags=re.ASCII
+        r"^\s*([a-zA-Z0-9][a-zA-Z0-9_-]*).*$", r"\1", unmarked,
+        flags=re.ASCII | re.DOTALL,
     )
     if re.search(r"[_-]", leading_token):
         return False
@@ -2377,8 +2574,9 @@ def _current_selected_iris(rows, dictionary_row: dict) -> dict:
     the dictionary already carries pairs with a newly accepted constraint."""
     selected = {role: None for role in BUNDLE_SLOT_FIELDS}
     for role, field in BUNDLE_SLOT_FIELDS.items():
-        value = _validator_scalar(dictionary_row.get(field), "")
-        if value and not re.match(r"REVIEW:", value, flags=re.IGNORECASE):
+        raw_value = dictionary_row.get(field)
+        value = _validator_scalar(raw_value, "")
+        if value and not _is_review_iri(raw_value):
             selected[role] = value
     for row in rows:
         iri = _validator_scalar(row.get("llm_selected_iri"), "")
@@ -2603,7 +2801,7 @@ def _merge_assessments_into_suggestions(
     return out
 
 
-def assess_semantic_suggestions(
+def _assess_semantic_suggestions(
     targets: pd.DataFrame,
     suggestions: pd.DataFrame,
     dictionary: pd.DataFrame,
@@ -2611,6 +2809,7 @@ def assess_semantic_suggestions(
     source_policy: dict,
     search_fn: Callable,
     max_per_role: int,
+    top_n: Optional[int],
     provider: str,
     model: Optional[str],
     api_key: Optional[str],
@@ -2661,6 +2860,7 @@ def assess_semantic_suggestions(
             config,
             source_policy,
             dictionary,
+            top_n,
         )
         suggestions, bundle_rows = _apply_bundle_retry(
             group,
@@ -2672,6 +2872,7 @@ def assess_semantic_suggestions(
             dictionary,
             search_fn,
             max_per_role,
+            top_n,
         )
         bundle_rows, bundle_findings = _apply_validators(
             bundle_rows,
@@ -2691,7 +2892,7 @@ def assess_semantic_suggestions(
         context = _relevant_context(
             chunks, pd.DataFrame([target]), suggestions, excerpt_limit
         )
-        row = _assess_generic(target, candidates, context, config)
+        row = _assess_generic(target, candidates, context, config, top_n)
         initial_row = row.copy()
         suggestions, row = _apply_generic_retry(
             target,
@@ -2702,6 +2903,7 @@ def assess_semantic_suggestions(
             source_policy,
             search_fn,
             max_per_role,
+            top_n,
         )
         _escalate_reject_shortlist(row, initial_row)
         rows.append(row)
@@ -2714,6 +2916,45 @@ def assess_semantic_suggestions(
     return (
         _merge_assessments_into_suggestions(suggestions, assessments),
         assessments,
+    )
+
+
+def assess_semantic_suggestions(
+    targets: pd.DataFrame,
+    suggestions: pd.DataFrame,
+    dictionary: pd.DataFrame,
+    *,
+    source_policy: dict,
+    search_fn: Callable,
+    max_per_role: int,
+    provider: str,
+    model: Optional[str],
+    api_key: Optional[str],
+    base_url: Optional[str],
+    reasoning_effort: Optional[str],
+    context_files,
+    context_text,
+    timeout_seconds: int,
+    request_fn,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Keep the existing unbounded module API; only the package path sets top_n."""
+    return _assess_semantic_suggestions(
+        targets,
+        suggestions,
+        dictionary,
+        source_policy=source_policy,
+        search_fn=search_fn,
+        max_per_role=max_per_role,
+        top_n=None,
+        provider=provider,
+        model=model,
+        api_key=api_key,
+        base_url=base_url,
+        reasoning_effort=reasoning_effort,
+        context_files=context_files,
+        context_text=context_text,
+        timeout_seconds=timeout_seconds,
+        request_fn=request_fn,
     )
 
 

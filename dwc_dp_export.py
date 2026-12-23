@@ -1,9 +1,5 @@
 from __future__ import annotations
 
-from .conditions import (
-    _PublicationValueError as _ValueError,
-)
-
 """
 Prototype helpers to assemble a DwC-DP datapackage descriptor and optionally
 run Frictionless validation if the `frictionless` package is available.
@@ -12,6 +8,10 @@ This keeps DwC-DP as an export/interoperability layer. It assumes the caller
 already has DwC-shaped CSVs (e.g., occurrence.csv, event.csv) and knows the
 canonical DwC-DP table schema names to reference.
 """
+
+from .conditions import (
+    _PublicationValueError as _ValueError,
+)
 
 import json
 from pathlib import Path
@@ -86,7 +86,8 @@ def dwc_dp_build_descriptor(
     output_path
         Optional JSON output path.
     validate
-        Run Frictionless validation when the optional dependency is installed.
+        Run Frictionless validation when the optional ``metasalmonpy[dwc]``
+        dependency is installed.
 
     Returns
     -------

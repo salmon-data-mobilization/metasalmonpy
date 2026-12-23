@@ -6,8 +6,9 @@ infer dictionaries, validate metadata, search ontology terms, and build/read
 Frictionless-style Salmon Data Packages.
 """
 
-__version__ = "0.5.0"
+__version__ = "0.6.3"
 
+from .catalogue_discovery import capture_catalogue_query
 from .conditions import (
     MetasalmonCondition,
     MetasalmonError,
@@ -71,6 +72,7 @@ from .sdp_methods import (
     write_sdp_methods,
 )
 from .semantic_closure import write_sdp_semantic_closure
+from .semantic_iri_verification import verify_sdp_semantic_iris
 from .metadata_write import apply_sdp_semantics
 from .review_console import (
     SemanticReview,
@@ -99,6 +101,7 @@ from .term_search import benchmark_term_ranking_fixtures, find_terms, sources_fo
 from .term_deduplication import deduplicate_proposed_terms, suggest_facet_schemes
 from .validation import validate_semantics
 from .ontology_fetch import fetch_salmon_ontology
+from .ontology_release import OntologyReleaseError
 from .nuseds import (
     nuseds_enumeration_method_crosswalk,
     nuseds_estimate_classification_crosswalk,
@@ -107,6 +110,9 @@ from .nuseds import (
 from .term_requests import detect_semantic_term_gaps, render_ontology_term_request, submit_term_request_issues
 from .version_check import check_for_updates
 from .chat_decomposition import chat_decomposition
+from .semantic_review_deprecation import LLMDeprecationWarning
+from .semantic_review_ingest import SemanticReviewError, ingest_semantic_assessments
+from .semantic_review_packet import write_semantic_review_packet
 
 __all__ = [
     'MetasalmonCondition',
@@ -121,8 +127,11 @@ __all__ = [
     'MetasalmonRetrievalError',
     'MetasalmonRetrievalWarning',
     "__version__",
+    "LLMDeprecationWarning",
     "MetadataReview",
+    "OntologyReleaseError",
     "SemanticReview",
+    "SemanticReviewError",
     "SssomMappingSet",
     "accept_suggestion",
     "apply_salmon_dictionary",
@@ -130,6 +139,7 @@ __all__ = [
     "apply_semantic_suggestions",
     "benchmark_term_ranking_fixtures",
     "chat_decomposition",
+    "capture_catalogue_query",
     "check_for_updates",
     "create_salmon_datapackage",
     "create_salmon_datapackage_from_data",
@@ -151,6 +161,7 @@ __all__ = [
     "infer_dictionary",
     "infer_salmon_datapackage_artifacts",
     "infer_value_type",
+    "ingest_semantic_assessments",
     "migrate_sdp_methods",
     "ms_setup_github",
     "nuseds_enumeration_method_crosswalk",
@@ -187,6 +198,7 @@ __all__ = [
     "validate_sdp_observation_structures",
     "validate_sdp_reproducibility_manifest",
     "validate_sdp_sssom",
+    "verify_sdp_semantic_iris",
     "validate_semantics",
     "write_edh_xml_from_sdp",
     "write_eml_from_sdp",
@@ -197,4 +209,5 @@ __all__ = [
     "write_sdp_reproducibility_manifest",
     "write_sdp_semantic_closure",
     "write_sdp_sssom",
+    "write_semantic_review_packet",
 ]

@@ -9,13 +9,21 @@ metasalmon's R implementation (``R/sssom.R``, the spec) directly:
 - ``r-sdp/``          an SDP written by R's ``write_sdp_sssom`` over all three
 - ``checksums.json``  sha256 of every fixture, computed in R
 
+The ``canonical/`` and ``r-sdp/`` fixtures and their checksums were regenerated
+under hub B-351 from metasalmon ``main`` with B-350 (canonical SSSOM/TSV),
+so they pin the canonical form; ``src/`` is unchanged and still holds the
+earlier form, which the reader keeps accepting.
+
 THE parity contract: the Python canonical-bytes builder must reproduce R's
 bytes exactly — same mapping set, same sha256. The failure-mode tests mirror
 metasalmon's ``tests/testthat/test-sssom.R``.
 """
 
+import datetime
 import hashlib
 import json
+import re
+import tempfile
 import unittest
 import warnings
 from pathlib import Path
@@ -199,15 +207,15 @@ def test_unsorted_input_normalizes_to_sorted_canonical_output():
     mapping_set = read_sssom_mapping_set(DATA / "src" / "multi-sort.sssom.tsv")
     text = sssom._canonical_bytes(mapping_set).decode("utf-8")
     lines = text.split("\n")
-    curie_lines = [line for line in lines if line.startswith("#   ")]
-    assert [line.split(":")[0].strip("# ") for line in curie_lines] == [
-        "SDO",
-        "gcdfo",
-        "psc",
-        "semapv",
-        "skos",
-        "sssom",
+    # Canonical SSSOM/TSV (B-351): two-space YAML indentation, and the
+    # built-in prefixes the source declares (semapv, skos, sssom) are left out.
+    # The `#  - ` lines are see_also's block sequence, not prefixes.
+    curie_lines = [
+        line
+        for line in lines
+        if line.startswith("#  ") and not line.startswith("#  - ")
     ]
+    assert [line[3:].split(":")[0] for line in curie_lines] == ["SDO", "gcdfo", "psc"]
     header = next(line for line in lines if line.startswith("subject_id"))
     # Scrambled source columns come back in the canonical column order.
     assert header.split("\t") == [
@@ -509,6 +517,107 @@ def test_rejects_duplicate_curie_prefixes(tmp_path):
     path = write_raw(tmp_path / "dup-prefix.sssom.tsv", text)
     with pytest.raises(ValueError, match="not valid YAML"):
         read_sssom_mapping_set(path)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "!expr X", "!foo X", "!!str X", "!<tag:yaml.org,2002:str> X",
+        "&label !foo X", "[!foo X]", "{item: !foo X}",
+        '["literal", &label !!str X]', '{"item":!foo X}',
+        "{? !foo x: y}", "[? !foo x: y]", "{? &label !foo x: y}",
+        "[a'b, !foo X, c'd]",
+    ],
+)
+def test_reader_refuses_yaml_tags_in_metadata_values(tmp_path, value):
+    """B-353/Q62: refuse tag syntax, including tagged flow/anchored nodes."""
+    path = write_raw(
+        tmp_path / "tagged.sssom.tsv",
+        sssom_text(extra_metadata=["# mapping_set_title: " + value]),
+    )
+    with pytest.raises(ValueError, match="not valid YAML") as error:
+        read_sssom_mapping_set(path)
+    assert str(path) in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ["curie_map:", "  psc: !!str https://example.org/"],
+        ["mapping_set_title:", "  - !foo X"],
+    ],
+    ids=["nested-mapping", "block-sequence"],
+)
+def test_subset_parser_refuses_tags_on_nested_and_sequence_values(lines):
+    with pytest.raises(ValueError, match="nested.sssom.tsv.*not valid YAML"):
+        sssom._parse_yaml_subset(lines, "nested.sssom.tsv")
+
+
+@pytest.mark.parametrize(
+    "entry", ["key: !foo X", "? !foo X", "key: &label !!str X", "key: [!foo X]", "- !foo X"],
+)
+def test_reader_refuses_tags_in_compact_block_sequence_mappings(tmp_path, entry):
+    path = write_raw(
+        tmp_path / "compact-tagged.sssom.tsv",
+        sssom_text(extra_metadata=["# mapping_set_title:", "#   - " + entry]),
+    )
+    with pytest.raises(ValueError, match="not valid YAML") as error:
+        read_sssom_mapping_set(path)
+    assert str(path) in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "entry,expected",
+    [
+        ("'key: !foo X'", "key: !foo X"), ('"? !foo X"', "? !foo X"),
+        ('"- !foo X"', "- !foo X"), ("Good !foo X", "Good !foo X"),
+    ],
+)
+def test_compact_tag_refusal_preserves_sequence_text(tmp_path, entry, expected):
+    path = write_raw(
+        tmp_path / "sequence-text.sssom.tsv",
+        sssom_text(extra_metadata=["# mapping_set_title:", "#   - " + entry]),
+    )
+    assert read_sssom_mapping_set(path).metadata["mapping_set_title"] == expected
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        ("[value] # [!foo X]", "[value]"),
+        ("[value#fragment] # {key: !foo X}", "[value#fragment]"),
+        ('["literal # [!foo X]"] # [!foo X]', '["literal # [!foo X]"]'),
+        ("[a'b] # [!foo X] 'ignored", "[a'b]"),
+    ],
+)
+def test_tag_scan_excludes_comments_but_preserves_quoted_hashes(tmp_path, value, expected):
+    path = write_raw(
+        tmp_path / "comment-text.sssom.tsv",
+        sssom_text(extra_metadata=["# mapping_set_title: " + value]),
+    )
+    assert read_sssom_mapping_set(path).metadata["mapping_set_title"] == expected
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        ('"!expr X"', "!expr X"), ("'!!str X'", "!!str X"),
+        ('["!foo X"]', '["!foo X"]'), ("['!foo X']", "['!foo X']"),
+        ("Good !foo title", "Good !foo title"),
+        ("Good [!foo X] title", "Good [!foo X] title"),
+        ("[https:!text]", "[https:!text]"),
+        ('{"item": "Good !foo title"}', '{"item": "Good !foo title"}'),
+        ('"? !foo X"', "? !foo X"),
+        ('["? !foo X"]', '["? !foo X"]'),
+        ("[a'b, literal, c'd]", "[a'b, literal, c'd]"),
+    ],
+)
+def test_tag_refusal_preserves_quoted_exclamations_and_plain_text(tmp_path, value, expected):
+    path = write_raw(
+        tmp_path / "text.sssom.tsv",
+        sssom_text(extra_metadata=["# mapping_set_title: " + value]),
+    )
+    assert read_sssom_mapping_set(path).metadata["mapping_set_title"] == expected
 
 
 def test_rejects_invalid_curie_prefix_name(tmp_path):
@@ -1040,8 +1149,8 @@ def test_validate_salmon_datapackage_never_evaluates_a_tag_in_sssom_metadata(
     """Twin of metasalmon's "validate_salmon_datapackage never evaluates an
     !expr tag in SSSOM metadata" (``tests/testthat/test-sssom.R``), hub B-189.
 
-    **A guard, not a fix.** ``_parse_yaml_subset()`` evaluates nothing and
-    never calls PyYAML, so this passes on the tree it was written against.
+    B-353 extends the non-evaluation guard with Q62's ruled tag refusal.
+    ``_parse_yaml_subset()`` evaluates nothing and never calls PyYAML.
     Hub B-124 made ``validate_salmon_datapackage()`` reach this reader while
     validating a package somebody else wrote, so a later swap of the subset
     parser for a loader that evaluates tags would run that author's bytes
@@ -1054,14 +1163,9 @@ def test_validate_salmon_datapackage_never_evaluates_a_tag_in_sssom_metadata(
     The spy is the positive control. It shows the validator read the tagged
     file, so the absent side effect is not a read that never happened.
 
-    The title must come back as text carrying the sentinel's path, which
-    neither expression's value does: evaluating either returns ``None``. The
-    exact text is deliberately not pinned. metasalmon's reader drops the tag,
-    returning the expression for the first line and the path alone for the
-    second, where this one returns each line as written (measured 2026-09-25,
-    metasalmon 0.5.0 and yaml 2.3.12). Which is right was an unruled parity
-    question on that date, and this guard holds whichever way it is ruled;
-    once it is, the check can name the one text.
+    Brett ruled on 2026-09-25 that both readers refuse tags. This now checks
+    that the existing not-valid-YAML failure names the file, while still
+    proving that validation reached it and no expression was evaluated.
 
     *Retires when:* nothing validates a package somebody else wrote through
     this reader. It pins a property rather than a defect, so no fix retires it.
@@ -1081,11 +1185,12 @@ def test_validate_salmon_datapackage_never_evaluates_a_tag_in_sssom_metadata(
 
     sentinel = tmp_path / "evaluated"
     value = tagged.format(sentinel=json.dumps(sentinel.as_posix()))
-    # The writer renders scalars double-quoted; the patch replaces that line.
-    benign = '# mapping_set_title: "Approved mappings"\n'
+    # The canonical writer renders this scalar plain, with no space after `#`
+    # (B-351); the patch replaces that line.
+    benign = "#mapping_set_title: Approved mappings\n"
     text = installed.read_bytes().decode("utf-8")
     assert benign in text
-    text = text.replace(benign, f"# mapping_set_title: {value}\n")
+    text = text.replace(benign, f"#mapping_set_title: {value}\n")
     write_raw(installed, text)
 
     def rehash(manifest):
@@ -1113,13 +1218,10 @@ def test_validate_salmon_datapackage_never_evaluates_a_tag_in_sssom_metadata(
             verdict = error
 
     assert not sentinel.exists(), f"validation evaluated {value!r}"
-    assert verdict is None, f"validation refused the package: {verdict!r}"
     assert installed.resolve() in reached, "validation never read the mapping set"
-    # The tag reaches the package as text, not as its value; the docstring
-    # says why the text itself is not pinned.
-    title = read_sssom_mapping_set(installed).metadata["mapping_set_title"]
-    assert isinstance(title, str) and sentinel.as_posix() in title, repr(title)
-    assert not sentinel.exists()
+    assert isinstance(verdict, ValueError), f"validation accepted tagged YAML: {verdict!r}"
+    assert "not valid YAML" in str(verdict)
+    assert str(installed) in str(verdict)
 
 
 # --- multi-valued reference columns ------------------------------------------------
@@ -1249,3 +1351,719 @@ def test_reference_columns_use_r_tre_whitespace(tmp_path, codepoint, accepted):
     else:
         with pytest.raises(ValueError, match="absolute URI or compact CURIE"):
             read_sssom_mapping_set(path)
+
+
+# B-270: twins of R B-269's schema-range regressions. Categories and similarity
+# measures are text; predicate_type is an enum rather than an entity reference.
+def with_optional_schema_slots(values):
+    """Add optional slots to every row of this helper's single-row fixture."""
+    lines = sssom_text().rstrip("\n").split("\n")
+    header = next(i for i, line in enumerate(lines) if not line.startswith("#"))
+    lines[header] += "\t" + "\t".join(values)
+    for index in range(header + 1, len(lines)):
+        lines[index] += "\t" + "\t".join(values.values())
+    return "\n".join(lines) + "\n"
+
+
+_SCHEMA_OPTIONAL_VALUES = {
+    "predicate_type": "owl annotation property",
+    "subject_category": "fishing gear",
+    "object_category": "sampling method",
+    "similarity_measure": "Levenshtein distance",
+}
+
+
+@pytest.mark.parametrize("field,value", _SCHEMA_OPTIONAL_VALUES.items())
+def test_optional_slots_follow_schema_ranges(tmp_path, field, value):
+    path = write_raw(
+        tmp_path / f"{field}.sssom.tsv", with_optional_schema_slots({field: value})
+    )
+    result = read_sssom_mapping_set(path)
+    assert result.mappings[field].tolist() == [value]
+    assert validate_sdp_sssom(path) is True
+
+
+def test_free_text_does_not_require_a_prefix_but_references_still_do(tmp_path):
+    path = write_raw(
+        tmp_path / "free-text.sssom.tsv",
+        with_optional_schema_slots({"subject_category": "undeclared:category"}),
+    )
+    assert read_sssom_mapping_set(path).mappings["subject_category"].tolist() == [
+        "undeclared:category"
+    ]
+    write_raw(path, with_optional_schema_slots({"mapping_tool_id": "plain tool name"}))
+    with pytest.raises(ValueError, match="mapping_tool_id.*absolute URI or compact CURIE"):
+        read_sssom_mapping_set(path)
+
+
+@pytest.mark.parametrize("location", ["row", "metadata"])
+@pytest.mark.parametrize(
+    "value",
+    ["not an entity type", "owl:Class", "rdfs literal", "composed entity expression"],
+)
+def test_predicate_type_rejects_values_the_schema_forbids(tmp_path, location, value):
+    text = (
+        with_optional_schema_slots({"predicate_type": value})
+        if location == "row"
+        else sssom_text(extra_metadata=(f"# predicate_type: {value}",))
+    )
+    path = write_raw(tmp_path / "invalid-enum.sssom.tsv", text)
+    with pytest.raises(ValueError, match="predicate_type.*entity_type_enum"):
+        read_sssom_mapping_set(path)
+
+
+@pytest.mark.parametrize("location", ["row", "metadata"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "owl class", "owl object property", "owl data property",
+        "owl annotation property", "owl named individual", "skos concept",
+        "rdfs resource", "rdfs class", "rdfs datatype", "rdf property",
+    ],
+)
+def test_all_predicate_legal_enum_values_in_rows_and_metadata(tmp_path, location, value):
+    text = (
+        with_optional_schema_slots({"predicate_type": value})
+        if location == "row"
+        else sssom_text(extra_metadata=(f"# predicate_type: {value}",))
+    )
+    path = write_raw(tmp_path / "valid-enum.sssom.tsv", text)
+    result = read_sssom_mapping_set(path)
+    actual = (
+        result.mappings["predicate_type"].iloc[0]
+        if location == "row" else result.metadata["predicate_type"]
+    )
+    assert actual == value
+    assert validate_sdp_sssom(path) is True
+
+
+def test_schema_typed_optional_fields_round_trip_in_a_package(tmp_path):
+    path = write_raw(
+        tmp_path / "optional.sssom.tsv", with_optional_schema_slots(_SCHEMA_OPTIONAL_VALUES)
+    )
+    root = tmp_path / "sdp"
+    root.mkdir()
+    write_sdp_sssom(root, mapping_sets=path)
+    assert validate_sdp_sssom(root) is True
+    written = read_sssom_mapping_set(root / "metadata/semantic/optional.sssom.tsv")
+    for field, value in _SCHEMA_OPTIONAL_VALUES.items():
+        assert written.mappings[field].tolist() == [value]
+
+
+# --- canonical SSSOM/TSV (hub B-351, the mirror half of metasalmon B-350) ----
+#
+# One test per rule of the specification's "Canonical SSSOM/TSV format" section
+# that applies to what write_sdp_sssom() writes (src/docs/spec-formats-tsv.md
+# in mapping-commons/sssom at 667d3c579d92ad2e1a480503625eeef1e6af8e6d).
+# Condensation and the extension-slot rules are not applied; sssom.py says why.
+# Twins of the twelve tests metasalmon's tests/testthat/test-sssom.R carries
+# under the same heading, on the same inputs.
+
+
+def sssom_written_text(tmp_path, text=None):
+    """Mirror of the R test helper ``sssom_test_written_text``.
+
+    Writes ``text`` (``sssom_text()`` when ``None``) as ``set.sssom.tsv``,
+    packages it with ``write_sdp_sssom()`` into a fresh SDP, and returns the
+    SDP root, the written mapping set's path and its text decoded from the
+    bytes on disk. Each call gets its own directory, as each R call gets its
+    own ``local_tempdir()``.
+    """
+    root = Path(tempfile.mkdtemp(dir=tmp_path))
+    source = write_raw(root / "set.sssom.tsv", sssom_text() if text is None else text)
+    sdp = root / "sdp"
+    sdp.mkdir()
+    write_sdp_sssom(sdp, mapping_sets=source)
+    written = sorted((sdp / "metadata" / "semantic").glob("*.sssom.tsv"))
+    assert len(written) == 1
+    return sdp, written[0], written[0].read_bytes().decode("utf-8")
+
+
+def sssom_metadata_lines(text):
+    return [line for line in text.split("\n") if line.startswith("#")]
+
+
+def test_canonical_sssom_tsv_round_trips_the_canonical_example_byte_for_byte(tmp_path):
+    assert sssom_written_text(tmp_path, sssom_canonical_text())[2] == sssom_canonical_text()
+    # And the legacy form of the same set is rewritten into exactly those bytes.
+    assert sssom_written_text(tmp_path)[2] == sssom_canonical_text()
+    # R asserts the same under LC_COLLATE=C; nothing on this path reads the
+    # locale (``sorted()`` on ``str`` and no ``locale.strxfrm``), so there is
+    # no second configuration to run here.
+
+
+def test_canonical_sssom_tsv_puts_no_space_between_hash_and_the_yaml(tmp_path):
+    lines = sssom_metadata_lines(sssom_written_text(tmp_path)[2])
+    assert lines
+    # A top-level slot starts right after `#`; only YAML's own two-space
+    # indentation of a nested line may follow it.
+    assert not any(re.match(r"# [^ ]", line) for line in lines)
+    assert all(re.match(r"#([^ ]|  [^ ])", line) for line in lines)
+
+
+def test_canonical_sssom_tsv_writes_curie_map_in_its_mapping_set_slot_position(tmp_path):
+    lines = sssom_metadata_lines(sssom_written_text(tmp_path)[2])
+    keys = [line.split(":")[0] for line in lines if not line.startswith("#  ")]
+    assert keys == [
+        "#sssom_version",
+        "#curie_map",
+        "#mapping_set_id",
+        "#mapping_set_version",
+        "#license",
+        "#subject_source",
+        "#subject_source_version",
+        "#object_source",
+        "#object_source_version",
+    ]
+
+
+def test_canonical_sssom_tsv_keeps_no_builtin_and_no_unused_prefix_in_curie_map(tmp_path):
+    text = sssom_text(
+        extra_prefixes=(
+            "#   unused: https://example.org/unused/",
+            "#   owl: http://www.w3.org/2002/07/owl#",
+        )
+    )
+    sdp, _, written = sssom_written_text(tmp_path, text)
+    lines = sssom_metadata_lines(written)
+    prefixes = [
+        re.match(r"#  ([^:]+):", line).group(1)
+        for line in lines
+        if line.startswith("#  ")
+    ]
+    assert prefixes == ["gcdfo", "psc"]
+    assert validate_sdp_sssom(sdp) is True
+
+
+def test_canonical_sssom_tsv_reads_back_a_prefix_yaml_would_type(tmp_path):
+    # A prefix YAML would read as a boolean or a null is written as a quoted
+    # key, as R writes it, and R's yaml reader decodes the quotes. This
+    # package's reader has to decode them too, or a set it wrote is one it
+    # refuses to read.
+    prefixes = ("null", "on", "yes")
+    rows = [
+        "\t".join(
+            (
+                f"{prefix}:X1",
+                "Net",
+                "skos:exactMatch",
+                "gcdfo:FixedSiteCensusManual",
+                "Fixed Site Census (Manual)",
+                "semapv:ManualMappingCuration",
+            )
+        )
+        for prefix in prefixes
+    ]
+    text = sssom_text(
+        rows=rows,
+        extra_prefixes=tuple(
+            f"#   {prefix}: https://example.org/{prefix}/" for prefix in prefixes
+        ),
+    )
+    sdp, path, written = sssom_written_text(tmp_path, text)
+    lines = sssom_metadata_lines(written)
+    for prefix in prefixes:
+        assert f'#  "{prefix}": https://example.org/{prefix}/' in lines
+    reread = read_sssom_mapping_set(path)
+    assert reread.metadata["curie_map"] == {
+        "gcdfo": "https://w3id.org/gcdfo/salmon#",
+        **{prefix: f"https://example.org/{prefix}/" for prefix in prefixes},
+    }
+    assert validate_sdp_sssom(sdp) is True
+
+
+def test_canonical_sssom_tsv_leaves_out_curie_map_when_a_set_uses_only_builtin_prefixes(
+    tmp_path,
+):
+    text = sssom_text(
+        rows=[
+            "\t".join(
+                (
+                    "owl:Thing",
+                    "Thing",
+                    "skos:exactMatch",
+                    "rdfs:Resource",
+                    "Resource",
+                    "semapv:ManualMappingCuration",
+                )
+            )
+        ]
+    )
+    sdp, path, written = sssom_written_text(tmp_path, text)
+    assert not any(
+        line.startswith("#curie_map") for line in sssom_metadata_lines(written)
+    )
+    reread = read_sssom_mapping_set(path)
+    assert reread.metadata["curie_map"] == {}
+    assert validate_sdp_sssom(sdp) is True
+
+
+def test_canonical_sssom_tsv_writes_scalars_plain_when_yaml_would_read_them_back_unchanged(
+    tmp_path,
+):
+    text = sssom_text(
+        extra_metadata=(
+            '# mapping_set_title: "Gear: census methods"',
+            '# mapping_set_description: "yes"',
+            '# comment: "Plain text, no indicators"',
+        )
+    )
+    _, path, written = sssom_written_text(tmp_path, text)
+    lines = sssom_metadata_lines(written)
+    assert '#sssom_version: "1.1"' in lines
+    assert "#mapping_set_version: 2026-07-31" in lines
+    assert "#object_source_version: 0.0.8" in lines
+    assert '#mapping_set_title: "Gear: census methods"' in lines
+    assert '#mapping_set_description: "yes"' in lines
+    assert "#comment: Plain text, no indicators" in lines
+    reread = read_sssom_mapping_set(path)
+    assert reread.metadata["mapping_set_title"] == "Gear: census methods"
+    assert reread.metadata["mapping_set_description"] == "yes"
+
+
+# The values R's twin reads back through the yaml package: every YAML 1.1 and
+# 1.2 implicit type the writer must quote, the indicator characters, a comment
+# marker, a mapping separator, non-ASCII text and a control character.
+_PLAIN_ROUND_TRIP_VALUES = (
+    "2026-07-31", "0.0.8", "v0.2.0", "1.1", "1", "-1", "+1", "1_000", "1,2",
+    "0x1F", "0o17", "017", "0b101", "1:20", ".inf", "-.5", "1e3", "1.0e+3",
+    "yes", "No", "on", "OFF", "y", "~", "null", "<<", "=", "true",
+    "https://w3id.org/gcdfo/salmon#", "a #b", "a: b", "a:", "-x", "?x",
+    "[x]", "x, y", "caf\u00e9", "tab\there",
+)
+
+
+def test_every_value_the_canonical_writer_writes_plain_reads_back_as_the_same_string():
+    def fail(reason):
+        raise AssertionError(reason)
+
+    try:
+        import yaml
+    except ImportError:  # the core-dependency leg has no PyYAML
+        yaml = None
+    for value in _PLAIN_ROUND_TRIP_VALUES:
+        rendered = sssom._yaml_scalar(value)
+        # This package's own reader, which types nothing.
+        assert sssom._parse_scalar(rendered, fail) == value, value
+        if yaml is None:
+            continue
+        # A YAML 1.1 reader, as R's twin asks of the yaml package. PyYAML types
+        # one value the canonical form deliberately writes plain: a date.
+        # sssom.R keeps it plain because it is the form the SSSOM examples
+        # write, and neither package's reader types it, so this pins what
+        # PyYAML does with it rather than letting the case pass unnoticed.
+        reread = yaml.safe_load(f"k: {rendered}")["k"]
+        if value == "2026-07-31":
+            assert reread == datetime.date(2026, 7, 31)
+        else:
+            assert reread == value, value
+    assert sssom._yaml_scalar("0.0.8") == "0.0.8"
+    assert sssom._yaml_scalar("1.1") == '"1.1"'
+
+
+def test_canonical_sssom_tsv_writes_a_multivalued_metadata_slot_as_a_block_sequence(
+    tmp_path,
+):
+    text = sssom_text(
+        extra_metadata=(
+            "# creator_id:",
+            "#   - psc:PSC-CV-000001",
+            "# see_also: https://example.org/one",
+        )
+    )
+    _, path, written = sssom_written_text(tmp_path, text)
+    lines = written.split("\n")
+    at = lines.index("#creator_id:")
+    assert lines[at + 1] == "#  - psc:PSC-CV-000001"
+    at = lines.index("#see_also:")
+    assert lines[at + 1] == "#  - https://example.org/one"
+    reread = read_sssom_mapping_set(path)
+    assert reread.metadata["creator_id"] == "psc:PSC-CV-000001"
+    assert reread.metadata["see_also"] == "https://example.org/one"
+
+
+def test_canonical_sssom_tsv_quotes_a_mapping_cell_only_when_it_must(tmp_path):
+    row = "\t".join(
+        (
+            "psc:PSC-CV-000001",
+            'Net "gill"',
+            "skos:exactMatch",
+            "gcdfo:FixedSiteCensusManual",
+            "Fixed Site Census (Manual)",
+            "semapv:ManualMappingCuration",
+        )
+    )
+    _, path, written = sssom_written_text(tmp_path, sssom_text(rows=[row]))
+    data_line = written.split("\n")[-2]
+    assert data_line.split("\t")[1] == '"Net ""gill"""'
+    # Every other cell is written bare.
+    assert data_line.split("\t")[0] == "psc:PSC-CV-000001"
+    reread = read_sssom_mapping_set(path)
+    assert reread.mappings["subject_label"].tolist() == ['Net "gill"']
+    # A legacy cell with a bare inner quote still reads byte for byte.
+    assert sssom._unquote_cell('Net "gill"') == 'Net "gill"'
+    assert sssom._unquote_cell('"a"b"') == '"a"b"'
+
+
+def test_canonical_sssom_tsv_rounds_a_double_slot_to_at_most_three_decimals(tmp_path):
+    assert [
+        sssom._canonical_double(value)
+        for value in (
+            "0.95000", "1.0", "0.0005", "0.0004", "0.9995", "0.12345", "1", "high", None,
+        )
+    ] == ["0.95", "1", "0.001", "0", "1", "0.123", "1", "high", None]
+    header = "\t".join(
+        (
+            "subject_id",
+            "subject_label",
+            "predicate_id",
+            "object_id",
+            "object_label",
+            "mapping_justification",
+        )
+    )
+    row = "\t".join(
+        (
+            "psc:PSC-CV-000001",
+            "Net",
+            "skos:exactMatch",
+            "gcdfo:FixedSiteCensusManual",
+            "Fixed Site Census (Manual)",
+            "semapv:ManualMappingCuration",
+            "0.95000",
+        )
+    )
+    text = sssom_text(rows=[row]).replace(header, header + "\tconfidence", 1)
+    _, _, written = sssom_written_text(tmp_path, text)
+    assert written.split("\n")[-2].endswith("\t0.95")
+
+
+def test_canonical_sssom_tsv_sorts_mappings_with_a_missing_value_first(tmp_path):
+    path = write_raw(
+        tmp_path / "set.sssom.tsv",
+        sssom_text(
+            rows=[
+                "\t".join(
+                    (
+                        "psc:PSC-CV-000001",
+                        "Net",
+                        "skos:exactMatch",
+                        "gcdfo:FixedSiteCensusManual",
+                        "Fixed Site Census (Manual)",
+                        "semapv:ManualMappingCuration",
+                    )
+                ),
+                "\t".join(
+                    (
+                        "psc:PSC-CV-000001",
+                        "",
+                        "skos:exactMatch",
+                        "gcdfo:FixedSiteCensusAutomated",
+                        "Fixed Site Census (Automated)",
+                        "semapv:ManualMappingCuration",
+                    )
+                ),
+            ]
+        ),
+    )
+    mapping_set = read_sssom_mapping_set(path)
+    labels = mapping_set.mappings["subject_label"]
+    mapping_set.mappings.loc[labels == "", "subject_label"] = None
+    lines = sssom._canonical_bytes(mapping_set).decode("utf-8").split("\n")
+    data = [line for line in lines if line and not line.startswith("#")][1:]
+    assert [line.split("\t")[1] for line in data] == ["", "Net"]
+
+
+def test_validate_sdp_sssom_still_accepts_a_package_in_the_pre_canonical_byte_form(
+    tmp_path,
+):
+    sdp, path, _ = sssom_written_text(tmp_path)
+    legacy = sssom_text().encode("utf-8")
+    path.write_bytes(legacy)
+    manifest_path = sdp / "metadata" / "semantic" / "mapping-sets.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["mapping_sets"][0]["sha256"] = hashlib.sha256(legacy).hexdigest()
+    manifest_path.write_bytes(
+        (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    )
+    assert validate_sdp_sssom(sdp) is True
+
+
+def test_agent_based_matching_round_trips_with_exact_justification(tmp_path):
+    """A real agent process must survive both reader and package writer."""
+    source = write_raw(
+        tmp_path / "agent.sssom.tsv",
+        sssom_text().replace("semapv:ManualMappingCuration", "semapv:AgentBasedMatching"),
+    )
+    parsed = read_sssom_mapping_set(source)
+    assert parsed.mappings["mapping_justification"].tolist() == [
+        "semapv:AgentBasedMatching"
+    ]
+    sdp = tmp_path / "sdp-agent"
+    sdp.mkdir()
+    write_sdp_sssom(sdp, mapping_sets=parsed)
+    assert validate_sdp_sssom(sdp) is True
+    manifest = json.loads(
+        (sdp / "metadata" / "semantic" / "mapping-sets.json").read_text(encoding="utf-8")
+    )
+    written = read_sssom_mapping_set(sdp / manifest["mapping_sets"][0]["path"])
+    assert written.mappings["mapping_justification"].tolist() == [
+        "semapv:AgentBasedMatching"
+    ]
+
+
+@pytest.mark.parametrize(
+    "justification",
+    ["semapv:UnknownMatchingProcess", "semapv:AgentBasedMatchingTypo"],
+)
+def test_agent_matching_support_still_rejects_unknown_justifications(
+    tmp_path, justification
+):
+    source = write_raw(
+        tmp_path / "unknown-agent.sssom.tsv",
+        sssom_text().replace("semapv:ManualMappingCuration", justification),
+    )
+    with pytest.raises(ValueError, match="mapping_justification"):
+        read_sssom_mapping_set(source)
+
+    # In-memory writer inputs must pass the same closed validation gate.
+    valid = write_raw(tmp_path / "valid.sssom.tsv", sssom_text())
+    parsed = read_sssom_mapping_set(valid)
+    parsed.mappings["mapping_justification"] = justification
+    sdp = tmp_path / "sdp-unknown-agent"
+    sdp.mkdir()
+    with pytest.raises(ValueError, match="mapping_justification"):
+        write_sdp_sssom(sdp, mapping_sets=parsed)
+
+
+# --- predicate_modifier: negated mappings (hub B-451, the mirror of B-450) ------
+#
+# The PSC vocabulary build records a reviewed finding that two terms are NOT a
+# match with SSSOM's predicate_modifier column, value "Not"
+# (predicate_modifier_enum; meaning sssom:NegatedPredicate). These files are
+# synthetic, with example.org identifiers, in the shape that build writes: the
+# column directly after predicate_id, values empty or "Not". No published PSC
+# set carries a "Not" row; never vendor one here, and never write a real
+# term pair into a "Not" row.
+
+_NEGATION_HEADER = (
+    '# sssom_version: "1.1"',
+    "# mapping_set_id: https://example.org/mappings/negation",
+    "# mapping_set_version: 2026-12-15",
+    "# license: https://creativecommons.org/licenses/by/4.0/",
+    "# subject_source: https://example.org/subject/",
+    "# subject_source_version: v1",
+    "# object_source: https://example.org/object/",
+    "# object_source_version: v1",
+    "# curie_map:",
+    "#   skos: http://www.w3.org/2004/02/skos/core#",
+    "#   semapv: https://w3id.org/semapv/vocab/",
+)
+_NEGATION_COLUMNS = (
+    "subject_id",
+    "subject_label",
+    "predicate_id",
+    "predicate_modifier",
+    "object_id",
+    "object_label",
+    "mapping_justification",
+    "mapping_cardinality",
+)
+_SUBJECT = "https://example.org/subject/"
+_OBJECT = "https://example.org/object/"
+
+
+def negation_row(
+    subject="concept-17",
+    predicate="skos:closeMatch",
+    modifier="Not",
+    obj="term-a",
+    cardinality="",
+):
+    """One row of a negation fixture; ``subject``/``obj`` are local names
+    unless they are already ``sssom:NoTermFound``."""
+    subject_id = subject if subject.startswith("sssom:") else _SUBJECT + subject
+    object_id = obj if obj.startswith("sssom:") else _OBJECT + obj
+    return "\t".join(
+        (
+            subject_id,
+            "",
+            predicate,
+            modifier,
+            object_id,
+            "",
+            "semapv:ManualMappingCuration",
+            cardinality,
+        )
+    )
+
+
+def negation_text(*rows):
+    return "\n".join((*_NEGATION_HEADER, "\t".join(_NEGATION_COLUMNS), *rows)) + "\n"
+
+
+def write_negation(tmp_path, *rows, name="negation.sssom.tsv"):
+    return write_raw(tmp_path / name, negation_text(*rows))
+
+
+def test_reads_a_negated_mapping_and_keeps_its_modifier(tmp_path):
+    path = write_negation(
+        tmp_path,
+        negation_row(subject="concept-1", modifier=""),
+        negation_row(),
+    )
+    mappings = read_sssom_mapping_set(path).mappings
+    assert list(mappings.columns[2:5]) == [
+        "predicate_id",
+        "predicate_modifier",
+        "object_id",
+    ]
+    assert mappings["predicate_modifier"].tolist() == ["", "Not"]
+
+
+def test_write_sdp_sssom_keeps_a_negated_mapping_negated(tmp_path):
+    source = write_negation(
+        tmp_path,
+        negation_row(subject="concept-1", modifier=""),
+        negation_row(),
+    )
+    sdp = tmp_path / "sdp"
+    sdp.mkdir()
+    write_sdp_sssom(sdp, source)
+    written = sdp / "metadata" / "semantic" / "negation.sssom.tsv"
+    lines = written.read_text(encoding="utf-8").splitlines()
+    columns = [line for line in lines if not line.startswith("#")][0].split("\t")
+    assert columns.index("predicate_modifier") == columns.index("predicate_id") + 1
+    reread = read_sssom_mapping_set(written).mappings
+    negated = reread[reread["predicate_modifier"] == "Not"]
+    assert negated["subject_id"].tolist() == [_SUBJECT + "concept-17"]
+    assert validate_sdp_sssom(sdp) is True
+
+
+@pytest.mark.parametrize(
+    "value", ["not", "NOT", " Not", "Not ", "Yes", "true", "Negated", "Not|Not"]
+)
+def test_predicate_modifier_must_be_empty_or_exactly_not(tmp_path, value):
+    path = write_negation(tmp_path, negation_row(modifier=value))
+    with pytest.raises(ValueError, match="predicate_modifier"):
+        read_sssom_mapping_set(path)
+
+
+@pytest.mark.parametrize("value", ["not", True])
+def test_an_in_memory_predicate_modifier_must_be_empty_or_exactly_not(tmp_path, value):
+    mapping_set = read_sssom_mapping_set(
+        write_negation(tmp_path, negation_row(subject="concept-1", modifier=""))
+    )
+    mapping_set.mappings["predicate_modifier"] = [value]
+    sdp = tmp_path / "sdp"
+    sdp.mkdir()
+    with pytest.raises(ValueError, match="predicate_modifier"):
+        write_sdp_sssom(sdp, mapping_set)
+
+
+@pytest.mark.parametrize("missing", [None, float("nan"), ""])
+def test_a_missing_in_memory_predicate_modifier_is_empty(tmp_path, missing):
+    mapping_set = read_sssom_mapping_set(
+        write_negation(tmp_path, negation_row(subject="concept-1", modifier=""))
+    )
+    mapping_set.mappings["predicate_modifier"] = pd.Series([missing], dtype=object)
+    sdp = tmp_path / "sdp"
+    sdp.mkdir()
+    write_sdp_sssom(sdp, mapping_set)
+    written = sdp / "metadata" / "semantic" / "negation.sssom.tsv"
+    assert read_sssom_mapping_set(written).mappings["predicate_modifier"].tolist() == [""]
+
+
+def test_a_negated_mapping_may_sit_beside_a_no_term_found_record(tmp_path):
+    # "Not a close match to term-a" and "no object term exists" agree. The
+    # negated row is not a positive mapping, so the scope does not contradict.
+    path = write_negation(
+        tmp_path,
+        negation_row(),
+        negation_row(
+            predicate="skos:exactMatch",
+            modifier="",
+            obj="sssom:NoTermFound",
+            cardinality="1:0",
+        ),
+    )
+    mappings = read_sssom_mapping_set(path).mappings
+    assert mappings["predicate_modifier"].tolist() == ["Not", ""]
+
+
+def test_a_positive_mapping_still_contradicts_a_no_term_found_record(tmp_path):
+    # The negated row must not shield a positive one in the same scope.
+    path = write_negation(
+        tmp_path,
+        negation_row(),
+        negation_row(predicate="skos:relatedMatch", modifier="", obj="term-b"),
+        negation_row(
+            predicate="skos:exactMatch",
+            modifier="",
+            obj="sssom:NoTermFound",
+            cardinality="1:0",
+        ),
+    )
+    with pytest.raises(ValueError, match="contradict"):
+        read_sssom_mapping_set(path)
+
+
+@pytest.mark.parametrize(
+    "subject,obj,cardinality",
+    [
+        ("concept-17", "sssom:NoTermFound", "1:0"),
+        ("sssom:NoTermFound", "term-a", "0:1"),
+        ("sssom:NoTermFound", "sssom:NoTermFound", "0:0"),
+    ],
+)
+def test_a_negated_no_term_found_record_is_refused(tmp_path, subject, obj, cardinality):
+    # SSSOM leaves this meaning unspecified, so the strict profile refuses it.
+    path = write_negation(
+        tmp_path,
+        negation_row(subject=subject, obj=obj, cardinality=cardinality),
+    )
+    with pytest.raises(ValueError, match="negates a mapping to 'sssom:NoTermFound'"):
+        read_sssom_mapping_set(path)
+
+
+def test_a_negated_no_term_found_record_is_refused_before_its_cardinality(tmp_path):
+    # Check order, agreed with metasalmon so a file that breaks two rules gets
+    # the same first refusal from both packages: the negation rule comes before
+    # the cardinality and gap rules.
+    path = write_negation(
+        tmp_path, negation_row(obj="sssom:NoTermFound", cardinality="1:1")
+    )
+    with pytest.raises(ValueError, match="negates a mapping to 'sssom:NoTermFound'"):
+        read_sssom_mapping_set(path)
+
+
+def test_a_repeated_positive_mapping_is_a_duplicate_before_it_is_negated(tmp_path):
+    # Same agreed order: the duplicate check comes before assert-and-negate.
+    path = write_negation(
+        tmp_path, negation_row(modifier=""), negation_row(modifier=""), negation_row()
+    )
+    with pytest.raises(ValueError, match="duplicate subject/predicate/object"):
+        read_sssom_mapping_set(path)
+
+
+def test_a_set_that_asserts_and_negates_one_mapping_is_refused(tmp_path):
+    path = write_negation(tmp_path, negation_row(modifier=""), negation_row())
+    with pytest.raises(ValueError, match="both asserts and negates"):
+        read_sssom_mapping_set(path)
+
+
+def test_a_repeated_negated_mapping_is_a_duplicate(tmp_path):
+    path = write_negation(tmp_path, negation_row(), negation_row())
+    with pytest.raises(ValueError, match="duplicate"):
+        read_sssom_mapping_set(path)
+
+
+def test_a_negated_mapping_and_a_positive_one_of_another_predicate_agree(tmp_path):
+    # Not a close match, but a related match: a common review outcome.
+    path = write_negation(
+        tmp_path,
+        negation_row(),
+        negation_row(predicate="skos:relatedMatch", modifier=""),
+    )
+    mappings = read_sssom_mapping_set(path).mappings
+    assert sorted(mappings["predicate_modifier"].tolist()) == ["", "Not"]

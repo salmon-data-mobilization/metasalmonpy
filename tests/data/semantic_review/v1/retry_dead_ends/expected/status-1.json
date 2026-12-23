@@ -1,0 +1,22 @@
+{
+  "status": "complete",
+  "pass": 1,
+  "packet_id": "7131cdc8ee2705cbc42505b35c23eb27cef9088e31c7f7ca5924efe4c84bd6ca",
+  "has_next_packet": false,
+  "summary": {
+    "decisions": {
+      "accept": 0,
+      "review": 0,
+      "retry_search": 3,
+      "request_new_term": 0,
+      "reject_shortlist": 0
+    },
+    "errors": 0,
+    "downgrades": 0,
+    "escalations": 0,
+    "retries": 1,
+    "awaiting_pass_2": 0,
+    "kept_pass_1": 0
+  },
+  "search_calls": 1
+}

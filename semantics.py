@@ -7,6 +7,7 @@ from .conditions import (
     _PackageValueError as _ValueError,
 )
 
+from collections import Counter
 from collections.abc import Mapping
 from typing import Callable, Optional, Sequence
 import warnings
@@ -19,6 +20,8 @@ except ImportError as exc:  # pragma: no cover - import guard
 import re
 
 from .metadata import (
+    R_SPACE_CLASS,
+    _is_review_iri,
     normalize_codes,
     normalize_dataset_meta,
     normalize_dictionary,
@@ -27,6 +30,7 @@ from .metadata import (
 )
 from .term_search import _search_failed_sources, find_terms
 from .dwc_dp import suggest_dwc_mappings
+from .semantic_review_deprecation import deprecated_llm_entry_point
 
 ROLE_MAP = {
     "term_iri": "variable",
@@ -96,6 +100,35 @@ def _clean_query(value: str) -> str:
     return value.strip()
 
 
+def _clean_measurement_text(value) -> str:
+    """Discovery's clean_query(): split camel case before cleaning separators."""
+    text = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", scalar_text(value))
+    return re.sub(rf"[._{R_SPACE_CLASS}]+", " ", text).strip(" ")
+
+
+_MEASUREMENT_PLACEHOLDER = re.compile(
+    rf"^[{R_SPACE_CLASS}]*(REVIEW REQUIRED|MISSING DESCRIPTION|MISSING METADATA)"
+    rf"[{R_SPACE_CLASS}]*:[{R_SPACE_CLASS}]*", re.I
+)
+
+
+def _strip_measurement_placeholder(value) -> str:
+    text = _MEASUREMENT_PLACEHOLDER.sub("", scalar_text(value))
+    text = re.sub(rf"^[{R_SPACE_CLASS}]*define what[{R_SPACE_CLASS}]+'?", "", text, flags=re.I)
+    text = re.sub(rf"'?[{R_SPACE_CLASS}]*means in table.*$", "", text, flags=re.I | re.S)
+    return _clean_measurement_text(text)
+
+
+def _measurement_description(row) -> str:
+    value = row.get("column_description")
+    # Keep the existing exclusion of draft IRIs and MISSING text. The new
+    # reader also skips R's REVIEW REQUIRED: placeholder before using a header.
+    if isinstance(value, str) and (value.upper().startswith("MISSING ") or _is_review_iri(value)):
+        return ""
+    text = scalar_text(value)
+    return "" if _MEASUREMENT_PLACEHOLDER.match(text) else _strip_measurement_placeholder(text)
+
+
 def _table_context_has(row, dictionary, pattern: str) -> bool:
     """Mirror R's ``context_has(table_context(row, dict), pattern)``.
 
@@ -127,20 +160,21 @@ def _table_context_has(row, dictionary, pattern: str) -> bool:
 
 
 def _measurement_query(
-    row, role: str, base_query: str, dictionary=None
+    row, role: str, base_query: str, dictionary=None, table_data=None
 ) -> tuple[str, str]:
-    column_text = _clean_query(
-        _first_non_empty(
-            row.get("column_label"),
-            row.get("column_name"),
-            base_query,
-        )
-    )
-    normalized = f"{column_text} {base_query}".lower()
-    count_like = _is_count_like_measurement(row, normalized)
+    name = _strip_measurement_placeholder(row.get("column_name"))
+    label = _strip_measurement_placeholder(row.get("column_label"))
+    count_like = _is_count_like_measurement(row, f"{name} {label} {base_query}".lower())
     if role == "unit":
-        if not _is_missing(row.get("unit_label")):
-            return _clean_query(row.get("unit_label")), "unit_label"
+        unit = _strip_measurement_placeholder(row.get("unit_label"))
+        if unit:
+            return unit, "unit_label"
+        unit, basis = _extract_measurement_header_unit(row.get("column_label"), row.get("column_name"))
+        if unit:
+            return unit, basis
+        unit = _paired_unit_query_from_data(row.get("column_name"), table_data)
+        if unit:
+            return unit, "paired_unit"
         return ("count", "count_like_fallback") if count_like else ("", "missing_unit_context")
     if role == "constraint":
         # Mirror of R's constraint branch (present since era 0.1.7 but never
@@ -171,18 +205,8 @@ def _measurement_query(
         # metasalmon's measurement_role_query; a placeholder description
         # contributes nothing, exactly as R's desc_query does).
         description = row.get("column_description")
-        modifier_text = re.sub(
-            r"[_.]",
-            " ",
-            " ".join(
-                (
-                    "" if _is_review_placeholder(description)
-                    else _scalar_text(description),
-                    _scalar_text(row.get("column_label")),
-                    _scalar_text(row.get("column_name")),
-                )
-            ).lower(),
-        )
+        desc_query = "" if _MEASUREMENT_PLACEHOLDER.match(scalar_text(description)) else _strip_measurement_placeholder(description)
+        modifier_text = f"{desc_query} {label} {name}".lower()
         if re.search(r"\b(total|cumulative|sum)\b", modifier_text):
             return "total", "aggregation_evidence"
         if re.search(r"\b(mean|average)\b", modifier_text):
@@ -213,14 +237,170 @@ _ORGANISM_RE = re.compile(
 )
 _EXPLICIT_COUNT_RE = re.compile(r"\b(count|counts|number|numbers|num|abundance)\b")
 _INTEGERISH_VALUE_TYPES = ("integer", "int", "number", "numeric", "double")
+# A column that names a physical quantity measures that quantity, whatever
+# organism it is measured on (hub item B-441, mirroring metasalmon's B-440).
+_PHYSICAL_QUANTITY_RE = re.compile(
+    r"\b(length|len|weight|wt|mass|depth|height|width|diameter|girth|distance"
+    r"|temperature|temp)\b"
+)
+
+# A unit named by the last token of a column name or label: `fish_length_mm`,
+# `fork_length_cm`, `weightKg`, `depth_m` (hub item B-441, the mirror of
+# metasalmon's B-440 and its trailing_unit_token()). Without it, a numeric
+# column whose name mentioned fish was taken for a count and seeded the QUDT
+# COUNT unit. Only length and mass units are read; `cms`, `m2` and `km/h` are
+# not.
+#
+# Metres and grams are read only beside a word for the quantity they measure,
+# because a bare `m` or `g` suffix is as often "males" or "group", and
+# `water_meter` is a device. Millimetres, centimetres and kilograms are not
+# ambiguous in a column name, so they need no such word.
+_UNIT_SUFFIX_UNITS = (
+    (re.compile(r"mm|millimet(?:er|re)s?"), "millimeter"),
+    (re.compile(r"cm|centimet(?:er|re)s?"), "centimeter"),
+    (re.compile(r"m|met(?:er|re)s?"), "meter"),
+    (re.compile(r"g|gram(?:me)?s?"), "gram"),
+    (re.compile(r"kg|kilogram(?:me)?s?"), "kilogram"),
+)
+_UNIT_SUFFIX_LENGTH_WORDS = frozenset(
+    {
+        "length", "len", "depth", "height", "width", "distance", "dist",
+        "elevation", "elev", "altitude", "diameter",
+    }
+)
+_UNIT_SUFFIX_MASS_WORDS = frozenset({"weight", "wt", "mass"})
+# Tokens that, just before the last one, make it the denominator of a ratio
+# (`mg_kg`, `eggs_per_kg`) rather than the unit of the whole column.
+_UNIT_SUFFIX_RATIO_LEADS = frozenset(
+    {
+        "per", "ng", "ug", "mg", "g", "kg", "mm", "cm", "m", "km",
+        "ml", "l", "mol", "mmol", "umol", "ppm", "ppt",
+    }
+)
+
+
+def _trailing_unit_token(text) -> tuple[str, list[str]]:
+    """The unit a header's last token names, and the tokens before it.
+
+    Returns ``(unit, stem)``: the normalized unit query (``""`` when there is
+    none) and the lower-cased tokens before the last one, so the variable
+    query can leave the unit token out. Parenthesised text is ignored, and
+    camel case splits, as metasalmon's ``clean_query()`` splits it.
+    """
+    cleaned = _clean_measurement_text(re.sub(r"\([^)]*\)", " ", scalar_text(text))).lower()
+    tokens = [token for token in re.split(r"[^a-z0-9]+", cleaned) if token]
+    # A name that is only a unit (`mm`) names no measurement to attach it to.
+    if len(tokens) < 2:
+        return "", tokens
+    stem = tokens[:-1]
+    # A compound unit is a ratio: `mercury_mg/kg` is a concentration, and its
+    # last token is only the denominator, so reading it would draft kilogram
+    # for something that is not a mass. Nothing is read, which leaves the
+    # unit unresolved.
+    if re.search(r"/\s*[a-z0-9]+\s*$", cleaned) or stem[-1] in _UNIT_SUFFIX_RATIO_LEADS:
+        return "", stem
+
+    last = tokens[-1]
+    unit = next(
+        (name for pattern, name in _UNIT_SUFFIX_UNITS if pattern.fullmatch(last)),
+        "",
+    )
+    if unit == "meter" and not _UNIT_SUFFIX_LENGTH_WORDS.intersection(stem):
+        unit = ""
+    elif unit == "gram" and not _UNIT_SUFFIX_MASS_WORDS.intersection(stem):
+        unit = ""
+    return unit, stem
+
+
+_IN_MEASUREMENT_UNIT = re.compile(
+    r"\bin\s+(square\s+met(?:er|re)s?|met(?:er|re)s?|centimet(?:er|re)s?|"
+    r"millimet(?:er|re)s?|degree\s+celsius|celsius|kilomet(?:er|re)\s+per\s+hour|"
+    r"km/h|cms|cumecs|m3/s)\b", re.ASCII
+)
+
+
+def _normalize_measurement_unit_query(value) -> str:
+    """Read only the units R recognizes for discovery (not candidate comparison)."""
+    text = scalar_text(value).lower().replace("â", "").replace("°", " degree ").replace("³", "3")
+    text = _clean_measurement_text(re.sub(r"[^a-z0-9/ ]+", " ", _clean_measurement_text(text)))
+    if re.search(r"\b(degree\s*c|deg\s*c|celsius)\b", text):
+        return "degree celsius"
+    if text in {"cms", "cumec", "cumecs", "m3/s", "m3 s"}:
+        return "cubic meter per second"
+    if text in {"km/h", "km h", "kph"}:
+        return "kilometer per hour"
+    if re.fullmatch(r"square\s+met(?:er|re)s?|sq\s*m|m2", text):
+        return "square meter"
+    return next((name for pattern, name in _UNIT_SUFFIX_UNITS if pattern.fullmatch(text)), "")
+
+
+def _extract_measurement_header_unit(*headers) -> tuple[str, str]:
+    """Try every reader on the label before consulting the column name."""
+    for header in headers:
+        text = scalar_text(header)
+        pieces = [p.strip(" \t\r\n") for p in re.findall(r"\(([^)]{1,20})\)", text)]
+        last_piece = next((piece for piece in reversed(pieces) if piece), "")
+        unit = _normalize_measurement_unit_query(last_piece) or _normalize_measurement_unit_query(text)
+        if unit:
+            return unit, "unit_header"
+        cleaned = _clean_measurement_text(re.sub(r"\([^)]*\)", " ", text)).lower()
+        match = _IN_MEASUREMENT_UNIT.search(cleaned)
+        if match:
+            unit = _normalize_measurement_unit_query(match[1])
+            if unit:
+                return unit, "unit_header"
+        unit, _ = _trailing_unit_token(text)
+        if unit:
+            return unit, "unit_suffix"
+    return "", ""
+
+
+def _paired_unit_query_from_data(column_name, table_data) -> str:
+    """Read the most frequent raw unit in a Value column's sibling Unit column."""
+    name = "" if pd.isna(column_name) else str(column_name)
+    if not name.lower().endswith("value") or not isinstance(table_data, pd.DataFrame):
+        return ""
+    sibling = name[:-5].lower() + "unit"
+    for index, column in enumerate(table_data.columns):
+        if str(column).lower() == sibling:
+            counts = Counter(filter(None, map(scalar_text, table_data.iloc[:, index])))
+            if counts:
+                # Rank raw spellings before normalization: an unknown modal unit
+                # stays unresolved. Break ties by Unicode codepoint, not locale.
+                winner = min(counts, key=lambda value: (-counts[value], value))
+                return _normalize_measurement_unit_query(winner)
+            break
+    return ""
+
+
+def _normalize_measurement_header_query(value) -> str:
+    text = re.sub(r"\([^)]*\)", " ", _clean_measurement_text(value))
+    text = _clean_measurement_text(re.split(r"\s/\s", text, maxsplit=1, flags=re.ASCII)[0]).lower()
+    text = _IN_MEASUREMENT_UNIT.sub(" ", text)
+    unit, stem = _trailing_unit_token(text)
+    if unit:
+        text = " ".join(stem)
+    replacements = {"temp": "temperature", "spd": "speed", "dir": "direction",
+                    "max": "maximum", "min": "minimum", "grnd": "ground"}
+    text = re.sub(r"\b(temp|spd|dir|max|min|grnd)\b", lambda m: replacements[m[0]], text, flags=re.ASCII)
+    for phrase, query in (("total rain", "rainfall"), ("total snow", "snowfall"),
+                          ("water level", "water level"), ("discharge", "discharge")):
+        if re.search(rf"\b{phrase}\b", text):
+            return query
+    return _clean_measurement_text(text)
 
 
 def _is_count_like_measurement(row, text: str) -> bool:
-    """Mirror ``is_count_like_measurement`` (metasalmon v0.1.7)."""
+    """Mirror ``is_count_like_measurement`` (metasalmon v0.1.7, and B-440)."""
     if not text.strip():
         return False
     value_type = _scalar_text(row.get("value_type")).lower()
     has_explicit_count = _EXPLICIT_COUNT_RE.search(text) is not None
+    # `fish_length_mm` is a length, not a count of fish: searching it as a
+    # count seeded the QUDT COUNT unit and a count variable (hub item B-441,
+    # mirroring B-440). Only an explicit count word overrides it.
+    if _PHYSICAL_QUANTITY_RE.search(text) is not None and not has_explicit_count:
+        return False
     has_total = re.search(r"\btotal\b", text) is not None
     has_organism = _ORGANISM_RE.search(text) is not None
     looks_integer = value_type in _INTEGERISH_VALUE_TYPES
@@ -343,6 +523,32 @@ def _semantic_text_hash(parts) -> str:
     return rolling(131, 216613626, 2147483629) + rolling(137, 16777619, 2147483587)
 
 
+#: ``.ms_semantic_target_cols()``: the frozen 19-column semantic target row, in
+#: order (``AGENTS.md``'s frozen column contracts). The one copy: the review
+#: packet (:mod:`.semantic_review_packet`) reads it from here.
+_SEMANTIC_TARGET_COLUMNS = (
+    "dataset_id",
+    "table_id",
+    "column_name",
+    "code_value",
+    "dictionary_role",
+    "search_role",
+    "target_scope",
+    "target_sdp_file",
+    "target_sdp_field",
+    "target_row_key",
+    "target_label",
+    "target_description",
+    "search_query",
+    "target_query_basis",
+    "target_query_context",
+    "column_label",
+    "column_description",
+    "code_label",
+    "code_description",
+)
+
+
 _FINGERPRINT_COLUMNS = (
     "ontology",
     "label",
@@ -438,7 +644,10 @@ def _retrieve_semantic_target_candidates(
     bonus, so an unscored hinted candidate could outrank a scored one, and
     capped at ``max_per_role`` as given, so a depth of 0 kept nothing. The
     packet exporter re-retrieves each pass-1 target through this function
-    (B-327), so a pass-1 shortlist has to be the one metasalmon builds.
+    (B-327), so a pass-1 shortlist has to be the one metasalmon builds, and
+    B-327 took the last three points of R's rule: the query is trimmed as
+    ``trimws()`` trims it, a role with no sources to search is not searched,
+    and only the 19 target columns are stamped onto a candidate row.
     ``tests/test_semantic_retrieval.py`` pins both passes against what R gives
     on shared inputs.
     """
@@ -451,9 +660,17 @@ def _retrieve_semantic_target_candidates(
     if not search_role:
         return pd.DataFrame()
     query_text = target.get("search_query") if query is None else query
-    if _is_missing(query_text) or not str(query_text).strip():
+    # R trims the query with ``trimws()`` -- space, tab, CR and LF, nothing
+    # else -- and searches with, and records, the trimmed text (hub B-327).
+    query_text = "" if _is_missing(query_text) else str(query_text).strip(" \t\r\n")
+    if not query_text:
         return pd.DataFrame()
     target_sources = policy_sources(source_policy, search_role)
+    if not target_sources:
+        # A role with no sources to search -- an explicit, empty allowlist --
+        # is not searched at all, as in R (hub B-327): the answer would be
+        # filtered to nothing anyway, and a search_fn that must not run, ran.
+        return pd.DataFrame()
     res = search_fn(query_text, role=search_role, sources=target_sources)
     if res is None or res.empty:
         return pd.DataFrame()
@@ -499,8 +716,16 @@ def _retrieve_semantic_target_candidates(
     res = res.head(max(1, int(max_per_role))).copy()
     res["retrieval_query"] = query_text
     res["retrieval_pass"] = retrieval_pass
-    for key, value in target.items():
-        res[key] = value
+    # Only the frozen 19 target columns are stamped onto a candidate row, as R
+    # stamps ``intersect(.ms_semantic_target_cols(), names(target))`` (hub
+    # B-327). A discovered target also carries ``unit_label``, the column's
+    # unit, which is not candidate evidence: stamped here it became a 20th
+    # target column on every measurement candidate, and so an ``extra``
+    # member of the review packet's candidate record that metasalmon's never
+    # carries. Nothing read it from a candidate row.
+    for key in _SEMANTIC_TARGET_COLUMNS:
+        if key in target:
+            res[key] = target[key]
     return res
 
 
@@ -957,136 +1182,101 @@ def _copy_search_answer(answer):
     return answer.copy() if isinstance(answer, pd.DataFrame) else answer
 
 
-def suggest_semantics(
-    df,
-    dict_df: pd.DataFrame,
-    sources: Optional[Sequence[str]] = None,
-    include_dwc: bool = False,
-    max_per_role: int = 3,
-    search_fn: Callable = find_terms,
-    codes: Optional[pd.DataFrame] = None,
-    table_meta: Optional[pd.DataFrame] = None,
-    dataset_meta: Optional[pd.DataFrame] = None,
-    llm_assess: bool = False,
-    llm_provider: str = "openai",
-    llm_model: Optional[str] = None,
-    llm_api_key: Optional[str] = None,
-    llm_base_url: Optional[str] = None,
-    llm_reasoning_effort: Optional[str] = None,
-    llm_top_n: int = 5,
-    llm_context_files=None,
-    llm_context_text=None,
-    llm_timeout_seconds: int = 60,
-    llm_request_fn=None,
-) -> pd.DataFrame:
+_COLLISION_GROUP_COLUMNS = (
+    "dataset_id",
+    "table_id",
+    "column_name",
+    "code_value",
+    "target_scope",
+    "target_sdp_file",
+)
+
+
+def _semantic_flag_role_collisions(suggestions_df: pd.DataFrame) -> pd.DataFrame:
+    """Flag a label that surfaces as both a variable and a property candidate.
+
+    For the same target column, so a reviewer sees that the row targets one
+    role's semantics: ``collision_roles`` (the roles the label appears for,
+    ``|``-joined in code-point order), ``role_collision`` and
+    ``role_collision_note``. Moved out of :func:`suggest_semantics` unchanged
+    for hub item B-327, as metasalmon moved its copy into
+    ``.ms_semantic_flag_role_collisions()`` for B-326, so the review-packet
+    exporter marks a re-retrieved shortlist the same way. Any earlier flags
+    are recomputed rather than kept.
     """
-    Suggest semantic annotations for SDP metadata targets.
-
-    Candidate retrieval covers dictionary columns, controlled codes, table
-    observation units, and dataset keywords. Measurement columns are expanded
-    into variable, property, entity, unit, constraint, and
-    statistical_modifier roles; the code-level method role survives for
-    codes.csv term_iri targets.
-
-    Parameters
-    ----------
-    df
-        A DataFrame, a named mapping of DataFrames, or ``None`` when only
-        supplied metadata targets are being reviewed.
-    dict_df
-        SDP column dictionary.
-    sources
-        Retrieval sources. ``None`` uses role-aware defaults; any explicit
-        value is a strict allowlist for initial and retry retrieval.
-    llm_assess
-        Enable opt-in LLM assessment. Context alone never enables a provider
-        request.
-    llm_context_files
-        Local context file paths. Parsed DataFrames or document objects are
-        rejected.
-
-    Returns
-    -------
-    pandas.DataFrame
-        A normalized dictionary carrying ``semantic_suggestions`` in
-        ``DataFrame.attrs`` and, when requested, the stable 30-column
-        ``semantic_llm_assessments`` table. The dictionary also carries a
-        ``semantic_targets`` attribute with the discovered search targets
-        (one row per unfilled semantic field);
-        :func:`~metasalmonpy.term_requests.detect_semantic_term_gaps` reads it
-        to report targets whose retrieval returned zero candidates, which by
-        construction have no suggestion rows at all.
-    """
-    from .llm_review import (
-        assess_semantic_suggestions,
-        make_source_policy,
-        validate_context_files,
+    suggestions_df = suggestions_df.drop(
+        columns=[
+            column
+            for column in ("collision_roles", "role_collision", "role_collision_note")
+            if column in suggestions_df.columns
+        ]
+    ).copy()
+    if suggestions_df.empty:
+        return suggestions_df
+    for column in _COLLISION_GROUP_COLUMNS + ("target_sdp_field", "dictionary_role"):
+        if column not in suggestions_df.columns:
+            suggestions_df[column] = pd.NA
+    suggestions_df["_candidate_label_norm"] = suggestions_df["label"].fillna("").astype(str).str.strip().str.lower()
+    group_cols = [*_COLLISION_GROUP_COLUMNS, "_candidate_label_norm"]
+    suggestions_df["_collision_key"] = suggestions_df[group_cols].apply(
+        lambda row: "\r".join("<NA>" if _is_missing(value) else str(value) for value in row),
+        axis=1,
     )
+    collision_roles = suggestions_df.groupby("_collision_key")["dictionary_role"].agg(
+        lambda values: "|".join(sorted(set(values.dropna().astype(str))))
+    )
+    suggestions_df["collision_roles"] = suggestions_df["_collision_key"].map(collision_roles)
+    suggestions_df["role_collision"] = suggestions_df["collision_roles"].apply(
+        lambda value: {"variable", "property"}.issubset(set(str(value).split("|")))
+    )
+    suggestions_df["role_collision_note"] = pd.NA
+    variable_collision = suggestions_df["role_collision"] & (suggestions_df["dictionary_role"] == "variable")
+    property_collision = suggestions_df["role_collision"] & (suggestions_df["dictionary_role"] == "property")
+    suggestions_df.loc[variable_collision, "role_collision_note"] = (
+        "Label appears for variable and property candidates; this row targets variable semantics for "
+        + suggestions_df.loc[variable_collision, "target_sdp_field"].astype(str)
+        + "."
+    )
+    suggestions_df.loc[property_collision, "role_collision_note"] = (
+        "Label appears for variable and property candidates; this row targets property semantics for "
+        + suggestions_df.loc[property_collision, "target_sdp_field"].astype(str)
+        + "."
+    )
+    return suggestions_df.drop(columns=["_candidate_label_norm", "_collision_key"])
 
-    if llm_context_files is not None:
-        validate_context_files(llm_context_files)
-    if (llm_context_files is not None or llm_context_text is not None) and not llm_assess:
-        warnings.warn(
-            "LLM context is ignored unless llm_assess=True.",
-            _UserWarning,
-            stacklevel=2,
-        )
-    source_policy = make_source_policy(sources)
-    if isinstance(df, Mapping):
-        if not df:
-            raise _ValueError("df cannot be an empty resource mapping.")
-        if any(not isinstance(value, pd.DataFrame) for value in df.values()):
-            raise _TypeError("All df resources must be pandas DataFrames.")
-        resource_lookup = {str(key): value for key, value in df.items()}
-        default_df = next(iter(resource_lookup.values()))
-    elif isinstance(df, pd.DataFrame):
-        resource_lookup = None
-        default_df = df
-    elif df is None:
-        resource_lookup = None
-        default_df = None
-    else:
-        raise _TypeError(
-            "df must be a pandas DataFrame, a named mapping of DataFrames, or None."
-        )
 
-    dictionary = normalize_dictionary(pd.DataFrame(dict_df))
-    codes_df = normalize_codes(codes)
-    table_df = normalize_table_meta(table_meta) if table_meta is not None else pd.DataFrame()
-    dataset_df = normalize_dataset_meta(dataset_meta) if dataset_meta is not None else pd.DataFrame()
+def _semantic_discover_targets(dictionary, codes_df, table_df, dataset_df,
+                               resource_lookup=None, default_df=None) -> list:
+    """The semantic targets of a dictionary and its metadata, one per unfilled slot.
 
-    if dictionary.empty and (codes_df is None or codes_df.empty) and table_df.empty and dataset_df.empty:
-        dictionary.attrs["semantic_suggestions"] = pd.DataFrame()
-        dictionary.attrs["semantic_targets"] = pd.DataFrame()
-        if llm_assess:
-            from .llm_review import normalize_assessment_rows
-
-            dictionary.attrs["semantic_llm_assessments"] = (
-                normalize_assessment_rows()
-            )
-        if include_dwc:
-            dictionary.attrs["dwc_mappings"] = pd.DataFrame()
-        return dictionary
-
+    Measurement columns in every dictionary role, controlled non-measurement
+    columns' ``term_iri``, code values, tables' observation units and datasets'
+    keywords -- each a dict carrying the target columns (and, for a column,
+    its ``unit_label``). The counterpart of metasalmon's
+    ``.ms_semantic_discover_targets()``. Moved out of :func:`suggest_semantics`
+    unchanged for hub item B-327: the review-packet exporter recovers a
+    package's blank slots by running this discovery again, and calling it
+    rather than :func:`suggest_semantics` keeps the in-package model call off
+    the exporter's call graph, which ``tests/test_semantic_review_packet.py``
+    walks. The frames are the ones :func:`suggest_semantics` normalised.
+    """
     targets = []
 
     for _, row in dictionary.iterrows():
         if row.get("column_role") != "measurement":
             continue
 
-        description = row.get("column_description")
-        if (
-            isinstance(description, str)
-            and description.upper().startswith(("MISSING ", "REVIEW:"))
-        ):
-            description = pd.NA
-        query = _clean_query(
-            _first_non_empty(
-                description,
-                row.get("column_label"),
-                row.get("column_name"),
-            )
-        )
+        query = _measurement_description(row)
+        if not query:
+            header = (_strip_measurement_placeholder(row.get("column_label"))
+                      or _strip_measurement_placeholder(row.get("column_name")))
+            query = _normalize_measurement_header_query(header)
+        if not query:
+            continue
+        data = default_df
+        table_id = row.get("table_id")
+        if resource_lookup is not None and not pd.isna(table_id) and str(table_id):
+            data = resource_lookup.get(str(table_id), default_df)
         for col_name, role_name in ROLE_MAP.items():
             if col_name not in dictionary.columns:
                 continue
@@ -1097,6 +1287,7 @@ def suggest_semantics(
                 role_name,
                 query,
                 dictionary=dictionary,
+                table_data=data,
             )
             if not role_query.strip():
                 # Mirror R's discovery: a role whose query shaper found no
@@ -1302,6 +1493,131 @@ def suggest_semantics(
                 }
             )
 
+    return targets
+
+
+@deprecated_llm_entry_point("suggest_semantics")
+def suggest_semantics(
+    df,
+    dict_df: pd.DataFrame,
+    sources: Optional[Sequence[str]] = None,
+    include_dwc: bool = False,
+    max_per_role: int = 3,
+    search_fn: Callable = find_terms,
+    codes: Optional[pd.DataFrame] = None,
+    table_meta: Optional[pd.DataFrame] = None,
+    dataset_meta: Optional[pd.DataFrame] = None,
+    llm_assess: bool = False,
+    llm_provider: str = "openai",
+    llm_model: Optional[str] = None,
+    llm_api_key: Optional[str] = None,
+    llm_base_url: Optional[str] = None,
+    llm_reasoning_effort: Optional[str] = None,
+    llm_top_n: int = 5,
+    llm_context_files=None,
+    llm_context_text=None,
+    llm_timeout_seconds: int = 60,
+    llm_request_fn=None,
+) -> pd.DataFrame:
+    """
+    Suggest semantic annotations for SDP metadata targets.
+
+    Candidate retrieval covers dictionary columns, controlled codes, table
+    observation units, and dataset keywords. Measurement columns are expanded
+    into variable, property, entity, unit, constraint, and
+    statistical_modifier roles; the code-level method role survives for
+    codes.csv term_iri targets.
+
+    Parameters
+    ----------
+    df
+        A DataFrame, a named mapping of DataFrames, or ``None`` when only
+        supplied metadata targets are being reviewed.
+    dict_df
+        SDP column dictionary.
+    sources
+        Retrieval sources. ``None`` uses role-aware defaults; any explicit
+        value is a strict allowlist for initial and retry retrieval.
+    llm_assess
+        Enable opt-in LLM assessment. Context alone never enables a provider
+        request.
+    max_per_role
+        Minimum number of candidates retained per role for deterministic
+        suggestions. LLM review may widen this to ``llm_top_n``.
+    llm_top_n
+        Maximum number of retained candidates shown to the LLM per target.
+    llm_context_files
+        Local context file paths. Parsed DataFrames or document objects are
+        rejected.
+
+    Returns
+    -------
+    pandas.DataFrame
+        A normalized dictionary carrying ``semantic_suggestions`` in
+        ``DataFrame.attrs`` and, when requested, the stable 30-column
+        ``semantic_llm_assessments`` table. The dictionary also carries a
+        ``semantic_targets`` attribute with the discovered search targets
+        (one row per unfilled semantic field);
+        :func:`~metasalmonpy.term_requests.detect_semantic_term_gaps` reads it
+        to report targets whose retrieval returned zero candidates, which by
+        construction have no suggestion rows at all.
+    """
+    from .llm_review import (
+        _assess_semantic_suggestions,
+        make_source_policy,
+        validate_context_files,
+    )
+
+    if llm_context_files is not None:
+        validate_context_files(llm_context_files)
+    if (llm_context_files is not None or llm_context_text is not None) and not llm_assess:
+        warnings.warn(
+            "LLM context is ignored unless llm_assess=True.",
+            _UserWarning,
+            # 3, not 2: the LLM deprecation scope (semantic_review_deprecation) wraps
+            # this entry point, so its caller is one frame further out (hub B-327).
+            stacklevel=3,
+        )
+    source_policy = make_source_policy(sources)
+    if isinstance(df, Mapping):
+        if not df:
+            raise _ValueError("df cannot be an empty resource mapping.")
+        if any(not isinstance(value, pd.DataFrame) for value in df.values()):
+            raise _TypeError("All df resources must be pandas DataFrames.")
+        resource_lookup = {str(key): value for key, value in df.items()}
+        default_df = next(iter(resource_lookup.values()))
+    elif isinstance(df, pd.DataFrame):
+        resource_lookup = None
+        default_df = df
+    elif df is None:
+        resource_lookup = None
+        default_df = None
+    else:
+        raise _TypeError(
+            "df must be a pandas DataFrame, a named mapping of DataFrames, or None."
+        )
+
+    dictionary = normalize_dictionary(pd.DataFrame(dict_df))
+    codes_df = normalize_codes(codes)
+    table_df = normalize_table_meta(table_meta) if table_meta is not None else pd.DataFrame()
+    dataset_df = normalize_dataset_meta(dataset_meta) if dataset_meta is not None else pd.DataFrame()
+
+    if dictionary.empty and (codes_df is None or codes_df.empty) and table_df.empty and dataset_df.empty:
+        dictionary.attrs["semantic_suggestions"] = pd.DataFrame()
+        dictionary.attrs["semantic_targets"] = pd.DataFrame()
+        if llm_assess:
+            from .llm_review import normalize_assessment_rows
+
+            dictionary.attrs["semantic_llm_assessments"] = (
+                normalize_assessment_rows()
+            )
+        if include_dwc:
+            dictionary.attrs["dwc_mappings"] = pd.DataFrame()
+        return dictionary
+
+    targets = _semantic_discover_targets(dictionary, codes_df, table_df, dataset_df,
+                                         resource_lookup=resource_lookup, default_df=default_df)
+
     targets_df = pd.DataFrame(targets)
     suggestion_rows = []
     leading = [
@@ -1329,11 +1645,15 @@ def suggest_semantics(
     # uses (hub B-363): pass 1 here, through the once-per-call search; pass 2
     # in llm_review._retry_candidates(), which still calls search_fn directly.
     search_once = _search_once_per_call(search_fn)
+    # The first retrieval pass needs to keep every candidate the LLM can see.
+    # Its retained width and the number sent in one request are separate:
+    # max_per_role may exceed llm_top_n (hub B-302, port of R's B-57).
+    shortlist_size = max(max_per_role, llm_top_n) if llm_assess else max_per_role
     for target in targets:
         res = _retrieve_semantic_target_candidates(
             target,
             source_policy,
-            max_per_role,
+            shortlist_size,
             search_once,
             retrieval_pass=1,
         )
@@ -1367,41 +1687,7 @@ def suggest_semantics(
         )
 
     if not suggestions_df.empty:
-        suggestions_df["_candidate_label_norm"] = suggestions_df["label"].fillna("").astype(str).str.strip().str.lower()
-        group_cols = [
-            "dataset_id",
-            "table_id",
-            "column_name",
-            "code_value",
-            "target_scope",
-            "target_sdp_file",
-            "_candidate_label_norm",
-        ]
-        suggestions_df["_collision_key"] = suggestions_df[group_cols].apply(
-            lambda row: "\r".join("<NA>" if _is_missing(value) else str(value) for value in row),
-            axis=1,
-        )
-        collision_roles = suggestions_df.groupby("_collision_key")["dictionary_role"].agg(
-            lambda values: "|".join(sorted(set(values.dropna().astype(str))))
-        )
-        suggestions_df["collision_roles"] = suggestions_df["_collision_key"].map(collision_roles)
-        suggestions_df["role_collision"] = suggestions_df["collision_roles"].apply(
-            lambda value: {"variable", "property"}.issubset(set(str(value).split("|")))
-        )
-        suggestions_df["role_collision_note"] = pd.NA
-        variable_collision = suggestions_df["role_collision"] & (suggestions_df["dictionary_role"] == "variable")
-        property_collision = suggestions_df["role_collision"] & (suggestions_df["dictionary_role"] == "property")
-        suggestions_df.loc[variable_collision, "role_collision_note"] = (
-            "Label appears for variable and property candidates; this row targets variable semantics for "
-            + suggestions_df.loc[variable_collision, "target_sdp_field"].astype(str)
-            + "."
-        )
-        suggestions_df.loc[property_collision, "role_collision_note"] = (
-            "Label appears for variable and property candidates; this row targets property semantics for "
-            + suggestions_df.loc[property_collision, "target_sdp_field"].astype(str)
-            + "."
-        )
-        suggestions_df = suggestions_df.drop(columns=["_candidate_label_norm", "_collision_key"])
+        suggestions_df = _semantic_flag_role_collisions(suggestions_df)
 
     if llm_assess:
         if targets_df.empty:
@@ -1409,13 +1695,14 @@ def suggest_semantics(
 
             assessments = normalize_assessment_rows()
         else:
-            suggestions_df, assessments = assess_semantic_suggestions(
+            suggestions_df, assessments = _assess_semantic_suggestions(
                 targets_df,
                 suggestions_df,
                 dictionary,
                 source_policy=source_policy,
                 search_fn=search_fn,
-                max_per_role=max(max_per_role, llm_top_n),
+                max_per_role=shortlist_size,
+                top_n=llm_top_n,
                 provider=llm_provider,
                 model=llm_model,
                 api_key=llm_api_key,
@@ -1621,10 +1908,12 @@ def apply_semantic_suggestions(
         )
         suggestions_df = suggestions_df[decisions.isin(["accepted", "accept"])]
     if strategy == "llm":
-        suggestions_df = suggestions_df[
-            suggestions_df["llm_selected"].fillna(False).astype(bool)
-            & (suggestions_df["llm_decision"] == "accept")
-        ]
+        from .semantic_review_packet import _flag
+
+        # A package's semantic_suggestions.csv holds the flag as the text TRUE
+        # or FALSE, and astype(bool) read "FALSE", a non-empty string, as true.
+        selected = suggestions_df["llm_selected"].map(lambda value: _flag(value) is True).astype(bool)
+        suggestions_df = suggestions_df[selected & (suggestions_df["llm_decision"] == "accept")]
         if min_llm_confidence is not None:
             suggestions_df = suggestions_df[
                 pd.to_numeric(

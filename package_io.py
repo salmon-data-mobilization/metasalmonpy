@@ -43,6 +43,8 @@ from .metadata import (
     read_sdp_csv,
     scalar_text,
     READR_TRIM_CHARS,
+    _absolute_iri_shape,
+    _is_review_iri,
 )
 from .nuseds import (
     nuseds_enumeration_method_crosswalk,
@@ -60,9 +62,11 @@ from .resource_types import (
     value_type_mismatch_record,
 )
 from .sdp_methods import _atomic_write_set
+from .semantic_review_deprecation import deprecated_llm_entry_point
 from .sdp_schema import (
     SDP_PROFILE_URL as _SDP_PROFILE_URL,
     SDP_RULES_URL as _SDP_RULES_URL,
+    _sdp_same_minor_version,
     load_sdp_schema,
     sdp_metadata_resource_entries,
 )
@@ -73,7 +77,22 @@ from .sdp_schema import (
 # remain for a bundle that omits them, and for callers importing them by name.
 SDP_PROFILE_URL = _SDP_PROFILE_URL
 SDP_RULES_URL = _SDP_RULES_URL
-PACKAGE_SENTINEL = ".metasalmonpy-package"
+
+# The package-ownership sentinel: one file name and one content line, shared by
+# metasalmonpy and metasalmon (hub item B-127, the mirror of metasalmon's
+# B-113; Brett's Q14 ruling, 2026-08-24). Neither names an implementation,
+# because what owns the directory is the SDP tooling rather than one language's
+# copy of it. metasalmon chose both and recorded them in parity row 51, and this
+# package takes them from there, so they are a cross-repository contract that
+# ``tests/test_package_ownership_sentinel.py`` pins. The content line is
+# ``_package_ownership_bytes()``.
+#
+# The per-language ``.metasalmonpy-package`` this replaced is no longer
+# written, managed or recognised. Q14 accepted that break, and a package that
+# still has its SDP metadata is recognised by that. Nothing removes or renames
+# an old sentinel: Q14 rules out either writer removing the other's file, and
+# no migration is owed.
+PACKAGE_SENTINEL = ".sdp-package"
 METADATA_CSV_NAMES = (
     "dataset.csv",
     "tables.csv",
@@ -272,9 +291,13 @@ def _datapackage_json_bytes(datapackage: Dict[str, object]) -> bytes:
 
 
 def _package_ownership_bytes() -> bytes:
-    """Byte-identical to the ``write_text("metasalmonpy-owned\\n")`` call that
-    wrote the sentinel before the write path became transactional."""
-    return "metasalmonpy-owned\n".encode("utf-8")
+    """The content of the shared ``PACKAGE_SENTINEL``: ``sdp-owned`` and one LF.
+
+    Mirrors ``.ms_package_ownership_bytes()``. A fixed ASCII line ending in LF,
+    so it has one byte encoding on every platform and in either language, and
+    the file is the same ten bytes whichever implementation wrote it.
+    """
+    return b"sdp-owned\n"
 
 
 def _text_file_bytes(text: str) -> bytes:
@@ -322,7 +345,7 @@ def _is_review_value(value) -> bool:
     if not _has_value(value):
         return False
     text = str(value).strip()
-    return text.upper().startswith(("REVIEW:", "MISSING ", "MISSING:"))
+    return _is_review_iri(value) or text.upper().startswith(("MISSING ", "MISSING:"))
 
 
 def _metadata_path(target: Path, name: str) -> Path:
@@ -333,6 +356,14 @@ def _metadata_path(target: Path, name: str) -> Path:
 
 
 def _is_owned_package_dir(target: Path) -> bool:
+    """Whether ``overwrite=True`` may replace ``target``.
+
+    The shared ``PACKAGE_SENTINEL`` on its own is enough, so a package
+    metasalmon wrote is recognised by it; without the sentinel the SDP-CSV test
+    below decides. A per-language ``.metasalmonpy-package`` or
+    ``.metasalmon-package`` on its own is not recognised, which is the break
+    Brett's Q14 ruling accepted.
+    """
     if (target / PACKAGE_SENTINEL).exists():
         return True
     canonical = target / "metadata"
@@ -538,35 +569,53 @@ def _warn_pruning_recorded_decisions(target: Path, writes) -> None:
     and after the point where anything could be recovered. It is not an error (a
     caller may genuinely want a clean rebuild), but it must never be invisible.
 
-    Retires when the write path preserves ``semantic_suggestions.csv`` across a
-    prune, at which point there is nothing left to warn about.
+    Retires when the write path preserves ``semantic_suggestions.csv`` and a
+    ``review/`` record across a prune, at which point there is nothing left to
+    warn about.
     """
+    # A semantic review session under ``review/`` is a record too (hub item
+    # B-327, mirroring metasalmon's B-326): the packet, the harness's answers
+    # and the ingested assessments. ``prune=True`` would delete it just as
+    # silently. It is asked first and on its own, because it does not depend
+    # on the shortlist file: a packet that held only blank slots with no
+    # candidates leaves a record and no ``semantic_suggestions.csv``, and the
+    # return for a missing shortlist used to come first, so a prune deleted
+    # that record without a word (hub item B-425, the mirror of B-424).
+    review_record = target / "review" / "semantic-llm-assessments.csv"
+    has_review_record = review_record.is_file()
     suggestions_path = target / "semantic_suggestions.csv"
-    if not suggestions_path.is_file() or suggestions_path in writes:
+    decisions = []
+    if suggestions_path.is_file() and suggestions_path not in writes:
+        try:
+            rows = read_sdp_csv(suggestions_path)
+        except Exception:
+            rows = pd.DataFrame()
+        if "decision" in rows.columns:
+            decisions = [
+                value
+                for value in rows["decision"].map(
+                    lambda entry: "" if pd.isna(entry) else str(entry).strip()
+                )
+                if value and value != "not_selected"
+            ]
+    if not decisions and not has_review_record:
         return
-    try:
-        rows = read_sdp_csv(suggestions_path)
-    except Exception:
-        return
-    if "decision" not in rows.columns:
-        return
-    decisions = [
-        value
-        for value in rows["decision"].map(
-            lambda entry: "" if pd.isna(entry) else str(entry).strip()
+    parts = []
+    if decisions:
+        plural = "" if len(decisions) == 1 else "s"
+        parts.append(
+            "prune=True is about to delete semantic_suggestions.csv, which records "
+            f"{len(decisions)} review decision{plural}."
         )
-        if value and value != "not_selected"
-    ]
-    if not decisions:
-        return
-    plural = "" if len(decisions) == 1 else "s"
-    warnings.warn(
-        "prune=True is about to delete semantic_suggestions.csv, which records "
-        f"{len(decisions)} review decision{plural}. Copy it first if you want "
-        "to keep the record of what was accepted and why.",
-        _UserWarning,
-        stacklevel=2,
+    if has_review_record:
+        parts.append(
+            "prune=True is about to delete review/, which holds an ingested "
+            "semantic review record."
+        )
+    parts.append(
+        "Copy it first if you want to keep the record of what was accepted and why."
     )
+    warnings.warn(" ".join(parts), _UserWarning, stacklevel=2)
 
 
 def _commit_package_write(
@@ -1082,6 +1131,12 @@ def write_salmon_datapackage(
     and the reproducibility manifest. A read → edit → write loop used to delete
     all of them.
 
+    Replacement is only allowed for a directory recognised as a package: one
+    holding the ``.sdp-package`` ownership sentinel, which metasalmon writes
+    too, or its SDP metadata. An older ``.metasalmonpy-package`` sentinel on
+    its own is not recognised, and a rewrite leaves one where it is unless
+    ``prune=True`` empties the directory.
+
     ``prune=True`` restores the previous behaviour, deleting every entry in the
     directory first. It requires ``overwrite=True``.
 
@@ -1127,9 +1182,16 @@ def write_salmon_datapackage(
         raise _ValueError("All resources must be pandas DataFrames.")
 
     dict_valid = normalize_dictionary(validate_dictionary(dict_df, require_iris=False))
-    dataset_meta = normalize_dataset_meta(dataset_meta)
-    table_meta = normalize_table_meta(table_meta)
-    codes = normalize_codes(codes)
+    # Writer inputs follow the selected schema, rather than the reader's static
+    # return contract. Adding a bundled optional column here would turn an
+    # absent caller field into a preserved extra at the final alignment (B-252).
+    # Dictionary validation retains its own optional semantic-column contract,
+    # which also supplies constraint_iri in R under a schema that omits it.
+    from .sdp_field_setters import _in_declared_order
+
+    dataset_meta = _in_declared_order(dataset_meta, "dataset.csv")
+    table_meta = _in_declared_order(table_meta, "tables.csv")
+    codes = None if codes is None else _in_declared_order(codes, "codes.csv")
     dataset_meta, table_meta, dict_valid = _fill_review_placeholders(
         dataset_meta,
         table_meta,
@@ -1238,13 +1300,26 @@ def write_salmon_datapackage(
         else ""
     )
     if declared_spec_version and declared_spec_version != sdp_bundle["version"]:
-        warnings.warn(
-            f"metadata/dataset.csv declares {declared_spec_version!r} but the loaded "
-            f"SDP schema is {sdp_bundle['version']!r}. The package will carry both "
-            "values; clear spec_version to adopt the loaded schema version.",
-            _UserWarning,
-            stacklevel=2,
-        )
+        if _sdp_same_minor_version(declared_spec_version, sdp_bundle["version"]):
+            # A patch release keeps the profile, so this is a note, not a
+            # problem: every package written before a patch re-vendor would
+            # otherwise warn (Brett, 2026-09-27). metasalmon informs with
+            # ``cli::cli_inform()`` here; this package prints its informational
+            # messages, so the note is seen by default and is not a warning.
+            print(
+                f"metadata/dataset.csv declares {declared_spec_version!r}; the "
+                f"loaded SDP schema is {sdp_bundle['version']!r}, a patch release "
+                "of the same profile. The package will carry both values; clear "
+                "spec_version to adopt the loaded schema version."
+            )
+        else:
+            warnings.warn(
+                f"metadata/dataset.csv declares {declared_spec_version!r} but the loaded "
+                f"SDP schema is {sdp_bundle['version']!r}. The package will carry both "
+                "values; clear spec_version to adopt the loaded schema version.",
+                _UserWarning,
+                stacklevel=2,
+            )
 
     datapackage = {
         "profile": sdp_bundle["profile_uri"],
@@ -1276,9 +1351,8 @@ def write_salmon_datapackage(
     # Each file in the order of the schema the settings select, as the
     # setters write it and as metasalmon's writers align through
     # `.ms_dataset_meta_cols()` and its siblings, which read the session
-    # schema. Deferred for the reason the blank-required collector gives.
-    from .sdp_field_setters import _in_declared_order
-
+    # schema. The earlier alignment also prevents bundled-only fields from
+    # being synthesized before this final serialization.
     writes[metadata_dir / "dataset.csv"] = _metadata_csv_bytes(
         _in_declared_order(dataset_meta, "dataset.csv")
     )
@@ -1681,6 +1755,150 @@ def _prefill_legacy_enumeration_method_code_terms(codes, dictionary=None):
     )
 
 
+#: The provenance a crosswalk-filled code slot's candidates carry
+#: (``prefill_origin``), the one value ``review_semantics()`` recognises.
+CROSSWALK_PREFILL_ORIGIN = "nuseds_crosswalk"
+_CROSSWALK_CODE_KEYS = ("dataset_id", "table_id", "column_name", "code_value")
+
+
+def _crosswalk_code_keys(rows: Optional[pd.DataFrame]) -> list:
+    """``.ms_crosswalk_code_keys()``: one key per row from the four code cells.
+
+    The cells are rendered as text, a missing one as the empty string, and
+    joined with a carriage return, as the prefill engine keys its columns.
+    """
+    if rows is None or len(rows) == 0:
+        return []
+    columns = []
+    for name in _CROSSWALK_CODE_KEYS:
+        if name in rows.columns:
+            columns.append(["" if pd.isna(value) else str(value) for value in rows[name]])
+        else:
+            columns.append([""] * len(rows))
+    return ["\r".join(parts) for parts in zip(*columns)]
+
+
+def _crosswalk_code_prefills(
+    before: Optional[pd.DataFrame], after: Optional[pd.DataFrame]
+) -> pd.DataFrame:
+    """``.ms_crosswalk_code_prefills()``: the code rows this call filled from a crosswalk.
+
+    A NuSEDS prefill has provenance only when this call changed a blank code
+    IRI, so the rows are found by comparing ``term_iri`` before and after the
+    three prefills, position by position. The four code keys are the
+    write-back address semantic suggestions use; keeping the prefill IRI
+    beside them lets the review show alternatives without changing the final
+    value already written into ``codes.csv``. Mirrors metasalmon's B-120.
+    """
+    empty = pd.DataFrame(columns=[*_CROSSWALK_CODE_KEYS, "prefill_iri"], dtype="object")
+    if before is None or after is None or len(after) == 0 or len(before) != len(after):
+        return empty
+    if "term_iri" not in before.columns or "term_iri" not in after.columns:
+        return empty
+    old = ["" if pd.isna(value) else str(value).strip(READR_TRIM_CHARS) for value in before["term_iri"]]
+    new = ["" if pd.isna(value) else str(value).strip(READR_TRIM_CHARS) for value in after["term_iri"]]
+    filled = [not was and bool(now) for was, now in zip(old, new)]
+    if not any(filled):
+        return empty
+    out = pd.DataFrame(
+        {
+            name: [after[name].iloc[position] if name in after.columns else None for position, keep in enumerate(filled) if keep]
+            for name in _CROSSWALK_CODE_KEYS
+        },
+        dtype="object",
+    )
+    out["prefill_iri"] = [value for value, keep in zip(new, filled) if keep]
+    return out
+
+
+def _mark_crosswalk_suggestions(
+    suggestions: Optional[pd.DataFrame], prefills: Optional[pd.DataFrame]
+) -> Optional[pd.DataFrame]:
+    """``.ms_mark_crosswalk_suggestions()``: the prefilled code slots' candidates stamped.
+
+    Only candidates for rows this package itself filled get ``prefill_origin``
+    (:data:`CROSSWALK_PREFILL_ORIGIN`) and ``prefill_iri``. The two columns
+    travel in ``semantic_suggestions.csv``, outside the frozen target and
+    assessment rows, so a later review can tell a crosswalk prefill from a
+    caller's equally final IRI. Every other row carries a missing value in
+    both, and a frame with no code slot or no matching row is returned as it
+    came.
+    """
+    if suggestions is None or len(suggestions) == 0 or prefills is None or len(prefills) == 0:
+        return suggestions
+    if "target_sdp_file" not in suggestions.columns or "target_sdp_field" not in suggestions.columns:
+        return suggestions
+    code_slot = [
+        (not pd.isna(file_name) and str(file_name) == "codes.csv")
+        and (not pd.isna(field) and str(field) == "term_iri")
+        for file_name, field in zip(suggestions["target_sdp_file"], suggestions["target_sdp_field"])
+    ]
+    if not any(code_slot):
+        return suggestions
+    positions = {}
+    for position, key in enumerate(_crosswalk_code_keys(prefills)):
+        positions.setdefault(key, position)
+    matched = [
+        positions.get(key) if is_code_slot else None
+        for key, is_code_slot in zip(_crosswalk_code_keys(suggestions), code_slot)
+    ]
+    if all(position is None for position in matched):
+        return suggestions
+    stamped = suggestions.copy()
+    stamped["prefill_origin"] = pd.Series(
+        [pd.NA if position is None else CROSSWALK_PREFILL_ORIGIN for position in matched],
+        index=stamped.index,
+        dtype="object",
+    )
+    stamped["prefill_iri"] = pd.Series(
+        [pd.NA if position is None else prefills["prefill_iri"].iloc[position] for position in matched],
+        index=stamped.index,
+        dtype="object",
+    )
+    return stamped
+
+
+def _select_semantic_seed_codes(
+    codes: Optional[pd.DataFrame],
+    resource_map: Mapping,
+    scope: str,
+    dataset_id,
+) -> Optional[pd.DataFrame]:
+    """The ``codes.csv`` rows whose values get a semantic target under ``scope``.
+
+    ``"none"`` seeds no code; ``"all"`` seeds every code; ``"factor"`` seeds the
+    codes of the columns that look like a code list
+    (:func:`_is_semantic_code_candidate`). The counterpart of metasalmon's
+    ``.ms_select_semantic_seed_codes()``. Moved out of
+    :func:`infer_salmon_datapackage_artifacts` unchanged for hub item B-327,
+    because the review-packet exporter recovers a package's blank slots by
+    running the discovery ``create_sdp()`` ran, under the same scope.
+    """
+    if scope == "none":
+        return None
+    if scope != "factor" or codes is None:
+        return codes
+    categorical_keys = []
+    for resource_name, resource_df in resource_map.items():
+        for column in resource_df.columns:
+            if _is_semantic_code_candidate(
+                str(column),
+                resource_df[column],
+            ):
+                categorical_keys.append((dataset_id, resource_name, column))
+    if categorical_keys:
+        allowed = pd.MultiIndex.from_tuples(
+            categorical_keys,
+            names=["dataset_id", "table_id", "column_name"],
+        )
+        code_keys = pd.MultiIndex.from_frame(
+            codes[["dataset_id", "table_id", "column_name"]]
+        )
+        return codes.loc[code_keys.isin(allowed)].copy()
+    return codes.iloc[0:0].copy()
+
+
+@deprecated_llm_entry_point("infer_salmon_datapackage_artifacts")
 def infer_salmon_datapackage_artifacts(
     resources,
     dataset_id: str = "dataset-1",
@@ -1759,9 +1977,15 @@ def infer_salmon_datapackage_artifacts(
     # Hub backlog #101/#102 and PARITY row 47: until S10 chunk B, NO crosswalk
     # was wired into this path at all — not even the estimate one R has wired
     # since the crosswalks landed.
+    codes_before_prefill = None if codes is None else codes.copy()
     codes = _prefill_legacy_estimate_method_code_terms(codes, dictionary=dict_df)
     codes = _prefill_legacy_estimate_classification_code_terms(codes, dictionary=dict_df)
     codes = _prefill_legacy_enumeration_method_code_terms(codes, dictionary=dict_df)
+    # Which blank code IRIs this call filled from a crosswalk (hub B-426, the
+    # mirror of metasalmon's B-120). A filled row keeps its final IRI in
+    # codes.csv, and its candidates below are stamped with the provenance that
+    # keeps it in the review queue until a decision or a manual edit.
+    crosswalk_prefills = _crosswalk_code_prefills(codes_before_prefill, codes)
     dataset_meta = (
         normalize_dataset_meta(seed_dataset_meta)
         if seed_dataset_meta is not None
@@ -1775,29 +1999,22 @@ def infer_salmon_datapackage_artifacts(
             print("Seeding semantic suggestions during infer_salmon_datapackage_artifacts().")
         from .semantics import suggest_semantics
 
-        semantic_codes = codes
-        if semantic_code_scope == "none":
-            semantic_codes = None
-        elif semantic_code_scope == "factor" and codes is not None:
-            categorical_keys = []
-            for resource_name, resource_df in resource_map.items():
-                for column in resource_df.columns:
-                    if _is_semantic_code_candidate(
-                        str(column),
-                        resource_df[column],
-                    ):
-                        categorical_keys.append((dataset_id, resource_name, column))
-            if categorical_keys:
-                allowed = pd.MultiIndex.from_tuples(
-                    categorical_keys,
-                    names=["dataset_id", "table_id", "column_name"],
-                )
-                code_keys = pd.MultiIndex.from_frame(
-                    codes[["dataset_id", "table_id", "column_name"]]
-                )
-                semantic_codes = codes.loc[code_keys.isin(allowed)].copy()
-            else:
-                semantic_codes = codes.iloc[0:0].copy()
+        semantic_codes = _select_semantic_seed_codes(
+            codes, resource_map, semantic_code_scope, dataset_id
+        )
+        if (
+            semantic_codes is not None
+            and len(semantic_codes)
+            and len(crosswalk_prefills)
+        ):
+            # Only the temporary discovery input is blanked, so a crosswalk
+            # prefill still gets a ranked shortlist. The package's codes keep
+            # their final crosswalk IRIs; an explicit seed_codes term was never
+            # blank, so it never enters this set.
+            prefilled = set(_crosswalk_code_keys(crosswalk_prefills))
+            blank = [key in prefilled for key in _crosswalk_code_keys(semantic_codes)]
+            semantic_codes = semantic_codes.copy()
+            semantic_codes.loc[blank, "term_iri"] = pd.NA
 
         dict_df = suggest_semantics(
             resource_map,
@@ -1820,7 +2037,10 @@ def infer_salmon_datapackage_artifacts(
             llm_timeout_seconds=llm_timeout_seconds,
             llm_request_fn=llm_request_fn,
         )
-        semantic_suggestions = dict_df.attrs.get("semantic_suggestions")
+        semantic_suggestions = _mark_crosswalk_suggestions(
+            dict_df.attrs.get("semantic_suggestions"), crosswalk_prefills
+        )
+        dict_df.attrs["semantic_suggestions"] = semantic_suggestions
         semantic_llm_assessments = dict_df.attrs.get(
             "semantic_llm_assessments"
         )
@@ -1828,7 +2048,9 @@ def infer_salmon_datapackage_artifacts(
         warnings.warn(
             "LLM review options are ignored when seed_semantics=False.",
             _UserWarning,
-            stacklevel=2,
+            # 3, not 2: the LLM deprecation scope (semantic_review_deprecation) wraps
+            # this entry point, so its caller is one frame further out (hub B-327).
+            stacklevel=3,
         )
 
     return {
@@ -1935,7 +2157,7 @@ def _mark_review_iri(value):
     if not _has_value(value):
         return value
     text = str(value)
-    return text if text.startswith("REVIEW:") else f"REVIEW:{text}"
+    return text if _is_review_iri(text) else f"REVIEW:{text}"
 
 
 def _auto_apply_package_suggestions(artifacts: dict, llm_assess: bool) -> None:
@@ -2071,6 +2293,7 @@ def _auto_apply_package_suggestions(artifacts: dict, llm_assess: bool) -> None:
                 ] = suggestion["label"]
 
 
+@deprecated_llm_entry_point("create_sdp")
 def create_sdp(
     resources,
     path: Optional[str] = None,
@@ -2131,7 +2354,9 @@ def create_sdp(
         warnings.warn(
             "LLM context is ignored unless llm_assess=True.",
             _UserWarning,
-            stacklevel=2,
+            # 3, not 2: the LLM deprecation scope (semantic_review_deprecation) wraps
+            # this entry point, so its caller is one frame further out (hub B-327).
+            stacklevel=3,
         )
     if path is None or not str(path).strip():
         safe_id = re.sub(r"[^A-Za-z0-9._-]+", "-", dataset_id).strip("-")
@@ -2253,7 +2478,9 @@ def create_sdp(
                 "contains unresolved review values. Review the package and "
                 "run write_edh_xml_from_sdp() to rebuild it.",
                 _UserWarning,
-                stacklevel=2,
+                # 3, not 2: the LLM deprecation scope (semantic_review_deprecation) wraps
+                # this entry point, so its caller is one frame further out (hub B-327).
+                stacklevel=3,
             )
     return pkg_path
 
@@ -2573,9 +2800,6 @@ def _validate_optional_sdp_semantic_artifacts(path: Union[str, Path]) -> bool:
     return True
 
 
-_REVIEW_IRI_RE = re.compile(r"^\s*REVIEW\s*:", re.IGNORECASE)
-
-
 def _collect_review_iri_issues(frame: object, source_name: str) -> list[str]:
     """Mirror ``.ms_collect_review_iri_issues``: REVIEW-prefixed values left
     in any ``*_iri`` column of one metadata file."""
@@ -2587,13 +2811,37 @@ def _collect_review_iri_issues(frame: object, source_name: str) -> list[str]:
             continue
         for position in range(len(frame)):
             value = frame[field].iloc[position]
-            if pd.isna(value) or not _REVIEW_IRI_RE.match(str(value)):
+            if pd.isna(value) or not _is_review_iri(value):
                 continue
             messages.append(
                 f"{source_name} row {position + 1} field {field} still "
                 f"contains a REVIEW-prefixed IRI ({value}). Remove the REVIEW "
                 "prefix only after final manual validation."
             )
+    return messages
+
+
+def _collect_absolute_iri_issues(
+    frame: object, source_name: str, excluded_fields=()
+) -> list[str]:
+    """Strict metadata shape checks; existing marker/placement owners stay put."""
+    if not isinstance(frame, pd.DataFrame) or len(frame) == 0:
+        return []
+    messages = []
+    for field in frame.columns:
+        if not str(field).endswith("_iri") or field in excluded_fields:
+            continue
+        for position, value in enumerate(frame[field]):
+            if pd.isna(value):
+                continue
+            text = str(value)
+            if not text or _is_review_iri(text):
+                continue
+            if not _absolute_iri_shape(text):
+                messages.append(
+                    f"{source_name} row {position + 1} field {field} is not an "
+                    f"absolute IRI: '{text}'."
+                )
     return messages
 
 
@@ -2625,6 +2873,7 @@ def _collect_review_issues(package: Dict[str, object]) -> list[str]:
         + _collect_review_placeholder_issues(
             codes, "metadata/codes.csv", ("table_id", "column_name", "code_value")
         )
+        + _collect_review_iri_issues(dataset, "metadata/dataset.csv")
         + _collect_review_iri_issues(tables, "metadata/tables.csv")
         + _collect_review_iri_issues(dictionary, "metadata/column_dictionary.csv")
         + _collect_review_iri_issues(codes, "metadata/codes.csv")
@@ -2660,7 +2909,7 @@ def _collect_placement_iri_issues(
                 continue
             text = str(value).strip()
             # ``REVIEW:`` markers have their own dedicated reporting path.
-            if text.upper().startswith("REVIEW:"):
+            if _is_review_iri(value):
                 continue
             if not _is_absolute_iri(value):
                 context = _validation_row_context(meta, position, id_fields)
@@ -3459,7 +3708,9 @@ def validate_salmon_datapackage(
     observation-structure, SSSOM mapping-set and measurement-decomposition
     artifacts validate when present; and then runs :func:`validate_dictionary`
     plus :func:`~metasalmonpy.validation.validate_semantics`. Under
-    ``require_iris=True`` it additionally refuses ``REVIEW:`` markers,
+    ``require_iris=True`` it additionally refuses malformed absolute-IRI
+    shapes in the six dictionary semantic fields and table ``*_iri`` fields,
+    ``REVIEW:`` markers,
     unresolved ``MISSING ...:`` placeholders, blank schema-required metadata
     fields and blank table ``observation_unit_iri`` values (a column a metadata
     file does not have counts as blank in every row); in the default mode those
@@ -3549,8 +3800,13 @@ def validate_salmon_datapackage(
         require_iris=require_iris,
     )
 
-    table_review_issues = _collect_review_iri_issues(
-        tables, source_name="metadata/tables.csv"
+    # The dictionary retains its fixed-field validator. The other three
+    # metadata files share the EDH *_iri marker sweep, as landed R B177 does.
+    # Keep these findings visible as warnings in the default mode as well.
+    metadata_review_issues = (
+        _collect_review_iri_issues(dataset, source_name="metadata/dataset.csv")
+        + _collect_review_iri_issues(tables, source_name="metadata/tables.csv")
+        + _collect_review_iri_issues(codes, source_name="metadata/codes.csv")
     )
     # Unconditional: a method or protocol placement that is not an absolute
     # IRI is malformed in every validation mode, not only under
@@ -3565,7 +3821,7 @@ def validate_salmon_datapackage(
         id_fields=("dataset_id",),
         fields=("protocol_iri",),
     )
-    appended_semantic_issues = table_review_issues + placement_issues
+    appended_semantic_issues = metadata_review_issues + placement_issues
     if appended_semantic_issues:
         issue_frame = pd.DataFrame({"message": appended_semantic_issues})
         existing = semantic_validation.get("issues")
@@ -3577,7 +3833,20 @@ def validate_salmon_datapackage(
         # A malformed placement IRI is worse than an unreviewed one: strict
         # validation must block it, exactly as it blocks a REVIEW: marker.
         final_review_issues = (
-            final_review_issues + table_review_issues + placement_issues
+            final_review_issues + metadata_review_issues + placement_issues
+            # Unconditional table placements already have owners. Excluding
+            # them here prevents duplicate shape reports; the dictionary's
+            # six semantic fields are handled by validate_dictionary above.
+            + _collect_absolute_iri_issues(
+                tables, "metadata/tables.csv", excluded_fields=("method_iri", "protocol_iri")
+            )
+            # B230 sweeps dataset/codes for markers too. Q63-excluded values
+            # retain the same strict shape owner; protocol already has an
+            # unconditional dataset placement owner, and codes has none.
+            + _collect_absolute_iri_issues(
+                dataset, "metadata/dataset.csv", excluded_fields=("protocol_iri",)
+            )
+            + _collect_absolute_iri_issues(codes, "metadata/codes.csv")
         )
         if final_review_issues:
             total = len(final_review_issues)
@@ -3589,7 +3858,7 @@ def validate_salmon_datapackage(
             lines.extend(preview)
             lines.append(
                 "Resolve placeholder metadata, blank schema-required fields, "
-                "blank table observation-unit IRIs, and any REVIEW-prefixed "
+                "blank table observation-unit IRIs, malformed metadata IRIs, and any REVIEW-prefixed "
                 "IRIs before strict validation."
             )
             if total > len(preview):
