@@ -18,6 +18,7 @@ from metasalmonpy import (
 from metasalmonpy import eml, knb_publication, package_io
 from metasalmonpy.metadata import read_sdp_csv
 from metasalmonpy.review_console import _is_review_iri, _strip_review_iri
+from sdp_rule_packages import write_back
 
 
 def test_raw_ascii_marker_contract_under_c_and_utf8_ctype():
@@ -257,6 +258,7 @@ def test_eml_public_export_keeps_ordinary_review_narrative(tmp_path, narrative):
     dataset = read_sdp_csv(dataset_path)
     dataset.loc[0, "title"] = narrative
     dataset.to_csv(dataset_path, index=False)
+    write_back(target)
     write_eml_from_sdp(target, overwrite=True)
     assert ET.parse(target / "metadata" / "eml.xml").find("dataset/title").text == narrative
 
@@ -273,6 +275,7 @@ def test_public_export_keeps_an_abstract_beginning_review(tmp_path, family, name
     narrative = "Review: counts were independently checked."
     dataset.loc[0, "description"] = narrative
     dataset.to_csv(dataset_path, index=False)
+    write_back(target)
     if writer == "eml":
         write_eml_from_sdp(target, overwrite=True)
     else:
@@ -324,6 +327,7 @@ def test_eml_public_export_keeps_the_inherited_uppercase_literal_guard(tmp_path)
     dataset = read_sdp_csv(dataset_path)
     dataset.loc[0, "title"] = "Peer REVIEW: inherited conservative refusal"
     dataset.to_csv(dataset_path, index=False)
+    write_back(target)
     with pytest.raises(ValueError, match="unresolved.*REVIEW"):
         write_eml_from_sdp(target, overwrite=True)
 

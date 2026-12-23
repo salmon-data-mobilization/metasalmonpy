@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<!-- Test extract. A few terms cut from the published smn RDF/XML
+     (https://w3id.org/smn/, read 2026-12-23), in its element shape, so the
+     validation tests read a vocabulary without a network. It is not shipped and
+     is not an authority for any term. -->
+<rdf:RDF xmlns="https://w3id.org/smn/"
+     xml:base="https://w3id.org/smn"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     xmlns:skos="http://www.w3.org/2004/02/skos/core#">
+    <owl:Ontology rdf:about="https://w3id.org/smn"/>
+
+    <owl:Class rdf:about="http://www.w3.org/ns/sosa/Procedure"/>
+
+    <owl:Class rdf:about="https://w3id.org/smn/Stock">
+        <rdfs:subClassOf rdf:resource="https://w3id.org/smn/ReportingOrManagementStratum"/>
+    </owl:Class>
+
+    <owl:NamedIndividual rdf:about="https://w3id.org/smn/EnumerationMethod">
+        <rdf:type rdf:resource="http://www.w3.org/2004/02/skos/core#Concept"/>
+        <rdf:type rdf:resource="http://www.w3.org/ns/sosa/Procedure"/>
+    </owl:NamedIndividual>
+
+    <owl:NamedIndividual rdf:about="https://w3id.org/smn/MeanStatisticalModifier">
+        <rdf:type rdf:resource="http://www.w3.org/2004/02/skos/core#Concept"/>
+        <rdf:type rdf:resource="https://w3id.org/iadopt/ont/StatisticalModifier"/>
+    </owl:NamedIndividual>
+</rdf:RDF>

@@ -26,6 +26,7 @@ from .metadata import (
     parse_logical,
     values_form_code_list,
 )
+from .sdp_schema import _run_sdp_rule_checks
 from .semantic_review_deprecation import deprecated_llm_entry_point
 
 VALID_VALUE_TYPES = {"string", "integer", "number", "boolean", "date", "datetime"}
@@ -670,6 +671,96 @@ def _dictionary_iri_components(value: str, field: str) -> list[str]:
     return parts
 
 
+def _check_measurement_iris(context: dict) -> None:
+    """``measurement_columns_require_iadopt_fields``, for the rule dispatch.
+
+    A measurement column may go without its I-ADOPT identifiers until final
+    validation, and says so loudly meanwhile.
+    """
+    df = context["dictionary"]
+    measurement_rows = (df["column_role"] == "measurement") & ~df["column_role"].isna()
+    missing_by_field = {}
+    for field in CORE_SEMANTIC_FIELDS:
+        missing_field = measurement_rows & (df[field].isna() | (df[field] == ""))
+        if missing_field.any():
+            missing_by_field[field] = missing_field
+    if not missing_by_field:
+        return
+
+    if context["require_iris"]:
+        # R aborts on the FIRST field with missing rows, naming that field and
+        # its 1-based rows — "Measurement columns require term_iri; missing in
+        # rows 8." — with cli's inline collapse for several rows. Field order is
+        # the CORE_SEMANTIC_FIELDS order.
+        field, missing_field = next(iter(missing_by_field.items()))
+        rows = (missing_field[missing_field].index + 1).tolist()
+        raise ValueError(
+            f"Measurement columns require {field}; missing in rows "
+            f"{_collapse_inline(rows)}."
+        )
+
+    lines = []
+    for field, missing_mask in missing_by_field.items():
+        idx = missing_mask[missing_mask].index
+        rows = idx + 1
+        columns = df.loc[idx, "column_name"].tolist()
+        row_with_columns = [
+            f"{name} (row {row})" for name, row in zip(columns, rows.tolist())
+        ]
+        lines.append(f"{field}: {', '.join(row_with_columns)}")
+
+    message = (
+        "Hey, you definitely should fill those out before publishing. "
+        "Missing semantic fields for measurement columns: "
+        + " | ".join(lines)
+        + "\nNext step: run suggest_semantics() to generate semantic candidates, "
+        + "then set "
+        + ", ".join(CORE_SEMANTIC_FIELDS)
+        + " for your measurement fields.\n"
+        + "See docs for I-ADOPT guidance: "
+        + "https://salmon-data-mobilization.github.io/metasalmon/"
+        + "articles/reusing-standards-salmon-data-terms.html"
+    )
+    warnings.warn(message, UserWarning)
+
+
+def _check_modifier_shape(context: dict) -> None:
+    """``statistical_modifier_is_variable_identity``: the shape.
+
+    Whether the vocabulary calls it a modifier is
+    ``vocabulary_graph._check_modifier_concepts()``.
+    """
+    if context["require_iris"]:
+        _assert_dictionary_iri_shape(context["dictionary"], ["statistical_modifier_iri"])
+
+
+def _assert_dictionary_iri_shape(df: pd.DataFrame, fields: Sequence[str]) -> None:
+    """Every populated cell that is not a REVIEW marker is an absolute IRI."""
+    malformed_summary = []
+    for field in fields:
+        rows = [
+            position + 1
+            for position, value in enumerate(df[field])
+            if not pd.isna(value)
+            and str(value) != ""
+            and not any(
+                _is_review_iri(part)
+                for part in _dictionary_iri_components(str(value), field)
+            )
+            and not all(
+                _absolute_iri_shape(part)
+                for part in _dictionary_iri_components(str(value), field)
+            )
+        ]
+        if rows:
+            malformed_summary.append(f"{field} (rows {_collapse_inline(rows)})")
+    if malformed_summary:
+        raise ValueError(
+            "Semantic IRI fields must contain absolute IRIs; invalid in "
+            + "; ".join(malformed_summary) + "."
+        )
+
+
 def validate_dictionary(dict_df: pd.DataFrame, require_iris: bool = False) -> pd.DataFrame:
     """
     Validate dictionary structure and value constraints.
@@ -750,10 +841,6 @@ def validate_dictionary(dict_df: pd.DataFrame, require_iris: bool = False) -> pd
             raise ValueError("required must be boolean")
         df["required"] = parsed_required.astype("boolean")
 
-    # Measurement guardrail: required in strict mode, optional with warning otherwise
-    measurement_rows = (df["column_role"] == "measurement") & ~df["column_role"].isna()
-    semantic_fields = CORE_SEMANTIC_FIELDS
-
     # REVIEW-prefixed IRI markers: draft semantic assignments written for
     # human review. Strict validation blocks on them; the default mode warns.
     # Mirrors metasalmon's validate_dictionary() — previously this lived only
@@ -798,77 +885,13 @@ def validate_dictionary(dict_df: pd.DataFrame, require_iris: bool = False) -> pd
             UserWarning,
         )
 
+    _run_sdp_rule_checks("dictionary", {"dictionary": df, "require_iris": require_iris})
+
     if require_iris:
-        malformed_summary = []
-        for field in iri_fields:
-            rows = [
-                position + 1
-                for position, value in enumerate(df[field])
-                if not pd.isna(value)
-                and str(value) != ""
-                and not any(
-                    _is_review_iri(part)
-                    for part in _dictionary_iri_components(str(value), field)
-                )
-                and not all(
-                    _absolute_iri_shape(part)
-                    for part in _dictionary_iri_components(str(value), field)
-                )
-            ]
-            if rows:
-                malformed_summary.append(f"{field} (rows {_collapse_inline(rows)})")
-        if malformed_summary:
-            raise ValueError(
-                "Semantic IRI fields must contain absolute IRIs; invalid in "
-                + "; ".join(malformed_summary) + "."
-            )
-
-    if measurement_rows.any():
-        missing_by_field = {}
-        for field in semantic_fields:
-            missing_field = measurement_rows & (df[field].isna() | (df[field] == ""))
-            if missing_field.any():
-                missing_by_field[field] = missing_field
-
-        if require_iris:
-            # R aborts on the FIRST field with missing rows, naming that
-            # field and its 1-based rows — "Measurement columns require
-            # term_iri; missing in rows 8." — with cli's inline collapse for
-            # several rows. Field order is the CORE_SEMANTIC_FIELDS order.
-            for field in semantic_fields:
-                missing_field = missing_by_field.get(field)
-                if missing_field is None:
-                    continue
-                rows = (missing_field[missing_field].index + 1).tolist()
-                raise ValueError(
-                    f"Measurement columns require {field}; missing in rows "
-                    f"{_collapse_inline(rows)}."
-                )
-
-        elif missing_by_field:
-            lines = []
-            for field, missing_mask in missing_by_field.items():
-                idx = missing_mask[missing_mask].index
-                rows = idx + 1
-                columns = df.loc[idx, "column_name"].tolist()
-                row_with_columns = [
-                    f"{name} (row {row})" for name, row in zip(columns, rows.tolist())
-                ]
-                lines.append(f"{field}: {', '.join(row_with_columns)}")
-
-            message = (
-                "Hey, you definitely should fill those out before publishing. "
-                "Missing semantic fields for measurement columns: "
-                + " | ".join(lines)
-                + "\nNext step: run suggest_semantics() to generate semantic candidates, "
-                + "then set "
-                + ", ".join(CORE_SEMANTIC_FIELDS)
-                + " for your measurement fields.\n"
-                + "See docs for I-ADOPT guidance: "
-                + "https://salmon-data-mobilization.github.io/metasalmon/"
-                + "articles/reusing-standards-salmon-data-terms.html"
-            )
-            warnings.warn(message, UserWarning)
+        # The modifier has a rule of its own, which checks its shape.
+        _assert_dictionary_iri_shape(
+            df, [field for field in iri_fields if field != "statistical_modifier_iri"]
+        )
 
     duplicates = df[df.duplicated(subset=["dataset_id", "table_id", "column_name"], keep=False)]
     if not duplicates.empty:

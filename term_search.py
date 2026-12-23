@@ -682,7 +682,8 @@ def _ontology_index_empty() -> pd.DataFrame:
     return pd.DataFrame(columns=list(SMN_INDEX_COLUMNS))
 
 
-# Ontology sources for the two local term indexes. The W3ID IRIs are the
+# Ontology sources for the two local term indexes, and for the vocabularies
+# validation reads (``vocabulary_graph.py``). The W3ID IRIs are the
 # canonical entrypoints; they currently redirect to the
 # salmon-data-mobilization GitHub organization. No ref is pinned because the
 # R implementation follows the unpinned W3ID redirects.
@@ -691,7 +692,10 @@ _RDFXML_ACCEPT = "application/rdf+xml"
 _SMN_ROOT_URL = "https://w3id.org/smn/"
 _SMN_ROOT_FALLBACK_URLS = ("https://w3id.org/smn",)
 _GCDFO_URL = "https://w3id.org/gcdfo/salmon"
-_GCDFO_FALLBACK_URLS = ("https://w3id.org/gcdfo/salmon/",)
+_GCDFO_FALLBACK_URLS = (
+    "https://w3id.org/gcdfo/salmon/",
+    "https://dfo-pacific-science.github.io/dfo-salmon-ontology/gcdfo.owl",
+)
 _SMN_IRI_PATTERN = r"^https?://w3id\.org/smn(#|/|$)"
 _GCDFO_IRI_PATTERN = r"^https?://w3id\.org/gcdfo/salmon(#|$)"
 

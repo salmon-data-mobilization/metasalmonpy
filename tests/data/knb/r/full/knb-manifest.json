@@ -3,6 +3,7 @@
   "status": "dry_run",
   "environment": "PROD",
   "node_id": "urn:node:KNB",
+  "knb_environment": "production",
   "public": true,
   "replication_policy": {
     "replication_allowed": true,
@@ -19,9 +20,9 @@
   "series_id": "urn:uuid:dbb381fc-39d9-5e1a-b25a-42b209c0b962",
   "representation": "expanded",
   "revision_of": null,
-  "plan_sha256": "ecd52a2b81d07fc6d9112f13741692c85b902d138ff85d337d98a473d93c8f96",
+  "plan_sha256": "4fae36c042c13676e10b615c8e1a0cbb68ef1f5759347ca10cb79b3ff7c35cde",
   "metadata_pid": "urn:uuid:524161f4-0a68-538d-a666-bc56f254b981",
-  "resource_map_pid": "urn:uuid:7acfe749-fd22-5db8-8038-57a8558c0f6e",
+  "resource_map_pid": "urn:uuid:f650090b-a051-59b4-a5d8-2b570dbc5b99",
   "objects": [
     {
       "role": "data",
@@ -81,11 +82,11 @@
     {
       "role": "sdp_artifact",
       "path": "metadata/semantic_vocabulary.csv",
-      "pid": "urn:uuid:da29d494-ca13-53ad-93bc-f83caf2346e9",
+      "pid": "urn:uuid:bcac0852-f04e-5904-acb1-836dbd7064a3",
       "format_id": "text/csv",
       "media_type": "text/csv",
-      "size": 1509,
-      "sha256": "e075d299a1e104f779da652798bc033e78473f3a4638ae125278066d38cfb035",
+      "size": 1524,
+      "sha256": "5754b3bbf1f1e1968ca57f899e2576584ef7c0ff3351252386d6f2eb96cc90e0",
       "obsoletes": null,
       "state": "planned"
     },
@@ -114,22 +115,22 @@
     {
       "role": "sdp_artifact",
       "path": "metadata/tables.csv",
-      "pid": "urn:uuid:abf3530b-a30d-5cb5-8049-a1fd8d51723a",
+      "pid": "urn:uuid:3d4a1aec-4926-5337-9303-b33028cb147a",
       "format_id": "text/csv",
       "media_type": "text/csv",
-      "size": 465,
-      "sha256": "4087f114da842dc560d118eb8923b31188bf83dbb06263f1af3d7e31733650e8",
+      "size": 471,
+      "sha256": "5077f23d9aa46b305e19a0dcdc5ebb2d1648d696aacbd01800c0ee7d860eb55d",
       "obsoletes": null,
       "state": "planned"
     },
     {
       "role": "sdp_artifact",
       "path": "reproducibility/manifest.json",
-      "pid": "urn:uuid:a28d078e-0e8b-5d98-857f-b89c2526c37c",
+      "pid": "urn:uuid:2ddb340f-790b-5ad2-a6f1-bbd1b393fa80",
       "format_id": "application/json",
       "media_type": "application/json",
       "size": 1678,
-      "sha256": "cf6a4ffe393f249a6ae8db0bc49c3e90fe9bf97e2510bdd7cd8f8d2bced289a7",
+      "sha256": "81d805e7085d7f336048c3bc24cf28fc94f2a4aad237fe32c1a17a9543a3d298",
       "obsoletes": null,
       "state": "planned"
     },
@@ -147,11 +148,11 @@
     {
       "role": "sdp_artifact",
       "path": "reproducibility/reviewed_semantic_selections.csv",
-      "pid": "urn:uuid:f208acdf-1259-59bd-bd60-cb3a2dc505d3",
+      "pid": "urn:uuid:f4bc1584-5330-53d3-a89f-90ea23183582",
       "format_id": "text/csv",
       "media_type": "text/csv",
-      "size": 1005,
-      "sha256": "f44ff5c64cf0d16d2e84fa86c2790de1b78b2f216a84aadccfbbe7544e293e4f",
+      "size": 1011,
+      "sha256": "de49d13bb41d9e3249c0cc3309946323bcbf165f0b5d22186c6f3674e4138cc9",
       "obsoletes": null,
       "state": "planned"
     },
@@ -205,19 +206,19 @@
       "pid": "urn:uuid:524161f4-0a68-538d-a666-bc56f254b981",
       "format_id": "https://eml.ecoinformatics.org/eml-2.2.0",
       "media_type": "application/xml",
-      "size": 29119,
-      "sha256": "4302d5b6a4330516977564217d10eb28432acdc270fc75c2f1f01cef280b96a9",
+      "size": 29125,
+      "sha256": "c4be2a68fbe6bf89e85ab5ccba31fab1f8a8f4f89b450be663114358fc76ea58",
       "obsoletes": null,
       "state": "planned"
     },
     {
       "role": "resource_map",
       "path": "publication/resource-map.rdf",
-      "pid": "urn:uuid:7acfe749-fd22-5db8-8038-57a8558c0f6e",
+      "pid": "urn:uuid:f650090b-a051-59b4-a5d8-2b570dbc5b99",
       "format_id": "http://www.openarchives.org/ore/terms",
       "media_type": "application/rdf+xml",
       "size": 16122,
-      "sha256": "5fc67450b6347cd04cec7f6402346764e527b016be9765670d4ade03004aff76",
+      "sha256": "3b8fcb6e704f4f07632f214f7e84f0129fcb68cd9c59a16dbe9a2464d4cf337e",
       "obsoletes": null,
       "state": "planned"
     }

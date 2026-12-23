@@ -1,0 +1,633 @@
+"""Every rule ``sdp.rules.yaml`` declares is checked (hub item B-463).
+
+The port of metasalmon's ``test-sdp-rule-dispatch.R`` (B-48). The declared
+rules and the validator were not connected, so rules were loaded and never
+executed and nothing said so. These tests hold them together from both ends:
+
+* every id the vendored file declares has a registered check, and every
+  registered check answers a declared id;
+* every id has a package here that breaks it, and validation refuses that
+  package AND names that id, so an entry that checks nothing fails too.
+
+A rule added to ``sdp.rules.yaml`` fails both until it has a check and a
+violating package. Do not silence either by removing an id from the file: it is
+vendored byte for byte from the specification.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+import shutil
+import warnings
+
+import pandas as pd
+import pytest
+
+from metasalmonpy import (
+    read_salmon_datapackage,
+    read_sdp_observation_structures,
+    sdp_schema,
+    set_sdp_dataset,
+    write_salmon_datapackage,
+)
+from sdp_rule_packages import (
+    COMPONENTS_CSV,
+    conforming_package,
+    data_resource,
+    edit_csv,
+    edit_descriptor,
+    gcdfo,
+    read_descriptor,
+    refusal,
+    set_cell,
+    smn,
+    warned,
+    write_back,
+)
+
+RULES_FILE = sdp_schema.vendored_path(sdp_schema.SDP_RULES_PATH)
+
+
+# --- the scan that reads the ids ----------------------------------------------
+
+
+def yaml_ids(text: str) -> list:
+    yaml = pytest.importorskip("yaml", reason="PyYAML is in the [eml] extra")
+    return [rule.get("id") or "" for rule in yaml.safe_load(text).get("rules") or []]
+
+
+def test_the_scan_returns_the_ids_pyyaml_returns():
+    text = RULES_FILE.read_text(encoding="utf-8")
+    scanned = sdp_schema._scan_rule_ids(text)
+    assert "methods_are_sosa_procedures" in scanned
+    assert scanned == yaml_ids(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "rules:\n  - id: one\n    severity: error\n  - severity: error\n    id: two\n",
+        "rules:\n- id: 'one'\n- id: \"two\"  # a note\n- id: three # another\n",
+        # Text that looks like an item, inside a block and a quoted value.
+        "rules:\n- id: one\n  description: >-\n    - id: not_an_item\n\n    id: nor_this\n"
+        "- id: two\n  description: \"folds onto\n    - id: neither\"\n",
+        "rules:\n# a comment\n- id: one\n\n  # another\n  severity: error\nother:\n- id: not_a_rule\n",
+        "rules:\n- severity: error\n- id: two\n",
+        "version: 1\n",
+        "rules: []\n",
+        "rules:\nother: 1\n",
+    ],
+)
+def test_the_scan_reads_other_layouts_as_pyyaml_does(text):
+    assert sdp_schema._scan_rule_ids(text) == yaml_ids(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "rules: [{id: one}]\n",
+        "rules:\n  one: {severity: error}\n",
+        "rules:\n- {id: one}\n",
+        "rules:\n- id: >-\n    one\n",
+        "rules:\n- id:\n    one\n",
+    ],
+)
+def test_the_scan_refuses_a_layout_it_cannot_read(text):
+    with pytest.raises(sdp_schema.SdpSchemaError, match="rules"):
+        sdp_schema._scan_rule_ids(text)
+
+
+# --- the dispatch -------------------------------------------------------------
+
+
+def set_component(root, column, field, value):
+    return set_cell(root, COMPONENTS_CSV, field, value, column_name=column)
+
+
+def _no_codes(root):
+    # Without the structure files, so the usedProcedure rule cannot answer for
+    # this one.
+    shutil.rmtree(root / "metadata" / "structure")
+    (root / "metadata" / "codes.csv").unlink()
+
+
+def _blank_code(root):
+    edit_csv(root, "metadata/codes.csv", lambda rows: rows + [{**rows[0], "code_value": ""}])
+
+
+def _outside_file(root):
+    shutil.copy(root / "data" / "stock_recruit.csv", root.parent / "outside.csv")
+    set_cell(root, "metadata/tables.csv", "file_name", "../outside.csv")
+
+
+# One package per declared rule, each breaking that rule and no other.
+RULE_VIOLATIONS = {
+    "codes_required_for_categorical_columns": _no_codes,
+    "code_value_required_without_vocabulary_iri": _blank_code,
+    "measurement_columns_require_iadopt_fields": lambda root: set_cell(
+        root, "metadata/column_dictionary.csv", "entity_iri", "", column_name="recruits"
+    ),
+    "table_file_paths_exist": _outside_file,
+    "column_dictionary_matches_data_headers": lambda root: set_cell(
+        root, "data/stock_recruit.csv", "unlisted", "x"
+    ),
+    "datapackage_consistent_with_csv_metadata": lambda root: set_cell(
+        root, "metadata/dataset.csv", "title", "A title the descriptor does not carry"
+    ),
+    "observation_structure_files_are_paired": lambda root: (root / COMPONENTS_CSV).unlink(),
+    "one_measure_per_observation_structure": lambda root: set_component(
+        root, "age", "component_role", "measure"
+    ),
+    "observation_components_reference_columns": lambda root: set_component(
+        root, "age", "column_name", "not_a_column"
+    ),
+    "observation_component_order": lambda root: set_component(
+        root, "estimate_method", "component_order", "9"
+    ),
+    "dimensions_define_measure_grain": lambda root: set_cell(
+        root, "data/stock_recruit.csv", "total_spawners", "101", return_year="2023"
+    ),
+    "methods_are_sosa_procedures": lambda root: set_cell(
+        root, "metadata/tables.csv", "method_iri", smn("Stock")
+    ),
+    # A method where a modifier belongs: the mistake the rule names.
+    "statistical_modifier_is_variable_identity": lambda root: set_cell(
+        root, "metadata/column_dictionary.csv", "statistical_modifier_iri",
+        smn("EnumerationMethod"), column_name="recruits",
+    ),
+    "row_varying_procedures_use_codes": lambda root: set_cell(
+        root, "metadata/codes.csv", "term_iri", gcdfo("Type1"), code_value="mark_recapture"
+    ),
+}
+
+
+def rule_ids(error):
+    return getattr(error, "sdp_rule_ids", None)
+
+
+def declare(monkeypatch, ids):
+    monkeypatch.setattr(sdp_schema, "_sdp_rule_ids", lambda: list(ids))
+
+
+def test_every_declared_rule_has_a_check_and_no_check_is_orphaned():
+    declared = sdp_schema._scan_rule_ids(RULES_FILE.read_text(encoding="utf-8"))
+    checks = sdp_schema._sdp_rule_checks()
+    assert "methods_are_sosa_procedures" in declared
+    assert set(declared) == set(checks)
+    assert sdp_schema._sdp_unchecked_rule_ids() == []
+    assert all(stages and all(map(callable, stages.values())) for stages in checks.values())
+
+
+def test_the_package_each_violation_starts_from_passes_strict_validation(tmp_path):
+    root = conforming_package(tmp_path)
+    assert warned(root, require_iris=True) == ""
+
+
+def test_every_declared_rule_has_a_package_that_breaks_it():
+    declared = sdp_schema._scan_rule_ids(RULES_FILE.read_text(encoding="utf-8"))
+    assert set(RULE_VIOLATIONS) == set(declared)
+
+
+@pytest.mark.parametrize("rule_id", RULE_VIOLATIONS)
+def test_strict_validation_refuses_a_package_that_breaks(rule_id, tmp_path):
+    root = conforming_package(tmp_path)
+    RULE_VIOLATIONS[rule_id](root)
+    error = refusal(root)
+    assert isinstance(error, ValueError)
+    assert rule_ids(error) == [rule_id]
+
+
+def test_a_declared_rule_with_no_check_is_reported(tmp_path, monkeypatch):
+    # What an SDP release that adds a rule looks like to this version.
+    root = conforming_package(tmp_path)
+    declare(monkeypatch, sdp_schema._sdp_rule_ids() + ["synthetic_rule_with_no_check"])
+    assert sdp_schema._sdp_unchecked_rule_ids() == ["synthetic_rule_with_no_check"]
+    assert "synthetic_rule_with_no_check" in warned(root)
+    error = refusal(root)
+    assert "synthetic_rule_with_no_check" in str(error)
+    assert rule_ids(error) == ["synthetic_rule_with_no_check"]
+
+
+def test_the_declared_ids_drive_the_dispatch(tmp_path, monkeypatch):
+    # The registry alone runs nothing: a rule the schema does not declare is not
+    # checked, and one it declares is.
+    rule_id = "codes_required_for_categorical_columns"
+    root = conforming_package(tmp_path)
+    RULE_VIOLATIONS[rule_id](root)
+    assert rule_ids(refusal(root)) == [rule_id]
+    declare(monkeypatch, [one for one in sdp_schema._sdp_rule_ids() if one != rule_id])
+    assert refusal(root) is None
+
+
+def test_a_schema_that_declares_no_rules_is_not_a_clean_validation(tmp_path, monkeypatch):
+    root = conforming_package(tmp_path)
+    declare(monkeypatch, [])
+    assert "declares no rules" in str(refusal(root))
+    assert "declares no rules" in warned(root)
+
+
+@pytest.mark.parametrize(
+    "rule_id",
+    [
+        "codes_required_for_categorical_columns",
+        "code_value_required_without_vocabulary_iri",
+        "table_file_paths_exist",
+    ],
+)
+def test_the_file_and_code_rules_are_refused_in_the_default_mode_too(rule_id, tmp_path):
+    root = conforming_package(tmp_path)
+    RULE_VIOLATIONS[rule_id](root)
+    error = refusal(root, require_iris=False)
+    assert rule_ids(error) == [rule_id]
+    assert f"SDP rule: {rule_id}." in str(error)
+
+
+def test_a_codes_row_with_no_value_says_what_to_do_about_it(tmp_path):
+    # ``create_sdp()`` wrote such a row for blank text up to 0.6.3.
+    root = conforming_package(tmp_path)
+    _blank_code(root)
+    assert "or delete the row" in str(refusal(root, require_iris=False))
+    edit_csv(root, "metadata/codes.csv", lambda rows: [r for r in rows if r["code_value"]])
+    assert refusal(root) is None
+
+
+def test_a_blank_code_value_beside_a_vocabulary_iri_is_a_reference(tmp_path):
+    root = conforming_package(tmp_path)
+    reference = {"code_value": "", "vocabulary_iri": "https://w3id.org/gcdfo/salmon"}
+    edit_csv(root, "metadata/codes.csv", lambda rows: rows + [{**rows[0], **reference}])
+    assert refusal(root) is None
+
+
+@pytest.mark.parametrize(
+    "file_name",
+    [
+        "https://example.org/data.csv",
+        "//server/share/data.csv",
+        "/etc/hostname",
+        "~/data.csv",
+        "C:/data/data.csv",
+        "data\\stock_recruit.csv",
+        "data/../../outside.csv",
+        "data",
+        # The reader finds this one under data/. The rule asks for the path.
+        "stock_recruit.csv",
+    ],
+)
+def test_a_table_path_must_name_a_file_inside_the_package(file_name, tmp_path):
+    root = conforming_package(tmp_path, structures=False)
+    set_cell(root, "metadata/tables.csv", "file_name", file_name)
+    assert rule_ids(refusal(root)) == ["table_file_paths_exist"]
+
+
+def test_a_link_is_judged_by_where_it_leads(tmp_path):
+    root = conforming_package(tmp_path, structures=False)
+    outside = tmp_path / "outside.csv"
+    shutil.copy(root / "data" / "stock_recruit.csv", outside)
+    link = root / "data" / "linked.csv"
+    try:
+        os.symlink(outside, link)
+    except OSError:
+        pytest.skip("Filesystem does not permit symlink creation")
+    set_cell(root, "metadata/tables.csv", "file_name", "data/linked.csv")
+    edit_descriptor(root, lambda d: data_resource(d).update(path="data/linked.csv"))
+    assert "outside the package" in str(refusal(root))
+    link.unlink()
+    os.symlink(root / "data" / "stock_recruit.csv", link)
+    assert refusal(root) is None
+
+
+# --- the descriptor against the CSVs ------------------------------------------
+
+
+def test_a_stale_descriptor_warns_and_is_refused_under_strict_validation(tmp_path):
+    # The CSVs are canonical and documented as editable, so a package between an
+    # edit and a rewrite is unfinished rather than broken.
+    root = conforming_package(tmp_path)
+    RULE_VIOLATIONS["datapackage_consistent_with_csv_metadata"](root)
+    stale = "datapackage.json title does not match metadata/dataset.csv title."
+    assert stale in warned(root)
+    message = str(refusal(root))
+    assert stale in message
+    assert "write_salmon_datapackage()" in message
+
+
+def _field(descriptor, position):
+    return data_resource(descriptor)["schema"]["fields"][position]
+
+
+def _undeclared(descriptor):
+    extra = copy.deepcopy(data_resource(descriptor))
+    extra.update(name="dropped_table", path="data/dropped_table.csv")
+    descriptor["resources"].append(extra)
+
+
+def _without_codes(descriptor):
+    descriptor["resources"] = [r for r in descriptor["resources"] if r["name"] != "sdp_codes"]
+
+
+DRIFTS = {
+    "id": lambda d: d.update(id="another-dataset"),
+    "license": lambda d: d["licenses"][0].update(name="MIT"),
+    "contributor": lambda d: d["contributors"][0].update(title="Somebody else"),
+    "contact": lambda d: d["contributors"][1].pop("email"),
+    "resource": lambda d: d["resources"].remove(data_resource(d)),
+    "path": lambda d: data_resource(d).update(path="data/other.csv"),
+    "metadata": _without_codes,
+    "undeclared": _undeclared,
+    "order": lambda d: data_resource(d)["schema"]["fields"].reverse(),
+    "type": lambda d: _field(d, 1).update(type="string"),
+    "required": lambda d: _field(d, 1).pop("constraints"),
+    "unit": lambda d: _field(d, 4).update(unit_iri="https://example.org/unit"),
+    "schema_by_reference": lambda d: data_resource(d).update(schema="schemas/stock.json"),
+}
+
+
+@pytest.mark.parametrize("drift", DRIFTS)
+def test_drift_is_caught_wherever_the_descriptor_repeats_the_csvs(drift, tmp_path):
+    root = edit_descriptor(conforming_package(tmp_path), DRIFTS[drift])
+    assert rule_ids(refusal(root)) == ["datapackage_consistent_with_csv_metadata"]
+    assert refusal(root, require_iris=False) is None
+
+
+def test_an_omission_and_an_added_key_are_not_disagreements(tmp_path):
+    def change(descriptor):
+        _field(descriptor, 4).pop("unit_iri")
+        _field(descriptor, 4)["note"] = "added by hand"
+        descriptor["keywords"] = ["salmon"]
+
+    assert refusal(edit_descriptor(conforming_package(tmp_path), change)) is None
+
+
+def test_each_end_of_the_temporal_coverage_is_compared_with_its_own_cell(tmp_path):
+    # The writer emits no ``temporal`` without a start, and an end alone is still
+    # not wrong.
+    root = conforming_package(tmp_path)
+    set_cell(root, "metadata/dataset.csv", "temporal_end", "2003-01-01")
+    edit_descriptor(root, lambda d: d.update(temporal={"end": "2003-01-01"}))
+    assert refusal(root) is None
+    edit_descriptor(root, lambda d: d.update(temporal={"end": "2004-01-01"}))
+    assert "temporal.end" in str(refusal(root))
+
+
+def test_no_descriptor_is_nothing_to_disagree_with(tmp_path):
+    root = conforming_package(tmp_path, structures=False)
+    (root / "datapackage.json").unlink()
+    assert refusal(root) is None
+
+
+# --- the documented way back from a hand edit ---------------------------------
+
+
+def paths(root):
+    return [resource["path"] for resource in read_descriptor(root)["resources"]]
+
+
+def quietly(call, *arguments, **keywords):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return call(*arguments, **keywords)
+
+
+def writes_silently(root):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        return write_back(root)
+
+
+def test_the_rewrite_a_refusal_asks_for_keeps_the_observation_structures(tmp_path):
+    root = conforming_package(tmp_path)
+    declared = paths(root)
+    before = read_sdp_observation_structures(root)
+    RULE_VIOLATIONS["datapackage_consistent_with_csv_metadata"](root)
+    assert refusal(root) is not None
+
+    writes_silently(root)
+    assert warned(root, require_iris=True) == ""
+    assert paths(root) == declared
+    after = read_sdp_observation_structures(root)
+    for name in ("structures", "components"):
+        pd.testing.assert_frame_equal(before[name], after[name])
+
+
+def test_a_rewrite_declares_the_structure_files_that_are_there(tmp_path):
+    # A descriptor that lost them, which every rewrite produced before B-463.
+    def lose(descriptor):
+        descriptor["resources"] = [
+            r for r in descriptor["resources"] if not r["path"].startswith("metadata/structure/")
+        ]
+        for key in ("observationStructures", "observationComponents"):
+            del descriptor["sdp"]["metadata"][key]
+
+    root = edit_descriptor(conforming_package(tmp_path), lose)
+    assert "exactly one resource" in str(refusal(root))
+    write_back(root)
+    assert refusal(root) is None
+
+    # One that cannot be read at all.
+    (root / "datapackage.json").write_text("{not json", encoding="utf-8")
+    quietly(write_back, root)
+    assert refusal(root) is None
+
+    # And none where the files are gone.
+    shutil.rmtree(root / "metadata" / "structure")
+    write_back(root)
+    assert not any(path.startswith("metadata/structure/") for path in paths(root))
+    assert refusal(root) is None
+
+
+def test_a_package_written_over_another_dataset_does_not_take_its_added_keys(tmp_path):
+    root = edit_descriptor(
+        conforming_package(tmp_path, structures=False),
+        lambda d: d.update(homepage="https://example.org/old", version="2.1"),
+    )
+    package = read_salmon_datapackage(root)
+    for name in ("dataset", "tables", "dictionary", "codes"):
+        package[name]["dataset_id"] = "another-dataset"
+    with pytest.warns(UserWarning, match="another dataset.*homepage, version"):
+        write_salmon_datapackage(
+            package["resources"], package["dataset"], package["tables"],
+            package["dictionary"], codes=package["codes"], path=str(root), overwrite=True,
+        )
+    descriptor = read_descriptor(root)
+    assert descriptor["id"] == "another-dataset"
+    assert not {"homepage", "version"} & set(descriptor)
+
+
+ADDED = {
+    "keywords": ["coho", "Fraser"],
+    "sources": [{"title": "Field notes"}],
+    # Numbers survive as they were typed.
+    "spatial": {"bbox": [-123.123456, 49.987654]},
+    "tolerance": 0.00001234,
+    "homepage": None,
+}
+
+
+def test_a_rewrite_keeps_the_top_level_keys_a_person_added(tmp_path):
+    root = edit_descriptor(conforming_package(tmp_path), lambda d: d.update(ADDED))
+    writes_silently(root)
+    descriptor = read_descriptor(root)
+    assert {key: descriptor[key] for key in ADDED} == ADDED
+    assert refusal(root) is None
+
+    # Nothing is carried twice, and the setters and the writer agree on the bytes.
+    file = root / "datapackage.json"
+    before = file.read_bytes()
+    write_back(root)
+    assert file.read_bytes() == before
+    set_sdp_dataset(root, title="Another title", quiet=True)
+    after_setter = file.read_bytes()
+    assert after_setter != before
+    write_back(root)
+    assert file.read_bytes() == after_setter
+
+    # ``dataset.csv`` is canonical for its own columns, so a key that names one
+    # it has filled in is not carried past it.
+    set_cell(root, "metadata/dataset.csv", "keywords", "sockeye")
+    write_back(root)
+    assert set(ADDED) & set(read_descriptor(root)) == set(ADDED) - {"keywords"}
+
+    # ``prune=True`` starts from nothing, here as for the files.
+    quietly(write_back, root, prune=True)
+    assert not set(ADDED) & set(read_descriptor(root))
+    assert paths(root) == [
+        f"metadata/{name}.csv" for name in ("dataset", "tables", "column_dictionary", "codes")
+    ] + ["data/stock_recruit.csv"]
+
+
+def test_a_rewrite_lists_only_the_resources_the_sdp_profile_accepts(tmp_path):
+    root = conforming_package(tmp_path)
+    declared = paths(root)
+
+    # Tables the CSVs do not declare are the CSVs' to settle, and the sdp-0.2.0
+    # method registry is one this package wrote.
+    def add_tables(descriptor):
+        _undeclared(descriptor)
+        registry = {**descriptor["resources"][0]}
+        registry.update(name="sdp_methods", path="metadata/methods.csv")
+        descriptor["resources"].append(registry)
+
+    edit_descriptor(root, add_tables)
+    writes_silently(root)
+    assert paths(root) == declared
+
+    # A document is not a table. The writer says that it leaves one out.
+    edit_descriptor(
+        root,
+        lambda d: d["resources"].extend(
+            [
+                {"name": "field-report", "path": "reports/field.pdf"},
+                {"name": "protocol", "path": "https://example.org/protocol{1}.pdf"},
+                {"name": "no-path"},
+            ]
+        ),
+    )
+    with pytest.warns(UserWarning, match=r"3 entries.*reports/field\.pdf.*protocol\{1\}\.pdf.*no-path"):
+        write_back(root)
+    assert paths(root) == declared
+    assert refusal(root) is None
+
+
+def test_a_rewrite_of_a_descriptor_it_cannot_read_says_what_is_lost(tmp_path):
+    # With structure files, validation stops on the parse error itself.
+    root = conforming_package(tmp_path, structures=False)
+    (root / "datapackage.json").write_text('{"sources": [,', encoding="utf-8")
+    # Validation says it first, while the file can still be corrected.
+    assert "correct it first" in warned(root)
+    with pytest.warns(UserWarning, match="could not be read"):
+        write_back(root)
+    assert refusal(root) is None
+
+
+def test_a_license_the_writer_cannot_write_is_refused_with_a_way_forward(tmp_path):
+    root = conforming_package(tmp_path)
+    set_cell(root, "metadata/dataset.csv", "license", "CC0-1.0")
+    error = refusal(root)
+    assert rule_ids(error) == ["datapackage_consistent_with_csv_metadata"]
+    accepted = "CC-BY-4.0, MIT, Open Government Licence - Canada, or the URL of the license text"
+    assert "cannot write 'CC0-1.0'" in str(error)
+    assert accepted in str(error)
+    # The rewrite stops on the same value, and says the same.
+    with pytest.raises(ValueError, match=re.escape(accepted)):
+        write_back(root)
+
+    set_cell(
+        root, "metadata/dataset.csv", "license",
+        "https://creativecommons.org/publicdomain/zero/1.0/",
+    )
+    write_back(root)
+    assert refusal(root) is None
+
+    # A license it can write needs no such advice.
+    set_cell(root, "metadata/dataset.csv", "license", "MIT")
+    message = str(refusal(root))
+    assert "licenses does not match" in message
+    assert "cannot write" not in message
+
+
+@pytest.mark.parametrize("structures", [True, False])
+def test_the_descriptor_is_read_as_metasalmon_reads_it(structures, tmp_path):
+    root = conforming_package(tmp_path, structures=structures)
+    file = root / "datapackage.json"
+    text = file.read_text(encoding="utf-8")
+
+    # Windows editors add a byte-order mark. It changes nothing in the metadata.
+    file.write_text(text, encoding="utf-8-sig")
+    assert "byte-order mark" in warned(root, require_iris=True)
+
+    # Of two entries with one key, metasalmon sees the first.
+    file.write_text(text.replace('"title"', '"title": "Another", "title"', 1), encoding="utf-8")
+    assert "title does not match" in warned(root)
+
+    # Not a JSON value, though Python's decoder takes it.
+    file.write_text(text.replace('"title"', '"extra": NaN, "title"', 1), encoding="utf-8")
+    assert re.search("could not (be )?parse", str(refusal(root)), re.IGNORECASE)
+
+
+def _nodes(value, at=()):
+    """The path to every value in a JSON document."""
+    if at:
+        yield at
+    if isinstance(value, list):
+        value = dict(enumerate(value))
+    for key, child in value.items() if isinstance(value, dict) else ():
+        yield from _nodes(child, at + (key,))
+
+
+@pytest.mark.parametrize("kind", ["csv", "structures", "descriptor only"])
+def test_no_shape_of_datapackage_json_is_an_unrelated_exception(kind, tmp_path):
+    root = conforming_package(tmp_path, structures=kind == "structures")
+    if kind == "descriptor only":
+        shutil.rmtree(root / "metadata")
+    descriptor = read_descriptor(root)
+    resources = [resource["name"] for resource in descriptor["resources"]]
+    # One entry of each kind stands for the rest, and one field for the fields.
+    # The structures add checks on ``sdp`` and on their own resources alone.
+    walked = [resources.index("sdp_dataset"), resources.index("stock_recruit")]
+    top = set(descriptor)
+    if kind == "structures":
+        walked, top = [len(resources) - 1], {"sdp", "resources"}
+
+    documents = ["text", 1, None, [], {}, ["text"], [{"a": "text"}]]
+    for at in _nodes(descriptor):
+        if (
+            at[0] not in top
+            or (at[0] == "resources" and len(at) > 1 and at[1] not in walked)
+            or ("fields" in at[:-1] and at[4] != 4)
+        ):
+            continue
+        for replacement in ("text", 1, None, {"a": ["text"]}, [{"a": "text"}]):
+            document = copy.deepcopy(descriptor)
+            parent = document
+            for key in at[:-1]:
+                parent = parent[key]
+            parent[at[-1]] = replacement
+            documents.append(document)
+
+    for document in documents:
+        (root / "datapackage.json").write_text(json.dumps(document), encoding="utf-8")
+        error = refusal(root)
+        assert error is None or isinstance(error, ValueError), (repr(error), document)

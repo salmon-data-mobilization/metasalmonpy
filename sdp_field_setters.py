@@ -1036,9 +1036,7 @@ def _set_sdp_metadata(
     One logical edit changes a metadata CSV AND the descriptor keys that
     duplicate it, so both are rendered to bytes first and installed as ONE
     transactional set -- per-file atomicity would still leave a window where the
-    CSV is new and the descriptor is old, and
-    ``datapackage_consistent_with_csv_metadata`` is one of the dead rules in
-    ``sdp.rules.yaml``, so nothing would ever detect it.
+    CSV is new and the descriptor is old, a package strict validation refuses.
     """
     from .package_io import (
         _assert_managed_paths_contained,

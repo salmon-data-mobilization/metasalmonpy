@@ -11,8 +11,9 @@ The contract this module is judged against, and the two tests that carry it:
   written.
 * ``test_a_setter_patch_produces_the_descriptor_a_rebuild_would`` -- the
   surgical patch and the full rebuild share the three descriptor builders, and
-  this measures that rather than trusting it. The rule that would catch
-  CSV/descriptor drift is one of the dead rules in ``sdp.rules.yaml``.
+  this measures that rather than trusting it. Validation compares the keys the
+  rule ``datapackage_consistent_with_csv_metadata`` covers, not the whole
+  document.
 """
 
 from __future__ import annotations
@@ -787,6 +788,7 @@ def _bundle_with_fields(*insertions) -> dict:
             "metadata_schemas": schemas,
             "profile": bundled["profile"],
             "rules": bundled["rules"],
+            "rule_ids": bundled["rule_ids"],
         }
     )
 
@@ -1491,9 +1493,9 @@ def test_a_setter_patch_produces_the_descriptor_a_rebuild_would(
     """The three descriptor builders are shared, and this measures it.
 
     Two producers of one JSON shape is the "one value, one rendering" defect
-    class: they look correct separately and disagree in ways nothing checks,
-    because ``datapackage_consistent_with_csv_metadata`` is one of the dead
-    rules in ``sdp.rules.yaml``.
+    class: they look correct separately and disagree. Validation compares the
+    keys the rule ``datapackage_consistent_with_csv_metadata`` covers, not the
+    whole document.
     """
     patched = _two_table_package(tmp_path / "patch")
     setter(str(patched), *args, quiet=True, **kwargs)

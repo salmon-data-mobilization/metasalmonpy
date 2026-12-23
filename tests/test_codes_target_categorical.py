@@ -19,9 +19,9 @@ column_name)`` must name a dictionary row whose ``column_role`` is
 ``categorical``. It is applied to the generator's own output on every bundled
 example, so a regression in either the role heuristic or the seeder fails here
 rather than in a sibling repository's validator. This package's
-``validate_salmon_datapackage()`` does not report this class yet (metasalmon
-backlog #48, hub B-48); when it does, the helper can go and these tests can
-assert on the validator. *Retires when:* that lands.
+``validate_salmon_datapackage()`` does not report this class: it runs the rules
+``sdp.rules.yaml`` declares, and none of them states this one. *Retires when:*
+one does; the helper can then go and these tests can assert on the validator.
 """
 
 from __future__ import annotations
@@ -34,7 +34,11 @@ import pandas as pd
 import pytest
 
 import metasalmonpy
-from metasalmonpy import create_sdp, infer_salmon_datapackage_artifacts
+from metasalmonpy import (
+    create_sdp,
+    infer_salmon_datapackage_artifacts,
+    validate_salmon_datapackage,
+)
 from metasalmonpy.dictionary import infer_column_role, infer_value_type
 from metasalmonpy.metadata import CODE_LIST_LIMIT, code_list_values, read_sdp_csv
 
@@ -380,6 +384,39 @@ def test_text_readr_reads_as_a_date_or_date_time_seeds_no_code_list(token, readr
     expected = [] if readr_class in ("Date", "POSIXct") else [token]
     assert code_list_values(series) == expected
     assert code_list_values(series.astype(object)) == expected
+
+
+def test_blank_text_is_a_missing_cell_and_not_a_code(tmp_path):
+    """The data file is read back with a blank cell as missing, so a code row
+    for one can match no value, and the specification refuses a row with neither
+    a ``code_value`` nor a ``vocabulary_iri`` (hub item B-463).
+    """
+    assert code_list_values(pd.Series([" ", ""])) == []
+    assert code_list_values(pd.Series(["", "weir ", " ", "weir "])) == ["weir "]
+    assert infer_column_role("SURVEY_WAVE", pd.Series(["", " "])) != "categorical"
+
+    root = tmp_path / "blank-sdp"
+    frame = pd.DataFrame(
+        {
+            "year": range(2001, 2005),
+            "gear": ["weir", "", "seine", " "],
+            "note": [""] * 4,
+        }
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        create_sdp(
+            frame,
+            path=str(root),
+            dataset_id="blank-demo",
+            table_id="catch",
+            seed_semantics=False,
+            check_updates=False,
+        )
+        got = _codes_rows_off_categorical(root)
+        assert got["codes"]["code_value"].tolist() == ["weir", "seine"]
+        assert got["offending"].empty
+        validate_salmon_datapackage(root)
 
 
 @pytest.mark.parametrize("token,readr_class", READR_GUESSES)

@@ -2005,9 +2005,10 @@ class KnbFullExpandedInventoryTests(unittest.TestCase):
     fixture was run through R's ``migrate_sdp_methods()``, the registry's
     procedure moved onto ``tables.csv`` with its protocol (inside the reviewed
     closure), and the era missing-value declaration was dropped the same way
-    metasalmon's own test helper dropped it at 0.2.4.
+    metasalmon's own test helper dropped it at 0.2.4. The procedure is a
+    published gcdfo method, which strict validation requires (hub item B-463).
     ``tests/data/knb/r/full`` is R main's expanded dry run over exactly that
-    tree.
+    tree, at the commit ``expected.json`` names.
 
     This is the case the smaller fixture cannot cover: with no placements and
     no structures present, dropping them from the plan is invisible.
@@ -2099,7 +2100,7 @@ class KnbFullExpandedInventoryTests(unittest.TestCase):
         ) as handle:
             text = handle.read()
         self.assertIn(
-            "https://example.org/methods/count-compilation", text
+            "https://w3id.org/gcdfo/salmon#FixedSiteCensusManual", text
         )
         self.assertIn(
             "https://example.org/protocols/count-compilation", text
