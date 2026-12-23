@@ -653,6 +653,107 @@ def test_a_cell_that_names_a_data_column_is_written_as_that_column_is(label, tmp
     assert "datapackage.json" not in warned(root)
 
 
+def write_coded(root, data, codes, name="c", dataset_id="d", value_type="string"):
+    """A package whose coded column ``name`` has the codes given, and no hand edit."""
+    write_salmon_datapackage(
+        {"t": data},
+        pd.DataFrame({"dataset_id": [dataset_id], "title": ["T"], "description": ["D"]}),
+        pd.DataFrame({"dataset_id": [dataset_id], "table_id": ["t"]}),
+        pd.DataFrame(
+            {
+                "dataset_id": dataset_id, "table_id": "t",
+                "column_name": pd.Series([name], dtype=object), "column_label": "L",
+                "column_description": "D", "column_role": "categorical",
+                "value_type": value_type, "required": False,
+            }
+        ),
+        codes=pd.DataFrame(
+            {
+                "dataset_id": dataset_id, "table_id": "t",
+                "column_name": pd.Series([name] * len(codes), dtype=object),
+                "code_value": codes, "code_label": "L",
+            }
+        ),
+        path=str(root),
+    )
+    return [row["code_value"] for row in read_rows(root, "metadata/codes.csv")]
+
+
+CODED_COLUMNS = {
+    "true_false_and_a_gap": pd.Series([True, False, None], dtype=object),
+    "boolean": pd.Series([True, False, True]),
+    "text_and_numbers": pd.Series(["GN", "TR", 1.0, 2, None], dtype=object),
+    "whole_floats_as_objects": pd.Series([1.0, 2.0, None], dtype=object),
+    "floats": pd.Series([1.0, 2.5, None]),
+    "decimals": pd.Series([Decimal("1.50"), Decimal("2.00"), None], dtype=object),
+    "categorical_floats": pd.Series(pd.Categorical([1.0, 2.0, None])),
+    "categorical_booleans": pd.Series(pd.Categorical([True, False, None])),
+    "categorical_dates": pd.Series(pd.Categorical(pd.to_datetime(["2019-01-01", None]))),
+}
+
+
+@pytest.mark.parametrize("as_objects", [False, True], ids=["unique", "objects"])
+@pytest.mark.parametrize("kind", CODED_COLUMNS)
+def test_codes_taken_from_the_data_are_written_as_the_data_is(kind, as_objects, tmp_path):
+    column = CODED_COLUMNS[kind]
+    values = pd.Series(column.dropna().unique())
+    codes = write_coded(
+        tmp_path / "package",
+        pd.DataFrame({"c": column}),
+        values.astype(object) if as_objects else values,
+    )
+    data = [row["c"] for row in read_rows(tmp_path / "package", "data/t.csv")]
+    assert set(codes) == set(data) - {""}
+    warned(tmp_path / "package")  # raises if a value has no code
+
+
+def test_the_codes_of_a_categorical_date_column_are_written_as_the_data_is(tmp_path):
+    dates = CODED_COLUMNS["categorical_dates"]
+    codes = pd.Series(dates.dropna().unique())
+    data = pd.DataFrame({"c": dates})
+    assert write_coded(tmp_path / "package", data, codes, value_type="date") == ["2019-01-01"]
+    warned(tmp_path / "package")  # raises if a value has no code
+
+
+def test_a_code_the_data_does_not_hold_yet_is_written_as_its_neighbours_are(tmp_path):
+    seen = pd.Series([True, None], dtype=object)
+    assert write_coded(tmp_path / "a", pd.DataFrame({"c": seen}), [True, False]) == ["True", "False"]
+    months = pd.Series(pd.Categorical([1.0, None], categories=[1.0, 2.0]))
+    assert write_coded(tmp_path / "b", pd.DataFrame({"c": months}), [1.0, 2.0]) == ["1.0", "2.0"]
+    # Codes that are text already are the caller's own spelling.
+    text = pd.DataFrame({"c": pd.Series(["TRUE", "1"])})
+    assert write_coded(tmp_path / "c", text, ["TRUE", "1"]) == ["TRUE", "1"]
+
+
+@pytest.mark.parametrize(
+    "value_type, held, written",
+    [("boolean", [True, False], ["TRUE", "FALSE"]), ("integer", [1.0, 2.0], ["1", "2"])],
+)
+def test_a_code_of_a_typed_column_is_written_as_its_type_is(value_type, held, written, tmp_path):
+    # Compared by value, and as this text where the column holds procedures.
+    column = pd.Series([*held, None], dtype=object)
+    root = tmp_path / "package"
+    assert write_coded(root, pd.DataFrame({"c": column}), held, value_type=value_type) == written
+    warned(root)  # raises if a value has no code
+
+
+@pytest.mark.parametrize("label", [2019, 2019.0, True], ids=["int", "float", "bool"])
+def test_codes_name_their_column_as_the_data_file_does(label, tmp_path):
+    root = tmp_path / "package"
+    data = pd.DataFrame([["x"], ["y"]], columns=pd.Index([label], dtype=object))
+    write_coded(root, data, ["x", "y"], name=label)
+    assert {row["column_name"] for row in read_rows(root, "metadata/codes.csv")} == {str(label)}
+    warned(root)  # raises if a value has no code
+
+
+@pytest.mark.parametrize("missing", [None, float("nan")], ids=["None", "NaN"])
+def test_a_package_with_no_dataset_id_is_written_and_validation_reports_it(missing, tmp_path):
+    root = tmp_path / "package"
+    write_coded(root, pd.DataFrame({"c": ["x"]}), ["x"], dataset_id=missing)
+    assert read_descriptor(root)["name"] == ""
+    assert "dataset_id" in str(refusal(root))
+
+
 def test_a_number_an_earlier_version_wrote_as_2019_0_still_agrees(tmp_path):
     # Up to 0.6.3 a float cell was 2019.0 in both files, and a boolean was
     # ``True`` in the CSV.
