@@ -92,7 +92,8 @@ Review the metadata in this order:
    `metadata/column_dictionary.csv`.
 3. Confirm controlled values and IRIs in `metadata/codes.csv`.
 4. Replace every `MISSING` placeholder and `REVIEW:` IRI.
-5. Run strict validation.
+5. [Rewrite the package](guides/edh-validation.qmd#rewrite-the-package), so that `datapackage.json` agrees with the CSVs you edited.
+6. Run strict validation.
 
 ```python
 from metasalmonpy import validate_salmon_datapackage
@@ -101,7 +102,7 @@ result = validate_salmon_datapackage(path, require_iris=True)
 print(result)
 ```
 
-Strict validation fails while unresolved review markers remain. This protects
+Strict validation fails while unresolved review markers remain, and while `datapackage.json` disagrees with the CSVs. This protects
 the boundary between machine suggestions and curator-approved metadata.
 
 ## Read the package

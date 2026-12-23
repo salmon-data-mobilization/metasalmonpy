@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+* **`validate_salmon_datapackage()` checks every rule the specification declares** (hub item B-463, the metasalmonpy half of metasalmon's B-48, metasalmon pull request #312). It now runs one check for each rule id in the bundled `sdp.rules.yaml`, read without PyYAML. An error from a rule carries the rule's id in its `sdp_rule_ids` attribute. The exception types do not change. A package that passed before can now be refused:
+
+  - A dictionary with a `categorical` column needs a `metadata/codes.csv`.
+  - A `codes.csv` row needs a `code_value`, or a `vocabulary_iri`. `create_sdp()` wrote rows with neither for blank text, up to 0.6.3: delete such a row.
+  - A `tables.csv` `file_name` must stay inside the package. An absolute path, a `..` segment, a URL or a link that leads outside is refused. `read_salmon_datapackage()` no longer reads the file at an absolute path.
+  - `datapackage.json` must agree with the metadata CSVs. A difference is a warning, and an error under `require_iris=True`. After you edit the CSVs by hand, read the package with `read_salmon_datapackage()` and write it back with `write_salmon_datapackage(overwrite=True)`. If the writer cannot write your license, the message names what it accepts: CC-BY-4.0, MIT, Open Government Licence - Canada, or a URL. `apply_sdp_semantics()` and the `set_sdp_*()` functions already keep the two in step.
+  - A table's `method_iri`, and each `term_iri` in a `sosa:usedProcedure` code column, must reach a resource typed `sosa:Procedure` by zero or more `skos:broader` steps in the published `smn` or `gcdfo`. A path through an OWL class does not count, and neither does a Hyatt estimate type. The three failures have their own messages: the term is absent from its vocabulary, it reaches no procedure, or it was not checked. The first two are errors. The third is a warning, and an error under `require_iris=True`.
+  - A `method_iri` value in `column_dictionary.csv` is refused, because nothing reads it there. `migrate_sdp_methods()` moves it.
+  - A `statistical_modifier_iri` in `smn` or `gcdfo` must reach an `iop:StatisticalModifier` the same way, and one that was not checked because the vocabulary could not be read is an error under `require_iris=True`. One from another vocabulary is reported as not checked and accepted.
+
+  Validating a package that names a method or a statistical modifier now reads those vocabularies from w3id.org, once per session. If one cannot be read, the next validation tries again, and an address that does not answer is given ten seconds. `write_eml_from_sdp()` and `publish_sdp_to_knb()` run strict validation, so they need that connection too, and they refuse a method outside `smn` and `gcdfo`. A `protocol_iri` outside the two is still accepted, with a warning that it was not checked.
+
+  No shape of `datapackage.json` now stops validation with an `AttributeError` or a `TypeError`. metasalmon still stops on a few that this package reports as a warning (PARITY.md row 67).
+
+* `write_salmon_datapackage(overwrite=True)` keeps the declaration of the observation structures in `datapackage.json` (hub item B-463, the metasalmonpy half of metasalmon's B-48). It kept the files under `metadata/structure/` and dropped their declaration, so `validate_salmon_datapackage()` then refused the package. A rewrite also repairs a package that lost the declaration this way. The rewrite now keeps the top-level keys that you added to `datapackage.json`, such as `sources`, unless `dataset.csv` has a value in a column of that name or the old file describes another dataset, which gives a warning. A `resources` entry that is not a table is still left out, now with a warning, because the SDP profile accepts only tables there. If the old `datapackage.json` cannot be read, a warning says that your additions are lost. `prune=True` still removes everything.
+
+* `create_sdp()` no longer writes a `codes.csv` row for blank text (hub item B-463, the metasalmonpy half of metasalmon's B-48). An empty string in a text column became a code with no value. A text column with only blank cells is now an `attribute`, not `categorical`.
+
+* `read_salmon_datapackage()` reads the creator, the contact and the license from `datapackage.json` when the package has no metadata CSVs (hub item B-463). It read only a top-level `creator` and `license`, which the writer does not write. metasalmon already read them.
+
 * **metasalmonpy is licensed under CC BY 4.0 and has a `CITATION.cff`** (hub item B-459). Releases up to 0.6.3 carried no licence file and no licence in `pyproject.toml`. `LICENSE.md` now holds the CC BY 4.0 legal code, identical to metasalmon's, and `pyproject.toml` declares `CC-BY-4.0`, so the sdist and the wheel carry the licence. Building from source now needs setuptools 77 or later, the first that reads that declaration. `CITATION.cff` gives the title, author, abstract, keywords and licence that GitHub's citation box and a Zenodo archive of a release read; it has no version field, so the version stays where it is kept now. Not a behavioural change: metasalmon took the same licence and citation file in its 0.6.3 (metasalmon pull request #298).
 
 ## 0.6.3

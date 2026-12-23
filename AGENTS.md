@@ -436,8 +436,8 @@ Because most local environments have the extras installed,
 `sys.meta_path`, so the property fails locally too rather than only in CI. When you add a reader to a shared helper, check what
 calls it before assuming the helper is where it belongs (PARITY.md rows 30
 and 34). The SDP schema bundle is the live example: `write_salmon_datapackage()`
-loads it on the core path, so `sdp_schema` reads `sdp.rules.yaml` with a
-top-level-scalar scan rather than PyYAML.
+loads it on the core path, and validation reads the rule ids from it, so
+`sdp_schema` reads `sdp.rules.yaml` with a line scan rather than PyYAML.
 
 ## Platform determinism
 

@@ -514,7 +514,7 @@ way") and this package moved. See PARITY.md row 57.
 ## The spreadsheet fallback {#the-spreadsheet-fallback}
 
 Editing `metadata/*.csv` in a spreadsheet still works and is still supported.
-Save the files back as CSV and reload with `read_salmon_datapackage()`.
+Save the files back as CSV, then [rewrite the package](edh-validation.qmd#rewrite-the-package) so that `datapackage.json` agrees with them before you validate it.
 
 It is the fallback for one reason: the only record of a decision made that way
 is the mutated CSV. There is nothing saying which candidates were considered, on
@@ -522,7 +522,7 @@ what evidence the chosen one won, or that a slot was left blank deliberately —
 which makes it the one unreproducible link in a chain that is otherwise
 byte-reproducible, C-collated, hash-verified and guarded. `apply_sdp_semantics()`
 and the `set_sdp_*()` setters write straight into the package, so with them there
-is nothing to save or reload either.
+is nothing to save or rewrite either.
 
 `README-review.txt` in the package folder carries the same checklist, and
 `metadata/column_dictionary.csv` is a reasonable `context_files` input to

@@ -25,7 +25,39 @@ report = validate_salmon_datapackage(
 
 Strict validation rejects unresolved `REVIEW:` markers, missing required
 metadata, broken dataset/table/column relationships, and invalid semantic IRI
-forms.
+forms. In both modes, validation checks every rule that the Salmon Data Package specification declares in `sdp.rules.yaml`, and an error from one carries the rule's id in its `sdp_rule_ids` attribute.
+
+### Rewrite the package after editing the CSVs {#rewrite-the-package}
+
+`datapackage.json` repeats part of the metadata, and it still holds the values from before you edited the CSVs. Strict validation refuses a package whose `datapackage.json` disagrees with its CSVs, so rewrite the package first:
+
+```python
+from metasalmonpy import read_salmon_datapackage, write_salmon_datapackage
+
+pkg = read_salmon_datapackage("survey-sdp")
+write_salmon_datapackage(
+    pkg["resources"], pkg["dataset"], pkg["tables"], pkg["dictionary"],
+    codes=pkg["codes"],
+    path="survey-sdp",
+    overwrite=True,
+)
+```
+
+This replaces only the files the writer owns: the metadata CSVs, `datapackage.json` and the data files. Your observation structures, EML sidecar, SSSOM mappings and review notes stay, and so do the top-level keys you added to `datapackage.json` (such as `sources`), unless `dataset.csv` has a value in a column of that name. Anything you added inside `contributors`, `licenses` or a table's own entry is rebuilt from the CSVs. An entry you added to `resources` that is not a table is left out with a warning, because the SDP profile accepts only tables there. If you broke the JSON when you edited the file, correct it before you rewrite, or your additions are lost. The data files are written again from the values Python read, so `40.0` can become `40`, and a fraction of a second in a datetime is dropped. If their exact text matters, copy the files under `data/` first and put them back afterwards.
+
+You can skip the rewrite if you made every change with `apply_sdp_semantics()` and the `set_sdp_*()` functions, which keep `datapackage.json` in step.
+
+### Methods are checked against the published vocabularies
+
+A table's `method_iri`, and the `term_iri` of every code in a `sosa:usedProcedure` column, must name a method that the Salmon Domain Ontology (`smn`) or the DFO Salmon Ontology (`gcdfo`) declares. Validation reads the published vocabulary, so it needs a network connection, and follows `skos:broader` from the term up to something typed `sosa:Procedure`. It reports three different problems:
+
+| Message | What it means | What to do |
+|---|---|---|
+| `is absent` | The vocabulary was read and does not contain the IRI | Correct the IRI |
+| `is unreachable` | The IRI exists and is not a kind of procedure | Choose a method term |
+| `was not checked` | The vocabulary could not be read, or is not one metasalmonpy reads | Try again online, or use an `smn` or `gcdfo` method |
+
+The first two are errors. The third is a warning, and an error under `require_iris=True`. A `protocol_iri` is a citation and not a vocabulary term, so validation reports a protocol outside `smn` and `gcdfo` as not checked and accepts it.
 
 For an in-memory dictionary, `validate_semantics()` returns normalized
 dictionary data plus separate issue and gap tables:

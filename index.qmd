@@ -39,7 +39,7 @@ validate_salmon_datapackage(package_path)
 
 ::: {.callout-important}
 Generated metadata is review-ready, not publication-ready. Replace all
-`MISSING` values and every `REVIEW:` IRI, then run strict validation with
+`MISSING` values and every `REVIEW:` IRI, [rewrite the package](guides/edh-validation.qmd#rewrite-the-package) if you edited the CSVs by hand, then run strict validation with
 `require_iris=True`.
 :::
 
