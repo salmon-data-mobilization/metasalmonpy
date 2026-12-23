@@ -336,8 +336,8 @@ class SssomMappingSet:
 
 
 def _is_missing(value: object) -> bool:
-    """True for None/NaN cell values (the R ``NA`` analogue)."""
-    return value is None or (isinstance(value, float) and value != value) or value is pd.NA
+    """True for a value pandas counts as missing (the R ``NA`` analogue)."""
+    return pd.api.types.is_scalar(value) and bool(pd.isna(value))
 
 
 def _cell(value: object) -> Optional[str]:
@@ -1280,6 +1280,11 @@ def _input_sets(mapping_sets: object) -> List[SssomMappingSet]:
 # * mappings sorted on all their slots in slot order, with a missing value
 #   as the empty string it is written as, so it sorts first.
 #
+# One rule is from the same file's "Mappings block" section (hub B-453, the
+# mirror half of metasalmon's B-452): "If none of the mappings in a set has a
+# value for a given slot, that slot SHOULD be skipped", so an optional column
+# that no row fills is left out.
+#
 # Not applied: condensation of a mapping slot into the set, because it is the
 # inverse of propagation, which this profile does not do; and the
 # extension-slot rules, because this profile supports no extension slots.
@@ -1450,10 +1455,11 @@ def _canonical_bytes(mapping_set: SssomMappingSet) -> bytes:
     metadata comments in MappingSet slot order with no space after ``#`` and
     scalars plain unless a YAML reader would type them, ``curie_map`` holding
     only the used, non-built-in prefixes sorted by name (and left out when
-    empty), a multivalued slot as a block sequence, canonical column order,
-    ``double`` slots rounded to three decimals, cells quoted only when they
-    contain a double quote, and rows sorted as tuples of their written
-    values (a missing value is the empty string, so it sorts first).
+    empty), a multivalued slot as a block sequence, canonical column order, no
+    optional column that every row leaves empty, ``double`` slots rounded to
+    three decimals, cells quoted only when they contain a double quote, and
+    rows sorted as tuples of their written values (a missing value is the
+    empty string, so it sorts first).
     ``sorted()`` on ``str`` matches R's radix (C-locale) order because UTF-8
     byte order equals code-point order.
 
@@ -1506,6 +1512,14 @@ def _canonical_bytes(mapping_set: SssomMappingSet) -> bytes:
         name: ["" if value is None else value for value in values]
         for name, values in cells.items()
     }
+    # Read off ``cells``, the text the rows are written from, never off the raw
+    # cells: a value is empty exactly when it is written as nothing. A set with
+    # no rows therefore keeps the required columns alone. The sort does not
+    # depend on this, because a column that is empty in every row cannot order
+    # two rows.
+    columns = [
+        name for name in columns if name in _REQUIRED_COLUMNS or any(cells[name])
+    ]
     row_count = len(mapping_set.mappings)
     order = sorted(
         range(row_count),
@@ -1607,8 +1621,10 @@ def write_sdp_sssom(
     source versions, licenses, and writer provenance in
     ``metadata/semantic/mapping-sets.json``. Each mapping set is written in
     the canonical SSSOM/TSV format, byte for byte as metasalmon writes it, so
-    bytes and manifest ordering are deterministic. This function does not
-    turn semantic suggestions or variable decompositions into mappings;
+    bytes and manifest ordering are deterministic. An optional mapping column
+    that no row fills is left out, so the same mappings have the same bytes
+    and hash whether or not the input carried the column. This function does
+    not turn semantic suggestions or variable decompositions into mappings;
     ``mapping_sets=None`` is therefore a no-op.
 
     Parameters
