@@ -109,6 +109,31 @@ class TermSearchTests(unittest.TestCase):
         self.assertIn("score", res.columns)
         self.assertIn("agreement_sources", res.columns)
 
+    def test_a_text_backend_score_counts_as_its_number(self):
+        """A JSON fixture can spell the score ``"30"``; metasalmon reads it as 30."""
+
+        def case(score):
+            row = {"label": "Stock", "source": "ols", "ontology": "o1", "match_type": ""}
+            return {
+                "case_id": "c",
+                "query": "stock",
+                "expected": {"top": {"candidate_id": "b"}},
+                "candidates": [
+                    {**row, "candidate_id": "a", "iri": "https://ex/a", "definition": ""},
+                    {
+                        **row,
+                        "candidate_id": "b",
+                        "iri": "https://ex/b",
+                        "definition": "",
+                        "backend_score": score,
+                    },
+                ],
+            }
+
+        for score, top1 in ((30, 1.0), ("30", 1.0), ("", 0.0), ("high", 0.0)):
+            result = ts.benchmark_term_ranking_fixtures(fixture_path_override=[case(score)])
+            self.assertEqual(result["summary"]["top1_accuracy"].iloc[0], top1, score)
+
     def test_score_and_rank_terms_uses_label_overlap(self):
         df = pd.DataFrame(
             {

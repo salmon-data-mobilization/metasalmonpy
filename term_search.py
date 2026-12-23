@@ -1554,7 +1554,7 @@ def _score_and_rank_terms(df: pd.DataFrame, role, vocab_tbl: pd.DataFrame, query
     # How well an smn or gcdfo term matched a query for a count of fish. No
     # other search sets it.
     if "backend_score" in df.columns:
-        df["score"] += df["backend_score"].fillna(0)
+        df["score"] += pd.to_numeric(df["backend_score"], errors="coerce").fillna(0)
 
     query_tokens: List[str] = []
     if query:
@@ -1768,7 +1768,7 @@ def find_terms(
         quantity in smn, such as ``smn:CatchAbundance``, but smn's length
         measurements, such as ``smn:TotalLengthMeasurement``, are found as both.
         A gcdfo mortality, exploitation or survival is found as a ``"variable"``
-        only when the query names one.
+        only when the query names one and no count or abundance.
     sources
         Sources to search, or ``None`` (the default) for
         ``sources_for_role(role)``; with no role that is
