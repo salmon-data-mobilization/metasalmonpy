@@ -22,7 +22,6 @@ path and lxml is in the ``[eml]`` extra.
 from __future__ import annotations
 
 import re
-import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
@@ -48,6 +47,7 @@ from .term_search import (
     _SMN_ROOT_FALLBACK_URLS,
     _SMN_ROOT_URL,
     _cached_term_index,
+    _vocabulary_session_cache_dir,
 )
 from .term_search_smn import _OWL_NS, _RDF_NS, _RDFS_NS, _SKOS_NS
 from .text_safety import redact_secrets
@@ -124,24 +124,25 @@ def _read_vocabulary_graph(path) -> dict:
 def _vocabulary_graph(vocabulary: str) -> dict:
     """One published vocabulary, read once per session.
 
-    Ten seconds for each address, where a search waits 30: a network that
-    accepts a connection and then sends nothing costs the whole timeout at up to
-    three addresses, on every validation, because only a success is cached. The
-    larger file is 42 kB compressed, so a slow link still has time for it.
+    Ten seconds for each connection and each wait for bytes, where a search waits
+    30. A network that never answers costs that on every validation, because only
+    a success is cached, and ``requests`` starts it again for every IP address of
+    a host and every redirect. Where packets are dropped, gcdfo's three addresses
+    take a minute over IPv4 alone. The larger file is 42 kB compressed, so a slow
+    link still has time for it.
     """
     url, fallback_urls, _ = _SHARED_VOCABULARIES[vocabulary]
 
     def resolve() -> dict:
-        with tempfile.TemporaryDirectory(prefix="metasalmonpy-vocabulary-") as directory:
-            return _read_vocabulary_graph(
-                fetch_salmon_ontology(
-                    url=url,
-                    accept=_RDFXML_ACCEPT,
-                    cache_dir=directory,
-                    fallback_urls=list(fallback_urls),
-                    timeout_seconds=10,
-                )
+        return _read_vocabulary_graph(
+            fetch_salmon_ontology(
+                url=url,
+                accept=_RDFXML_ACCEPT,
+                cache_dir=_vocabulary_session_cache_dir(),
+                fallback_urls=list(fallback_urls),
+                timeout_seconds=10,
             )
+        )
 
     return _cached_term_index(_vocabulary_graph_caches[vocabulary], False, resolve)
 

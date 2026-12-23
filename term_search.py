@@ -27,6 +27,7 @@ try:
 except ImportError as exc:  # pragma: no cover - import guard
     raise ImportError("metasalmonpy requires requests; install via `pip install requests`.") from exc
 
+from .ontology_fetch import _cache_entry, _store
 from .ontology_release import (
     _RELEASE_REGISTRY,
     OntologyReleaseError,
@@ -709,10 +710,10 @@ def _fetch_ontology_text(
     """
     Fetch one ontology document and return its text.
 
-    A pure function of the source URL(s): no caching happens here, so a
-    session cache can wrap it later (metasalmon 0.2.2 parity) without a
-    behaviour change. Raises ``RuntimeError`` when every URL fails or the
-    body is empty — a failed lookup must never masquerade as an empty index.
+    Always from the network. An RDF/XML answer is also kept in
+    ``_vocabulary_session_cache_dir()``, for validation. Raises
+    ``RuntimeError`` when every URL fails or the body is empty — a failed
+    lookup must never masquerade as an empty index.
     """
     urls = [url, *fallback_urls]
     last_error: Optional[str] = None
@@ -728,6 +729,12 @@ def _fetch_ontology_text(
             continue
         if response.status_code == 200:
             if response.text.strip():
+                if accept == _RDFXML_ACCEPT:
+                    try:
+                        entry = _cache_entry(_vocabulary_session_cache_dir(), attempt_url, accept)
+                        _store(entry, response.content, response.headers)
+                    except OSError:
+                        pass  # The search has its answer; only the copy is lost.
                 return response.text
             last_error = "empty response body"
         else:
@@ -1074,9 +1081,9 @@ _RELEASE_RECORD_COLUMNS = (
 # however many searches pin it.
 _release_index_cache: Dict[str, dict] = {}
 
-# Where `find_terms()` downloads a remote release: a directory of this process's
-# own, made on first use and removed at exit, as metasalmon downloads into the
-# R session's `tempdir()`.
+# Where `find_terms()` downloads a remote release, and where the latest smn and
+# gcdfo are kept: a directory of this process's own, made on first use and
+# removed at exit, as metasalmon downloads into the R session's `tempdir()`.
 _release_session_root: Optional[str] = None
 _release_session_lock = threading.Lock()
 
@@ -1088,6 +1095,17 @@ def _release_session_cache_root() -> str:
             _release_session_root = tempfile.mkdtemp(prefix="metasalmonpy-ontology-releases-")
             atexit.register(shutil.rmtree, _release_session_root, True)
         return _release_session_root
+
+
+def _vocabulary_session_cache_dir() -> str:
+    """Where a search and validation share the RDF/XML of the latest smn and gcdfo.
+
+    As metasalmon's ``.ms_vocabulary_cache_dir()``. One directory serves both:
+    ``fetch_salmon_ontology()`` names a copy by its URL.
+    """
+    directory = os.path.join(_release_session_cache_root(), "latest")
+    os.makedirs(directory, exist_ok=True)
+    return directory
 
 
 def _release_term_index(pin: dict, cache_root: str, timeout_seconds: float = 30) -> tuple:

@@ -17,14 +17,18 @@ vendored byte for byte from the specification.
 from __future__ import annotations
 
 import copy
+import datetime
 import json
 import os
 import re
 import shutil
 import warnings
+from decimal import Decimal
 
+import numpy as np
 import pandas as pd
 import pytest
+import requests
 
 from metasalmonpy import (
     read_salmon_datapackage,
@@ -32,18 +36,22 @@ from metasalmonpy import (
     sdp_schema,
     set_sdp_dataset,
     write_salmon_datapackage,
+    write_sdp_observation_structures,
 )
 from sdp_rule_packages import (
     COMPONENTS_CSV,
+    component_rows,
     conforming_package,
     data_resource,
     edit_csv,
     edit_descriptor,
     gcdfo,
     read_descriptor,
+    read_rows,
     refusal,
     set_cell,
     smn,
+    structure_rows,
     warned,
     write_back,
 )
@@ -79,6 +87,11 @@ def test_the_scan_returns_the_ids_pyyaml_returns():
         "version: 1\n",
         "rules: []\n",
         "rules:\nother: 1\n",
+        "rules: # the checks\n- id: one\n",
+        "rules: [] # none\n",
+        # A sequence under a key, at the depth of the key.
+        "rules:\n- id: one\n  tags:\n  - id: not_a_rule\n    note: x\n  - plain\n"
+        "  severity: error\n- tags:\n  - a\n  id: two\n",
     ],
 )
 def test_the_scan_reads_other_layouts_as_pyyaml_does(text):
@@ -229,6 +242,66 @@ def test_a_schema_that_declares_no_rules_is_not_a_clean_validation(tmp_path, mon
     assert "declares no rules" in warned(root)
 
 
+@pytest.fixture
+def selected_schema(monkeypatch):
+    """Another schema bundle, selected by URL, with one file of it replaced."""
+
+    def select(path=None, content=None):
+        def fetch(base_url, wanted, timeout):
+            if wanted != path:
+                return sdp_schema.vendored_path(wanted).read_text(encoding="utf-8")
+            if isinstance(content, Exception):
+                raise content
+            return content
+
+        monkeypatch.setattr(sdp_schema, "_fetch_text", fetch)
+        sdp_schema.set_sdp_schema_source("auto")
+        sdp_schema.set_sdp_schema_base_url("https://example.org/sdp")
+
+    yield select
+    sdp_schema.set_sdp_schema_base_url(None)
+
+
+def test_a_selected_schema_with_a_rule_nothing_checks_is_reported(selected_schema, tmp_path):
+    root = conforming_package(tmp_path)
+    rules = RULES_FILE.read_text(encoding="utf-8").replace("\nrules:\n", "\nrules: # the checks\n")
+    item = re.search(r"^ *- id:", rules, re.MULTILINE).group()
+    selected_schema(sdp_schema.SDP_RULES_PATH, f"{rules.rstrip()}\n{item} brand_new_rule\n")
+    assert "does not check: brand_new_rule" in warned(root)
+    assert rule_ids(refusal(root)) == ["brand_new_rule"]
+
+
+@pytest.mark.parametrize(
+    "path, content",
+    [
+        (sdp_schema.SDP_RULES_PATH, None),
+        (sdp_schema.SDP_PROFILE_PATH, "<html>not the profile</html>"),
+        (sdp_schema.SDP_PROFILE_PATH, '{"$id": "https://example.org/another"}'),
+    ],
+    ids=["flow style rules", "not JSON", "inconsistent"],
+)
+def test_a_selected_schema_that_cannot_be_understood_is_reported(
+    path, content, selected_schema, tmp_path
+):
+    root = conforming_package(tmp_path)
+    if content is None:
+        head = RULES_FILE.read_text(encoding="utf-8").split("\nrules:\n")[0]
+        content = head + "\nrules: [{id: brand_new_rule}]\n"
+    selected_schema(path, content)
+    message = warned(root)
+    assert "could not be understood" in message
+    assert "bundled with metasalmonpy" in message
+    assert "could not be understood" in str(refusal(root))
+
+
+def test_a_selected_schema_that_cannot_be_reached_is_replaced_by_the_bundled_one(
+    selected_schema, tmp_path
+):
+    root = conforming_package(tmp_path)
+    selected_schema(sdp_schema.SDP_RULES_PATH, requests.ConnectionError("no route to host"))
+    assert warned(root, require_iris=True) == ""
+
+
 @pytest.mark.parametrize(
     "rule_id",
     [
@@ -254,6 +327,48 @@ def test_a_codes_row_with_no_value_says_what_to_do_about_it(tmp_path):
     assert refusal(root) is None
 
 
+def test_a_boolean_column_of_procedures_is_matched_to_the_codes_as_written(tmp_path):
+    # The data file holds TRUE and FALSE, and so do the codes.
+    codes = {"mark_recapture": "TRUE", "expanded_count": "FALSE"}
+    root = conforming_package(tmp_path)
+
+    def coded(field):
+        return lambda rows: [{**row, field: codes[row[field]]} for row in rows]
+
+    edit_csv(root, "metadata/codes.csv", coded("code_value"))
+    edit_csv(root, "data/stock_recruit.csv", coded("estimate_method"))
+    set_cell(
+        root, "metadata/column_dictionary.csv", "value_type", "boolean",
+        column_name="estimate_method",
+    )
+    write_back(root)
+    assert warned(root, require_iris=True) == ""
+    set_cell(root, "metadata/codes.csv", "code_value", "True", code_value="TRUE")
+    assert "unregistered code(s) TRUE" in str(refusal(root))
+
+
+def test_a_column_is_bound_at_most_once_in_a_structure(tmp_path):
+    root = conforming_package(tmp_path)
+    set_cell(
+        root, COMPONENTS_CSV, "column_name", "stock_id",
+        observation_structure_id="total_spawners_by_brood", component_order="2",
+    )
+    error = refusal(root)
+    assert rule_ids(error) == ["observation_component_order"]
+    assert "bound at most once" in str(error)
+
+
+def test_a_structure_cannot_bind_a_column_the_data_file_lacks(tmp_path):
+    # Validation reports the header first, so the structure writer shows it.
+    root = conforming_package(tmp_path, structures=False)
+    edit_csv(
+        root, "data/stock_recruit.csv",
+        lambda rows: [{key: row[key] for key in row if key != "age"} for row in rows],
+    )
+    with pytest.raises(ValueError, match="has no column age, which an observation component"):
+        write_sdp_observation_structures(root, structure_rows(), component_rows())
+
+
 def test_a_blank_code_value_beside_a_vocabulary_iri_is_a_reference(tmp_path):
     root = conforming_package(tmp_path)
     reference = {"code_value": "", "vocabulary_iri": "https://w3id.org/gcdfo/salmon"}
@@ -272,6 +387,8 @@ def test_a_blank_code_value_beside_a_vocabulary_iri_is_a_reference(tmp_path):
         "data\\stock_recruit.csv",
         "data/../../outside.csv",
         "data",
+        "data/stock_recruit.csv/",
+        "data/" + "a" * 300 + ".csv",
         # The reader finds this one under data/. The rule asks for the path.
         "stock_recruit.csv",
     ],
@@ -279,7 +396,28 @@ def test_a_blank_code_value_beside_a_vocabulary_iri_is_a_reference(tmp_path):
 def test_a_table_path_must_name_a_file_inside_the_package(file_name, tmp_path):
     root = conforming_package(tmp_path, structures=False)
     set_cell(root, "metadata/tables.csv", "file_name", file_name)
-    assert rule_ids(refusal(root)) == ["table_file_paths_exist"]
+    for require_iris in (False, True):
+        assert rule_ids(refusal(root, require_iris)) == ["table_file_paths_exist"]
+
+
+def test_a_bare_file_name_is_refused_with_the_path_to_write(tmp_path):
+    root = conforming_package(tmp_path, structures=False)
+    set_cell(root, "metadata/tables.csv", "file_name", "stock_recruit.csv")
+    message = str(refusal(root, require_iris=False))
+    assert "the file is at 'data/stock_recruit.csv', and file_name must give that path" in message
+    assert "could not be loaded" not in message
+    write_back(root)
+    assert refusal(root) is None
+
+
+@pytest.mark.parametrize("content", ["", "\n"], ids=["no bytes", "a newline"])
+def test_an_empty_data_file_is_reported_by_the_header_rule(content, tmp_path):
+    root = conforming_package(tmp_path, structures=False)
+    (root / "data" / "stock_recruit.csv").write_text(content)
+    for require_iris in (False, True):
+        error = refusal(root, require_iris)
+        assert rule_ids(error) == ["column_dictionary_matches_data_headers"]
+        assert "Table 'stock_recruit' is missing dictionary columns in data: stock_id" in str(error)
 
 
 def test_a_link_is_judged_by_where_it_leads(tmp_path):
@@ -328,16 +466,30 @@ def _without_codes(descriptor):
     descriptor["resources"] = [r for r in descriptor["resources"] if r["name"] != "sdp_codes"]
 
 
+def _fields_by_name(descriptor):
+    schema = data_resource(descriptor)["schema"]
+    schema["fields"] = {field["name"]: field for field in schema["fields"]}
+
+
 DRIFTS = {
     "id": lambda d: d.update(id="another-dataset"),
     "license": lambda d: d["licenses"][0].update(name="MIT"),
     "contributor": lambda d: d["contributors"][0].update(title="Somebody else"),
     "contact": lambda d: d["contributors"][1].pop("email"),
     "resource": lambda d: d["resources"].remove(data_resource(d)),
+    "resource_name": lambda d: data_resource(d).update(name="another_table"),
+    "resource_title": lambda d: data_resource(d).update(title="Another title"),
+    "resource_description": lambda d: data_resource(d).update(description="Another"),
+    # The package has no primary key.
+    "primary_key": lambda d: data_resource(d)["schema"].update(primaryKey="stock_id"),
+    "bare_number": lambda d: d["resources"].append(1),
+    "bare_text": lambda d: d["resources"].append("notes"),
+    "bare_boolean": lambda d: d["resources"].append(True),
     "path": lambda d: data_resource(d).update(path="data/other.csv"),
     "metadata": _without_codes,
     "undeclared": _undeclared,
     "order": lambda d: data_resource(d)["schema"]["fields"].reverse(),
+    "fields_by_name": _fields_by_name,
     "type": lambda d: _field(d, 1).update(type="string"),
     "required": lambda d: _field(d, 1).pop("constraints"),
     "unit": lambda d: _field(d, 4).update(unit_iri="https://example.org/unit"),
@@ -350,6 +502,34 @@ def test_drift_is_caught_wherever_the_descriptor_repeats_the_csvs(drift, tmp_pat
     root = edit_descriptor(conforming_package(tmp_path), DRIFTS[drift])
     assert rule_ids(refusal(root)) == ["datapackage_consistent_with_csv_metadata"]
     assert refusal(root, require_iris=False) is None
+
+
+def test_a_primary_key_is_compared_as_it_is_written(tmp_path):
+    # A Frictionless tool looks for a column with that exact name.
+    root = set_cell(
+        conforming_package(tmp_path, structures=False), "metadata/tables.csv",
+        "primary_key", "stock_id, return_year",
+    )
+    for written, agrees in (
+        (["stock_id", "return_year"], True),
+        (["stock_id ", "return_year"], False),
+        ("stock_id,return_year", False),
+        (["return_year", "stock_id"], False),
+    ):
+        edit_descriptor(root, lambda d: data_resource(d)["schema"].update(primaryKey=written))
+        assert ("primaryKey does not match" in warned(root)) is not agrees, written
+        assert (refusal(root) is None) is agrees, written
+
+
+def test_a_bare_entry_of_resources_is_reported_with_its_text(tmp_path):
+    # One appended beside the entries the package needs, which no other
+    # comparison sees. A null is no entry.
+    root = edit_descriptor(
+        conforming_package(tmp_path), lambda d: d["resources"].extend(["notes{1}", 1, None])
+    )
+    assert 'entries of resources that are not JSON objects: "notes{1}", 1.' in warned(root)
+    edit_descriptor(root, lambda d: d.update(resources=d["resources"][:-3] + [None]))
+    assert warned(root, require_iris=True) == ""
 
 
 def test_an_omission_and_an_added_key_are_not_disagreements(tmp_path):
@@ -376,6 +556,113 @@ def test_no_descriptor_is_nothing_to_disagree_with(tmp_path):
     root = conforming_package(tmp_path, structures=False)
     (root / "datapackage.json").unlink()
     assert refusal(root) is None
+
+
+# A metadata cell, what both files say about it, and what ``datapackage.json``
+# holds. metasalmon `8143c8e2` gives the same for each value R has.
+SECOND = datetime.datetime(2019, 1, 2, 3, 4, 5)
+TYPED_CELLS = {
+    "float": (2019.0, "2019", 2019),
+    "fraction": (2019.5, "2019.5", 2019.5),
+    "bool": (True, "TRUE", True),
+    "int": (2019, "2019", 2019),
+    "decimal": (Decimal("2019.0"), "2019", "2019"),
+    "numpy_float": (np.float64(2019), "2019", 2019),
+    "numpy_float32": (np.float32(2019.5), "2019.5", 2019.5),
+    "numpy_int": (np.int64(2019), "2019", 2019),
+    "numpy_bool": (np.bool_(True), "TRUE", True),
+    "numpy_datetime": (np.datetime64(SECOND), "2019-01-02T03:04:05Z", "2019-01-02T03:04:05Z"),
+    "date": (datetime.date(2019, 1, 2), "2019-01-02", "2019-01-02"),
+    "datetime": (SECOND, "2019-01-02T03:04:05Z", "2019-01-02T03:04:05Z"),
+    "timestamp": (pd.Timestamp(SECOND), "2019-01-02T03:04:05Z", "2019-01-02T03:04:05Z"),
+}
+
+
+@pytest.mark.parametrize("dtype", [object, None], ids=["object", "native"])
+@pytest.mark.parametrize("kind", TYPED_CELLS)
+def test_a_package_just_written_agrees_with_itself_whatever_its_cells_hold(kind, dtype, tmp_path):
+    value, text, held = TYPED_CELLS[kind]
+    root = tmp_path / "package"
+
+    def frame(rows, typed, **columns):
+        columns.update({name: pd.Series([value] * rows, dtype=dtype) for name in typed})
+        return pd.DataFrame(columns)
+
+    repeated = ("title", "description", "creator", "contact_name", "contact_email", "contact_org")
+    labels = ("table_label", "description")
+    fields = ("column_label", "column_description")
+    write_salmon_datapackage(
+        {value: pd.DataFrame([["a", 1.5]], columns=pd.Index([value, "count"], dtype=object))},
+        frame(1, ("dataset_id", *repeated, "temporal_start", "temporal_end"), license=["MIT"]),
+        frame(
+            1, ("dataset_id", "table_id", "primary_key", *labels),
+            file_name=["data/t.csv"], observation_unit=["Stock"],
+            observation_unit_iri=[smn("Stock")],
+        ),
+        frame(
+            2, ("dataset_id", "table_id", *fields),
+            column_name=pd.Series([value, "count"], dtype=object),
+            column_role=["identifier", "attribute"], value_type=["string", "number"],
+            required=[True, False],
+        ),
+        path=str(root),
+    )
+    for require_iris in (False, True):
+        assert warned(root, require_iris) == ""
+
+    dataset, = read_rows(root, "metadata/dataset.csv")
+    table, = read_rows(root, "metadata/tables.csv")
+    column = read_rows(root, "metadata/column_dictionary.csv")[0]
+    assert {dataset[name] for name in ("dataset_id", *repeated, "temporal_start")} == {text}
+    assert {table[name] for name in ("dataset_id", "table_id", *labels)} == {text}
+    assert {column[name] for name in fields} == {text}
+
+    descriptor = read_descriptor(root)
+    resource = descriptor["resources"][-1]
+    field = resource["schema"]["fields"][0]
+    people = [one["title"] for one in descriptor["contributors"]]
+    values = [
+        descriptor["id"], descriptor["title"], *people, resource["title"], field["description"],
+    ]
+    assert [json.dumps(one) for one in values] == [json.dumps(held)] * len(values)
+    # R makes these two text.
+    assert descriptor["temporal"] == {"start": text, "end": text}
+    assert resource["name"] == text
+
+
+@pytest.mark.parametrize("label", [2019, 2019.0], ids=["int", "float"])
+def test_a_cell_that_names_a_data_column_is_written_as_that_column_is(label, tmp_path):
+    # A gap in ``primary_key`` makes 2019 a float, and a pivot makes a float label.
+    frames = [
+        pd.DataFrame({"dataset_id": ["d"], "title": ["T"], "description": ["D"]}),
+        pd.DataFrame({"dataset_id": "d", "table_id": ["a", "b"], "primary_key": [2019.0, None]}),
+        pd.DataFrame(
+            {
+                "dataset_id": "d", "table_id": ["a", "b"], "column_name": [2019.0, "x"],
+                "column_label": "L", "column_description": "D", "column_role": "attribute",
+                "value_type": "string", "required": False,
+            }
+        ),
+    ]
+    root = tmp_path / "package"
+    data = {"a": pd.DataFrame({label: ["y"]}), "b": pd.DataFrame({"x": ["y"]})}
+    write_salmon_datapackage(data, *frames, path=str(root))
+    assert (root / "data" / "a.csv").read_text().splitlines()[0] == str(label)
+    assert read_rows(root, "metadata/tables.csv")[0]["primary_key"] == str(label)
+    assert read_rows(root, "metadata/column_dictionary.csv")[0]["column_name"] == str(label)
+    assert "datapackage.json" not in warned(root)
+
+
+def test_a_number_an_earlier_version_wrote_as_2019_0_still_agrees(tmp_path):
+    # Up to 0.6.3 a float cell was 2019.0 in both files, and a boolean was
+    # ``True`` in the CSV.
+    root = conforming_package(tmp_path)
+    set_cell(root, "metadata/dataset.csv", "temporal_start", "2019.0")
+    set_cell(root, "metadata/dataset.csv", "title", "True")
+    edit_descriptor(root, lambda d: d.update(title=True, temporal={"start": 2019.0}))
+    assert warned(root, require_iris=True) == ""
+    set_cell(root, "metadata/dataset.csv", "temporal_start", "2020.0")
+    assert "temporal.start" in str(refusal(root))
 
 
 # --- the documented way back from a hand edit ---------------------------------

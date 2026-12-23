@@ -129,9 +129,8 @@ def iso_instant_text(value: Any) -> str:
 
     * ``render_resource_frame`` -- a data resource's ``datetime64`` column and
       its object column of ``datetime`` values;
-    * ``package_io._metadata_csv_bytes`` -- every SDP metadata CSV;
-    * ``package_io._descriptor_temporal_text`` -- ``datapackage.json``'s
-      ``temporal.start`` / ``temporal.end``;
+    * ``package_io._clean`` -- every SDP metadata CSV, and what
+      ``datapackage.json`` repeats from them;
     * ``observation_structures._typed_character`` -- a typed dimension value.
 
     The spelling is **ruled, not chosen** (Brett, 2026-09-14, once for both

@@ -8,6 +8,7 @@ beside what they read: ``observation_structures``, ``dictionary`` and
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import warnings
@@ -31,6 +32,7 @@ from .package_io import (
     _license_descriptor,
     _load_descriptor,
     _metadata_path,
+    _metadata_text,
     _trimmed_unique,
     _validation_row_context,
 )
@@ -134,11 +136,16 @@ def _unsafe_table_path(root: Optional[Path], file_name: str) -> Optional[str]:
         return "is an absolute path"
     if ".." in file_name.split("/"):
         return "contains a '..' segment"
-    if root is not None and (root / file_name).exists():
+    if _is_in_package(root, file_name):
         real_root = os.path.realpath(root)
         if not os.path.realpath(root / file_name).startswith(os.path.join(real_root, "")):
             return "leads outside the package"
     return None
+
+
+def _is_in_package(root: Optional[Path], file_name: str) -> bool:
+    # Joined as text, as in R: a ``Path`` drops the slash that ends one.
+    return root is not None and os.path.exists(f"{root}/{file_name}")
 
 
 def _check_table_file_paths(context: dict) -> List[dict]:
@@ -158,13 +165,16 @@ def _check_table_file_paths(context: dict) -> List[dict]:
                 f"Table '{table_id}' file_name '{file_name}' is not a safe relative "
                 f"path: it {unsafe}."
             )
-        # The reader also looks for a bare name under ``data/``. The rule asks
-        # for the file at the path the table gives.
         elif table_id not in (package.get("resources") or {}) or (
-            root is not None and not (root / file_name).exists()
+            root is not None and not _is_in_package(root, file_name)
         ):
+            # The reader also looks for a bare name under ``data/``. The rule asks
+            # for the file at the path the table gives.
             message = (
-                f"Table '{table_id}' points to resource '{file_name}', but that "
+                f"Table '{table_id}' has file_name '{file_name}', but the file is at "
+                f"'data/{file_name}', and file_name must give that path."
+                if file_name and _is_in_package(root, f"data/{file_name}")
+                else f"Table '{table_id}' points to resource '{file_name}', but that "
                 "file could not be loaded."
             )
         else:
@@ -334,7 +344,14 @@ def _report_sdp_rule_findings(findings: Sequence[dict], require_iris: bool) -> N
 def _report_unchecked_sdp_rules(require_iris: bool) -> None:
     """A rule nothing checks is not a rule the package passed."""
     unchecked = sdp_schema._sdp_unchecked_rule_ids()
-    if not sdp_schema._sdp_rule_ids():
+    not_understood = sdp_schema._sdp_schema_not_understood()
+    if not_understood:
+        message = (
+            "The SDP schema the settings select was fetched but could not be "
+            "understood, so the package is checked against the one bundled with "
+            f"metasalmonpy: {not_understood}"
+        )
+    elif not sdp_schema._sdp_rule_ids():
         message = "The loaded SDP schema declares no rules, so none was checked."
     elif unchecked:
         message = (
@@ -396,12 +413,31 @@ def _check_descriptor_agreement(context: dict) -> List[dict]:
     package = context["package"]
     tables = package["tables"]
     resources = _descriptor_objects(descriptor.get("resources"))
-    messages = _dataset_differences(descriptor, package["dataset"].iloc[0])
+    messages = _bare_resources(descriptor.get("resources"))
+    messages += _dataset_differences(descriptor, package["dataset"].iloc[0])
     messages += _metadata_file_differences(resources, root)
     for _, table in tables.iterrows():
         messages += _table_differences(resources, table, package["dictionary"])
     messages += _undeclared_tables(resources, tables)
     return [_rule_finding(message, "strict", "disagrees") for message in messages]
+
+
+def _bare_resources(resources: object) -> List[str]:
+    """An entry of ``resources`` that is text, a number or a boolean."""
+    if isinstance(resources, dict):
+        resources = list(resources.values())
+    bare = [
+        json.dumps(entry)
+        for entry in (resources if isinstance(resources, list) else ())
+        if entry is not None and not isinstance(entry, (dict, list))
+    ]
+    if not bare:
+        return []
+    return [
+        f"datapackage.json has {'an entry' if len(bare) == 1 else 'entries'} of resources "
+        f"that {'is not a JSON object' if len(bare) == 1 else 'are not JSON objects'}: "
+        f"{', '.join(bare)}."
+    ]
 
 
 def _dataset_differences(descriptor: dict, dataset: pd.Series) -> List[str]:
@@ -520,10 +556,12 @@ def _table_differences(
         add("primaryKey does not match metadata/tables.csv primary_key.")
 
     rows = dictionary.loc[[value == table_id for value in dictionary["table_id"].map(str)]]
-    fields = _descriptor_objects(schema.get("fields"))
-    if [_descriptor_text(field.get("name")) for field in fields] != [
-        scalar_text(value) for value in rows["column_name"]
-    ]:
+    # An object here is not a list of fields, whatever its values are.
+    fields = schema.get("fields")
+    fields = _descriptor_objects(fields) if isinstance(fields, list) else []
+    if len(fields) != len(rows) or not all(
+        map(_descriptor_same, (field.get("name") for field in fields), rows["column_name"])
+    ):
         add("does not list the columns of metadata/column_dictionary.csv in its order.")
         return messages
     for field, (_, row) in zip(fields, rows.iterrows()):
@@ -547,12 +585,15 @@ def _table_differences(
 
 
 def _key_columns(value: object) -> List[str]:
-    """A primary key as column names, whatever shape it is written in."""
+    """A primary key as column names, whatever shape it is written in.
+
+    Untrimmed: ``" site "`` names a column no data file has.
+    """
     if isinstance(value, dict):
         value = list(value.values())
     if isinstance(value, list):
         return [column for item in value for column in _key_columns(item)]
-    return [] if value is None else [_descriptor_text(value) or ""]
+    return [] if value is None else [_metadata_text(value)]
 
 
 def _undeclared_tables(resources: List[dict], tables: pd.DataFrame) -> List[str]:

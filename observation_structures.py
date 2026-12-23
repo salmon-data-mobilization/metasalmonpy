@@ -568,7 +568,7 @@ def _typed_character(value: object) -> str:
     require, and a tz-aware instant is folded into UTC rather than rendered in
     its own offset.
     """
-    if isinstance(value, bool):
+    if pd.api.types.is_bool(value):  # a typed column holds ``numpy.bool_``
         return "TRUE" if value else "FALSE"
     if isinstance(value, float):
         return format_number_token(value) or ""

@@ -282,6 +282,8 @@ def test_metadata_csv_bytes_match_a_direct_to_csv_write(tmp_path):
     on_disk_path = tmp_path / "direct.csv"
     prepared = frame.copy()
     prepared["flag"] = ["TRUE" if value else "FALSE" for value in prepared["flag"]]
+    # metasalmon writes 1 and not 1.0 (hub item B-463).
+    prepared["number"] = ["1", None, "3.5"]
     prepared.to_csv(on_disk_path, index=False, na_rep=package_io.csv_na_token())
 
     assert package_io._metadata_csv_bytes(frame) == on_disk_path.read_bytes()

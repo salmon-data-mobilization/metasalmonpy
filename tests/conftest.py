@@ -146,6 +146,7 @@ def _reset_term_search_session_caches():
     term_search._gcdfo_index_cache.clear()
     term_search._release_index_cache.clear()
     term_search._term_cache.clear()
+    term_search._release_session_root = None
     yield
     term_search._smn_index_cache.clear()
     term_search._gcdfo_index_cache.clear()

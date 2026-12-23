@@ -75,7 +75,10 @@ class PackageIOTests(unittest.TestCase):
             {"title": "Field Crew", "role": "creator"},
             {"title": "Data Unit", "email": "data@example.org", "role": "contact"},
         ]
-        written["licenses"] = [{"name": "CC-BY-4.0", "path": "https://example.org/by"}]
+        # Only the first license is read, so nothing after it can stop the read.
+        written["licenses"] = [
+            {"name": "CC-BY-4.0", "path": "https://example.org/by"}, "another", 3
+        ]
         descriptor.write_text(json.dumps(written), encoding="utf-8")
 
         dataset = read_salmon_datapackage(tmpdir)["dataset"].iloc[0]

@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import datetime as _dt
 import re
 import tempfile
 import urllib.parse
 import warnings
+from decimal import Decimal
 from pathlib import Path
 from typing import Dict, Mapping, Optional, Sequence, Union
+
+import numpy as np
 
 try:
     import pandas as pd
@@ -96,48 +100,71 @@ METADATA_CSV_NAMES = (
 
 
 def _clean(value):
-    """
-    Normalize pandas/NumPy missing values to None for JSON serialization.
-    """
-    try:
-        import pandas as pd  # type: ignore
+    """One metadata cell as ``datapackage.json`` holds it; ``None`` when missing.
 
+    The one rendering of a value that two files repeat: :func:`_metadata_text`
+    spells what this returns, and the CSVs hold that text. As metasalmon writes
+    them, a whole number has no ``.0`` and an instant has ``iso_instant_text()``'s
+    form. A ``Decimal`` is text, because a JSON number would round it.
+    """
+    if isinstance(value, str):
+        return value
+    try:
         if pd.isna(value):
             return None
-    except Exception:
+    except (TypeError, ValueError):
         pass
-    if isinstance(value, (pd.Timestamp, _dt.date, _dt.datetime)):
+    if pd.api.types.is_bool(value):
+        return bool(value)
+    if pd.api.types.is_integer(value):
+        return int(value)
+    if pd.api.types.is_float(value):
+        text = format_number_token(float(value))
+        if text.lstrip("-").isdigit():
+            return int(text)
+        return float(value) if "." in text else text
+    if isinstance(value, Decimal):
+        text = format(value, "f")
+        return text.rstrip("0").rstrip(".") if "." in text else text
+    if is_instant(value) or isinstance(value, np.datetime64):
+        return iso_instant_text(value)
+    if isinstance(value, _dt.date):
         return value.isoformat()
     return value
 
 
-def _descriptor_temporal_text(value):
-    """The descriptor's rendering of one temporal scalar.
+def _metadata_text(value) -> Optional[str]:
+    """One metadata cell as a CSV spells it; ``None`` when missing."""
+    value = _clean(value)
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, float):
+        return format_number_token(value)
+    return None if value is None else str(value)
 
-    Mirrors ``.ms_descriptor_temporal_text()`` (metasalmon, hub item B-115),
-    including its narrowness: an **instant** moves onto the ruled spelling and
-    **every other type keeps ``_clean()`` unchanged**. Widening this to "render
-    whatever the CSV writer would" would move a ``date`` and a character value
-    too, which is a different question from the one Brett ruled on 2026-09-14.
 
-    The defect this closes (hub item **B-145**) is that one value --
-    ``dataset_meta["temporal_start"]`` -- landed in two files through two
-    renderers. Measured 2026-09-16 on pandas 3.0.5 for
-    ``datetime(999, 6, 5, 13, 45, 30)``: the descriptor wrote
-    ``0999-06-05T13:45:30`` (``isoformat()``: ``T``, padded, **no** ``Z``) and
-    ``metadata/dataset.csv`` wrote ``999-06-05 13:45:30`` (``to_csv`` on a
-    ``datetime64`` column: space, **unpadded**). Both now read
-    ``iso_instant_text()``.
+def _descriptor_temporal_text(value) -> Optional[str]:
+    """A bound of the temporal coverage, which is text in ``datapackage.json``.
 
-    A ``datetime.date`` is deliberately **not** an instant here:
-    ``datetime.datetime`` is a subclass of ``date``, not the other way round,
-    so a plain date falls through to ``_clean()`` and keeps
-    ``date.isoformat()`` -- which is pure Python, padded, and already agrees
-    with what ``to_csv`` writes for an object column of dates.
+    Mirrors ``.ms_descriptor_temporal_text()`` (metasalmon, hub item B-115). The
+    text is the one ``metadata/dataset.csv`` holds (hub item B-145). A date is
+    not an instant and keeps ``date.isoformat()``.
     """
-    if is_instant(value):
-        return iso_instant_text(value)
-    return _clean(value)
+    return _metadata_text(value)
+
+
+def _column_headings(columns: pd.Index) -> dict:
+    """The header of a data file, by the label of each column.
+
+    pandas prints a label that is not text its own way, so a cell of 2019.0 that
+    names a column has to be written ``2019`` over an integer label and
+    ``2019.0`` over a float one.
+    """
+    return {
+        _clean(label): label if pd.api.types.is_integer(label) else heading
+        for label, heading in zip(columns, columns.to_flat_index().astype(str))
+        if _clean(label) is not None
+    }
 
 
 def _has_value(value) -> bool:
@@ -187,56 +214,20 @@ def _metadata_csv_bytes(df: pd.DataFrame) -> bytes:
     touch the caller's package *after* every input-dependent computation has
     succeeded (hub backlog #96's ordering half).
 
-    The bytes are the exact bytes the former ``to_csv(path, ...)`` call
-    produced — same frame preparation, same keyword arguments, only the
-    destination changed. ``to_csv(None)`` and ``to_csv(path)`` share one
-    encoder, and ``test_metadata_csv_bytes_match_a_direct_to_csv_write``
-    pins that rather than trusting it: the writer's job here is to reorder
-    when bytes are installed, never to change what they are.
+    ``to_csv(None)`` and ``to_csv(path)`` share one encoder, and
+    ``test_metadata_csv_bytes_match_a_direct_to_csv_write`` pins that rather than
+    trusting it.
     """
-    # A logical column renders as ``TRUE``/``FALSE``, not Python's
-    # ``True``/``False``: ``column_dictionary.csv$required`` is written by both
-    # implementations and read back by both, and the two spellings made every
-    # Python-written dictionary differ from R's byte-for-byte. Found by driving
-    # both writers over the same package at the 0.2.0 rung.
-    #
-    # An **instant** is rendered here rather than left to ``to_csv`` for the
-    # same class of reason, and it is hub item **B-145**. ``to_csv`` renders a
-    # ``datetime64`` column through pandas' own column-wise formatter, which
-    # (measured 2026-09-16, pandas 3.0.5) writes an **unpadded** year below
-    # 1000, a space separator, no zone marker, and -- because the formatter is
-    # vector-wise -- **drops the time entirely when every value in the column
-    # is midnight**, so ``datetime(2024, 12, 31, 0, 0, 0)`` became the bare
-    # ``2024-12-31``. That is one cell's bytes depending on the other rows in
-    # its column, which is the exact shape ``AGENTS.md``'s "one value, one
-    # rendering" contract names. ``metasalmon`` has no equivalent branch
-    # because ``readr::write_csv()`` already writes the ruled ISO instant form;
-    # this is what it costs to reach the same bytes without readr.
+    # Every cell is spelled by ``_metadata_text()``, whatever the dtype of its
+    # column, because pandas has spellings of its own that metasalmon does not
+    # share: ``True`` for a logical, ``2019.0`` for a whole number, and for an
+    # instant no zone, an unpadded year below 1000, and no time at all where
+    # every value in the column is midnight (hub items B-145 and B-463).
     out = df.copy()
     for column in out.columns:
-        series = out[column]
-        if pd.api.types.is_bool_dtype(series.dtype):
-            out[column] = [
-                csv_na_token()
-                if value is pd.NA or value is None
-                else ("TRUE" if value else "FALSE")
-                for value in series
-            ]
-        elif pd.api.types.is_datetime64_any_dtype(series.dtype):
-            out[column] = [
-                csv_na_token() if pd.isna(value) else iso_instant_text(value)
-                for value in series
-            ]
-        elif series.dtype == object and any(is_instant(value) for value in series):
-            # A ``datetime.date`` is left alone deliberately: ``to_csv``
-            # renders it with ``str()``, which is ``date.isoformat()`` -- pure
-            # Python, padded, and the spelling the SDP profile already rules
-            # for a date. ``is_instant`` rather than a bare ``isinstance``
-            # because ``pd.NaT`` subclasses ``datetime``; see its docstring.
-            out[column] = [
-                iso_instant_text(value) if is_instant(value) else value
-                for value in series
-            ]
+        out[column] = pd.Series(
+            [_metadata_text(value) for value in out[column]], dtype=object, index=out.index
+        )
     # ``csv_na_token()`` is the one authority for the missing-value token
     # (metasalmon 0.2.4): a missing value writes as the empty field, so a
     # literal "NA" — a real fisheries gear code — stays distinguishable in the
@@ -948,7 +939,7 @@ def _descriptor_apply_resource_meta(resource: dict, table_info) -> dict:
     if _meta_scalar_present(table_info.get("primary_key")):
         primary_key = [
             value.strip()
-            for value in str(table_info.get("primary_key")).split(",")
+            for value in _metadata_text(table_info.get("primary_key")).split(",")
             if value.strip()
         ]
         if primary_key:
@@ -1041,15 +1032,16 @@ def _descriptor_text(value) -> Optional[str]:
     """
     if isinstance(value, (list, dict)):
         return None if value else ""
-    if isinstance(value, bool):
-        return "TRUE" if value else "FALSE"
-    if isinstance(value, float) and not pd.isna(value):
-        return format_number_token(value)
-    return scalar_text(value)
+    return scalar_text(_metadata_text(value))
 
 
 def _descriptor_same(actual, expected) -> bool:
-    return _descriptor_text(actual) == _descriptor_text(expected)
+    if _descriptor_text(actual) == _descriptor_text(expected):
+        return True
+    # Up to 0.6.3 a JSON number or boolean had Python's own spelling in the CSV:
+    # ``2019.0``, ``True``. *Retires when* no package written by 0.6.3 or earlier
+    # has to pass strict validation unchanged.
+    return isinstance(actual, (bool, float)) and str(actual) == _descriptor_text(expected)
 
 
 # The top-level descriptor keys that belong to a rebuild. ``creator`` and
@@ -1359,6 +1351,16 @@ def write_salmon_datapackage(
             resource_name,
             format,
         )
+        headings = _column_headings(resources[resource_name].columns)
+        for frame, column in ((table_meta, "primary_key"), (dict_valid, "column_name")):
+            if column in frame:
+                here = (frame["table_id"] == resource_name).fillna(False)
+                frame[column] = [
+                    headings.get(_clean(value), value)
+                    if named and pd.api.types.is_scalar(value)
+                    else value
+                    for value, named in zip(frame[column], here)
+                ]
 
     target = Path(path)
 
@@ -1434,7 +1436,7 @@ def write_salmon_datapackage(
 
         resource_entry = _descriptor_apply_resource_meta(
             {
-                "name": resource_name,
+                "name": _metadata_text(resource_name),
                 "path": file_name,
                 "profile": "tabular-data-resource",
                 "schema": {"fields": fields},
@@ -1475,7 +1477,7 @@ def write_salmon_datapackage(
 
     datapackage = {
         "profile": sdp_bundle["profile_uri"],
-        "name": re.sub(r"[^a-z0-9._-]+", "-", str(dataset_id).lower()).strip("-"),
+        "name": re.sub(r"[^a-z0-9._-]+", "-", _metadata_text(dataset_id).lower()).strip("-"),
         "id": _clean(dataset_id),
         "title": _clean(dataset_meta.get("title", pd.Series([None])).iloc[0]),
         "description": _clean(dataset_meta.get("description", pd.Series([None])).iloc[0]),
@@ -1660,7 +1662,9 @@ def read_salmon_datapackage(path: str) -> Dict[str, object]:
             if not people.get(role, True):
                 people[role] = one
         creator, contact = people["creator"], people["contact"]
-        rights = _descriptor_entries(datapackage.get("licenses"), "licenses")[:1]
+        rights = datapackage.get("licenses")
+        rights = rights[:1] if isinstance(rights, list) else rights
+        rights = _descriptor_entries(rights, "licenses")[:1]
         temporal = _descriptor_object(datapackage.get("temporal"), "temporal")
         dataset_meta = normalize_dataset_meta(
             pd.DataFrame(
@@ -1767,15 +1771,16 @@ def read_salmon_datapackage(path: str) -> Dict[str, object]:
         file_name = row.get("file_name")
         if not _has_value(resource_name) or not _has_value(file_name):
             continue
-        # Joined as text, as in R: ``target / "/etc/passwd"`` is ``/etc/passwd``.
-        file_path = Path(f"{target}/{file_name}")
-        if not file_path.exists() and not str(file_name).startswith("data/"):
-            file_path = Path(f"{target}/data/{file_name}")
+        # Joined as text, as in R: ``target / "/etc/passwd"`` is ``/etc/passwd``,
+        # and a ``Path`` drops the slash that ends one.
+        file_path = f"{target}/{file_name}"
+        if not os.path.exists(file_path) and not str(file_name).startswith("data/"):
+            file_path = f"{target}/data/{file_name}"
         # A folder is not a table, and validation reports it as one not loaded.
-        if file_path.is_file():
+        if os.path.isfile(file_path):
             table_dict = dictionary[dictionary["table_id"] == resource_name]
             resources[str(resource_name)] = _read_resource_csv(
-                file_path, table_dict, str(resource_name)
+                Path(file_path), table_dict, str(resource_name)
             )
         else:
             # Mirrors R's read warning; the validator reports the missing
@@ -1820,7 +1825,12 @@ def _read_resource_csv(
     matches metasalmon 0.2.4 onward, and is the one behaviour this reader does
     not share with the 0.2.0 release it mirrors.
     """
-    raw = read_sdp_csv(file_path)
+    try:
+        raw = read_sdp_csv(file_path)
+    except pd.errors.EmptyDataError:
+        # A file with no header is a table with no columns, as in R. Validation
+        # names the columns it lacks.
+        raw = pd.DataFrame()
     declared_types = {}
     if (
         isinstance(table_dict, pd.DataFrame)
@@ -3936,8 +3946,11 @@ def validate_salmon_datapackage(
     vocabulary must do the same, and a ``statistical_modifier_iri`` in either must
     reach an ``iop:StatisticalModifier``. Validation reads those vocabularies from
     w3id.org, once per session and only when a package names such a term. If one
-    cannot be read, the next validation tries again; an address that does not
-    answer is given ten seconds.
+    cannot be read, the next validation tries again; if a search already
+    downloaded ``gcdfo`` in the session, validation uses that copy, with a warning.
+    A connection that gets no answer is given up after ten seconds, but a host is
+    tried at each of its IP addresses, so a network that drops packets can hold a
+    validation up for a minute or more.
 
     An IRI its vocabulary does not declare, and one that reaches nothing of the
     right type, are errors. An IRI that could not be checked, because its

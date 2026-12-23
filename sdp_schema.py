@@ -191,9 +191,9 @@ def _scan_rule_ids(text: str) -> List[str]:
         depth = len(line) - len(content)
         is_item = re.match(r"-(?:[ \t]|$)", content) is not None
         if depth == 0 and not is_item:
-            header = re.match(r"^rules:[ \t]*(.*?)[ \t]*$", line)
-            inside = header is not None
-            if header is not None and header.group(1) not in ("", "[]"):
+            inside = line.startswith("rules:")
+            value = re.sub(r"[ \t]#.*$", "", line[len("rules:"):]).strip()
+            if inside and value not in ("", "[]"):
                 refuse(line)
             continue
         if not inside:
@@ -207,7 +207,8 @@ def _scan_rule_ids(text: str) -> List[str]:
             content = content[1:].lstrip(" ")
             depth = len(line) - len(content)
             key_depth = depth
-        elif depth != key_depth:
+        elif is_item or depth != key_depth:
+            # An item at the depth of the keys belongs to the key above it.
             continue
         pair = _RULE_KEY_RE.match(content)
         if pair is None:
@@ -549,6 +550,7 @@ def load_sdp_schema(
         if not refresh and _CACHE["key"] == cache_key and _CACHE["schema"] is not None:
             return _CACHE["schema"]
 
+    unread = None
     if resolved in ("auto", "remote"):
         fetcher = fetch_fn or _fetch_remote_sdp_schema
         try:
@@ -556,6 +558,9 @@ def load_sdp_schema(
         except Exception as error:  # noqa: BLE001 - any failure falls back
             remote = None
             failure = redact_secrets(error)
+            # Every failure of ``requests`` to fetch a file is an ``OSError``.
+            if not isinstance(error, OSError):
+                unread = failure
         if remote is not None:
             remote = dict(remote)
             remote["source"] = "remote"
@@ -586,6 +591,7 @@ def load_sdp_schema(
     # carries the same profile URI, even if the network recovers mid-script.
     schema = dict(_load_vendored_sdp_schema())
     schema["source"] = "vendored"
+    schema["unread"] = unread
     with _CACHE_LOCK:
         _CACHE["key"] = cache_key
         _CACHE["schema"] = schema
@@ -683,6 +689,16 @@ def _sdp_rule_checks() -> Dict[str, Dict[str, Callable[[Dict[str, Any]], Any]]]:
             "metadata": vocabulary_graph._check_procedure_code_terms,
         },
     }
+
+
+def _sdp_schema_not_understood() -> Optional[str]:
+    """Why the bundled schema stands in for a selected one that was fetched.
+
+    ``None`` when it does not, and when the selected one could not be fetched.
+    """
+    if _sdp_schema_options_are_default():
+        return None
+    return load_sdp_schema(quiet=True).get("unread")
 
 
 def _sdp_unchecked_rule_ids() -> List[str]:

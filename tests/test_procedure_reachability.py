@@ -10,17 +10,22 @@ unresolved) are told apart.
 
 from __future__ import annotations
 
+import io
 import os
 import warnings
+from pathlib import Path
 
 import pytest
+import requests
 
 from metasalmonpy import (
+    find_terms,
     migrate_sdp_methods,
     nuseds_enumeration_method_crosswalk,
     nuseds_estimate_method_crosswalk,
     ontology_fetch,
     set_sdp_column,
+    set_sdp_dataset,
     vocabulary_graph,
 )
 from sdp_rule_packages import (
@@ -304,6 +309,35 @@ def test_a_published_vocabulary_is_fetched_once_per_session(method_package, monk
     assert fetched == ["https://w3id.org/gcdfo/salmon"]
 
 
+def test_a_vocabulary_a_search_downloaded_serves_when_the_network_is_lost(
+    method_package, monkeypatch
+):
+    online = True
+
+    def get(url, **_):
+        if not online:
+            raise requests.ConnectionError("no route to host")
+        response = requests.Response()
+        response.status_code = 200
+        response.headers["ETag"] = '"one"'
+        response.raw = io.BytesIO(
+            (Path(__file__).parent / "data" / "shared-vocabularies" / "gcdfo.owl").read_bytes()
+        )
+        return response
+
+    monkeypatch.setattr(requests, "get", get)
+    monkeypatch.setattr(vocabulary_graph, "_vocabulary_graph_caches", {"smn": {}, "gcdfo": {}})
+    monkeypatch.setattr(
+        vocabulary_graph, "fetch_salmon_ontology", ontology_fetch.fetch_salmon_ontology
+    )
+    assert not find_terms("aerial survey count", sources=["gcdfo"]).empty
+    online = False
+    root = method_package(method_iri=gcdfo("AerialSurveyCount"))
+    assert "using cached copy" in warned(root, require_iris=True)
+    refused = method_package(method_iri=gcdfo("NoSuchMethod"))
+    assert "is absent" in str(refusal(refused, require_iris=False))
+
+
 def test_a_protocol_is_held_to_the_rule_where_a_vocabulary_declares_it(method_package):
     # A published protocol is a DOI or a stable URL, which no vocabulary
     # declares: reported as unchecked, and not refused for being a citation.
@@ -316,6 +350,25 @@ def test_a_protocol_is_held_to_the_rule_where_a_vocabulary_declares_it(method_pa
     # An IRI in a shared vocabulary's own namespace is a claim it can settle.
     assert "protocol_iri" in str(refusal(method_package(protocol_iri=smn("Stock")), False))
     passes_silently(method_package(protocol_iri=smn("EnumerationMethod")))
+
+
+def test_a_dataset_protocol_is_checked_as_a_table_protocol_is(method_package):
+    def with_protocol(iri):
+        root = method_package()
+        set_sdp_dataset(root, protocol_iri=iri, quiet=True)
+        return root
+
+    passes_silently(with_protocol(smn("EnumerationMethod")))
+    error = refusal(with_protocol(smn("Stock")), require_iris=False)
+    assert error.sdp_rule_ids == ["methods_are_sosa_procedures"]
+    assert "metadata/dataset.csv" in str(error)
+
+    # Text that is no IRI is unfinished: a warning, and an error in strict mode.
+    root = set_cell(method_package(), "metadata/dataset.csv", "protocol_iri", "the field manual")
+    assert "protocol_iri" in warned(root)
+    error = refusal(root)
+    assert error.sdp_rule_ids == ["methods_are_sosa_procedures"]
+    assert "protocol_iri" in str(error)
 
 
 def test_a_package_that_names_no_method_reads_no_vocabulary(method_package, monkeypatch):
