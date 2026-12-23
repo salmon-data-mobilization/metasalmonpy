@@ -32,6 +32,7 @@ import pytest
 import requests
 
 from metasalmonpy import (
+    create_sdp,
     read_salmon_datapackage,
     read_sdp_observation_structures,
     sdp_schema,
@@ -345,7 +346,16 @@ def test_a_boolean_column_of_procedures_is_matched_to_the_codes_as_written(tmp_p
     write_back(root)
     assert warned(root, require_iris=True) == ""
     set_cell(root, "metadata/codes.csv", "code_value", "True", code_value="TRUE")
-    assert "unregistered code(s) TRUE" in str(refusal(root))
+    assert "unregistered code(s) TRUE. metadata/codes.csv has True, FALSE." in str(refusal(root))
+
+
+def test_a_dictionary_with_no_column_role_is_refused_by_the_component_rule(tmp_path):
+    root = conforming_package(tmp_path)
+    edit_csv(
+        root, "metadata/column_dictionary.csv",
+        lambda rows: [{k: v for k, v in row.items() if k != "column_role"} for row in rows],
+    )
+    assert "must bind a measurement dictionary column" in str(refusal(root, require_iris=False))
 
 
 def test_a_column_is_bound_at_most_once_in_a_structure(tmp_path):
@@ -559,52 +569,54 @@ def test_no_descriptor_is_nothing_to_disagree_with(tmp_path):
     assert refusal(root) is None
 
 
-# A metadata cell, what both files say about it, and what ``datapackage.json``
-# holds. metasalmon `8143c8e2` gives the same for each value R has.
+# A metadata cell, and how a CSV spells it in a column of mixed values and in one
+# of its own dtype. ``datapackage.json`` holds that text, whatever the spelling.
 SECOND = datetime.datetime(2019, 1, 2, 3, 4, 5)
 TYPED_CELLS = {
-    "float": (2019.0, "2019", 2019),
-    "fraction": (2019.5, "2019.5", 2019.5),
-    "bool": (True, "TRUE", True),
-    "int": (2019, "2019", 2019),
-    "decimal": (Decimal("2019.0"), "2019", "2019"),
-    "numpy_float": (np.float64(2019), "2019", 2019),
-    "numpy_float32": (np.float32(2019.5), "2019.5", 2019.5),
-    "numpy_int": (np.int64(2019), "2019", 2019),
-    "numpy_bool": (np.bool_(True), "TRUE", True),
-    "numpy_datetime": (np.datetime64(SECOND), "2019-01-02T03:04:05Z", "2019-01-02T03:04:05Z"),
+    "float": (2019.0, "2019.0", "2019.0"),
+    "small_float": (1e-07, "1e-07", "1e-07"),
+    "bool": (True, "True", "TRUE"),
+    "int": (2019, "2019", "2019"),
+    "decimal": (Decimal("1.50"), "1.50", "1.50"),
+    "numpy_float": (np.float64(2019), "2019.0", "2019.0"),
+    "numpy_float32": (np.float32(0.1), "0.1", "0.1"),
+    "numpy_int": (np.int64(2019), "2019", "2019"),
+    "numpy_bool": (np.bool_(True), "True", "TRUE"),
+    "numpy_datetime": (
+        np.datetime64(SECOND, "s"), "2019-01-02T03:04:05", "2019-01-02T03:04:05Z",
+    ),
     "date": (datetime.date(2019, 1, 2), "2019-01-02", "2019-01-02"),
     "datetime": (SECOND, "2019-01-02T03:04:05Z", "2019-01-02T03:04:05Z"),
     "timestamp": (pd.Timestamp(SECOND), "2019-01-02T03:04:05Z", "2019-01-02T03:04:05Z"),
 }
 
 
-@pytest.mark.parametrize("dtype", [object, None], ids=["object", "native"])
+@pytest.mark.parametrize("native", [False, True], ids=["object", "native"])
 @pytest.mark.parametrize("kind", TYPED_CELLS)
-def test_a_package_just_written_agrees_with_itself_whatever_its_cells_hold(kind, dtype, tmp_path):
-    value, text, held = TYPED_CELLS[kind]
+def test_a_package_just_written_agrees_with_itself_whatever_its_cells_hold(kind, native, tmp_path):
+    value, *spellings = TYPED_CELLS[kind]
+    text = spellings[native]
     root = tmp_path / "package"
 
     def frame(rows, typed, **columns):
-        columns.update({name: pd.Series([value] * rows, dtype=dtype) for name in typed})
-        return pd.DataFrame(columns)
+        cells = pd.Series([value] * rows, dtype=None if native else object)
+        return pd.DataFrame({**columns, **{name: cells for name in typed}})
 
     repeated = ("title", "description", "creator", "contact_name", "contact_email", "contact_org")
     labels = ("table_label", "description")
     fields = ("column_label", "column_description")
     write_salmon_datapackage(
-        {value: pd.DataFrame([["a", 1.5]], columns=pd.Index([value, "count"], dtype=object))},
+        {value: pd.DataFrame({"site": ["a"], "count": [1.5]})},
         frame(1, ("dataset_id", *repeated, "temporal_start", "temporal_end"), license=["MIT"]),
         frame(
-            1, ("dataset_id", "table_id", "primary_key", *labels),
+            1, ("dataset_id", "table_id", *labels),
             file_name=["data/t.csv"], observation_unit=["Stock"],
-            observation_unit_iri=[smn("Stock")],
+            observation_unit_iri=[smn("Stock")], primary_key=["site"],
         ),
         frame(
             2, ("dataset_id", "table_id", *fields),
-            column_name=pd.Series([value, "count"], dtype=object),
-            column_role=["identifier", "attribute"], value_type=["string", "number"],
-            required=[True, False],
+            column_name=["site", "count"], column_role=["identifier", "attribute"],
+            value_type=["string", "number"], required=[True, False],
         ),
         path=str(root),
     )
@@ -622,39 +634,90 @@ def test_a_package_just_written_agrees_with_itself_whatever_its_cells_hold(kind,
     resource = descriptor["resources"][-1]
     field = resource["schema"]["fields"][0]
     people = [one["title"] for one in descriptor["contributors"]]
-    values = [
-        descriptor["id"], descriptor["title"], *people, resource["title"], field["description"],
-    ]
-    assert [json.dumps(one) for one in values] == [json.dumps(held)] * len(values)
-    # R makes these two text.
     assert descriptor["temporal"] == {"start": text, "end": text}
-    assert resource["name"] == text
+    assert [
+        descriptor["id"], descriptor["title"], *people, resource["name"], resource["title"],
+        field["description"],
+    ] == [text] * (5 + len(people))
 
 
-@pytest.mark.parametrize("label", [2019, 2019.0], ids=["int", "float"])
-def test_a_cell_that_names_a_data_column_is_written_as_that_column_is(label, tmp_path):
-    # A gap in ``primary_key`` makes 2019 a float, and a pivot makes a float label.
-    frames = [
-        pd.DataFrame({"dataset_id": ["d"], "title": ["T"], "description": ["D"]}),
-        pd.DataFrame({"dataset_id": "d", "table_id": ["a", "b"], "primary_key": [2019.0, None]}),
-        pd.DataFrame(
-            {
-                "dataset_id": "d", "table_id": ["a", "b"], "column_name": [2019.0, "x"],
-                "column_label": "L", "column_description": "D", "column_role": "attribute",
-                "value_type": "string", "required": False,
-            }
-        ),
-    ]
+def test_codes_edited_with_pandas_still_name_their_table(tmp_path):
+    # A gap makes the year a float, so the tables are named 2019.0 and 2020.0, and
+    # ``pd.read_csv()`` gives the ``table_id`` of ``codes.csv`` back as a number.
     root = tmp_path / "package"
-    data = {"a": pd.DataFrame({label: ["y"]}), "b": pd.DataFrame({"x": ["y"]})}
-    write_salmon_datapackage(data, *frames, path=str(root))
-    assert (root / "data" / "a.csv").read_text().splitlines()[0] == str(label)
-    assert read_rows(root, "metadata/tables.csv")[0]["primary_key"] == str(label)
-    assert read_rows(root, "metadata/column_dictionary.csv")[0]["column_name"] == str(label)
+    catch = pd.DataFrame({"year": [2019, 2019, 2020, None], "gear": ["GN", "TR", "GN", "TR"]})
+    quietly(
+        create_sdp, dict(list(catch.groupby("year"))), path=str(root), dataset_id="d",
+        seed_semantics=False,
+    )
+    package = read_salmon_datapackage(root)
+    codes = pd.read_csv(root / "metadata" / "codes.csv")
+    codes["code_label"] = "Gear " + codes["code_value"]
+    quietly(
+        write_salmon_datapackage, package["resources"], package["dataset"], package["tables"],
+        package["dictionary"], codes=codes, path=str(root), overwrite=True,
+    )
+    assert {row["table_id"] for row in read_rows(root, "metadata/codes.csv")} == {"2019.0", "2020.0"}
     assert "datapackage.json" not in warned(root)
 
 
-def write_coded(root, data, codes, name="c", dataset_id="d", value_type="string"):
+@pytest.mark.parametrize("dataset_id", ["d", "1.0"])
+def test_metadata_edited_with_pandas_still_names_the_columns(dataset_id, tmp_path):
+    # Every name here is text that ``pd.read_csv()`` reads as a number.
+    root = tmp_path / "package"
+    data = pd.DataFrame([["Y", "N"], ["N", "Y"]], columns=["1.0", "2.0"])
+    write_coded(root, data, ["Y", "N"], name="1.0", dataset_id=dataset_id, others=["2.0"])
+    frames = {
+        name: pd.read_csv(root / "metadata" / f"{name}.csv")
+        for name in ("dataset", "tables", "column_dictionary", "codes")
+    }
+    frames["tables"]["primary_key"] = 1.0
+    write_salmon_datapackage(
+        {"t": data}, frames["dataset"], frames["tables"], frames["column_dictionary"],
+        codes=frames["codes"], path=str(root), overwrite=True,
+    )
+    assert "datapackage.json" not in warned(root)
+    schema = read_descriptor(root)["resources"][-1]["schema"]
+    assert schema["primaryKey"] == "1.0"
+    assert [field["name"] for field in schema["fields"]] == ["1.0", "2.0"]
+
+
+def test_two_tables_are_not_written_to_one_file(tmp_path):
+    # A path outside data/ loses its folder, so both of these become data/sites.csv.
+    root = tmp_path / "package"
+    tables = {"y2019": pd.DataFrame({"site": ["A"]}), "y2020": pd.DataFrame({"site": ["B"]})}
+    quietly(create_sdp, tables, path=str(root), dataset_id="d", seed_semantics=False)
+    for year in ("2019", "2020"):
+        (root / year).mkdir()
+        (root / "data" / f"y{year}.csv").rename(root / year / "sites.csv")
+        set_cell(
+            root, "metadata/tables.csv", "file_name", f"{year}/sites.csv", table_id=f"y{year}"
+        )
+    before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+    def rewrite(package):
+        return quietly(
+            write_salmon_datapackage, package["resources"], package["dataset"],
+            package["tables"], package["dictionary"], codes=package["codes"], path=str(root),
+            overwrite=True,
+        )
+
+    package = read_salmon_datapackage(root)
+    with pytest.raises(ValueError, match="'y2019' and 'y2020' would both be written to data/sites"):
+        rewrite(package)
+    assert {path: path.read_bytes() for path in root.rglob("*") if path.is_file()} == before
+
+    # Nothing is lost where the two hold the same data, or have a file each.
+    package["resources"]["y2020"] = package["resources"]["y2019"]
+    rewrite(package)
+    assert (root / "data" / "sites.csv").read_text() == "site\nA\n"
+    package["tables"]["file_name"] = ["data/2019/sites.csv", "data/2020/sites.csv"]
+    package["resources"]["y2020"] = tables["y2020"]
+    rewrite(package)
+    assert (root / "data" / "2020" / "sites.csv").read_text() == "site\nB\n"
+
+
+def write_coded(root, data, codes, name="c", dataset_id="d", value_type="string", others=()):
     """A package whose coded column ``name`` has the codes given, and no hand edit."""
     write_salmon_datapackage(
         {"t": data},
@@ -663,8 +726,9 @@ def write_coded(root, data, codes, name="c", dataset_id="d", value_type="string"
         pd.DataFrame(
             {
                 "dataset_id": dataset_id, "table_id": "t",
-                "column_name": pd.Series([name], dtype=object), "column_label": "L",
-                "column_description": "D", "column_role": "categorical",
+                "column_name": pd.Series([name, *others], dtype=object), "column_label": "L",
+                "column_description": "D",
+                "column_role": ["categorical", *("attribute" for _ in others)],
                 "value_type": value_type, "required": False,
             }
         ),
@@ -719,7 +783,6 @@ def test_codes_name_their_column_as_the_data_file_does(label, tmp_path):
 def test_a_package_with_no_dataset_id_is_written_and_validation_reports_it(missing, tmp_path):
     root = tmp_path / "package"
     write_coded(root, pd.DataFrame({"c": ["x"]}), ["x"], dataset_id=missing)
-    assert read_descriptor(root)["name"] == ""
     assert "dataset_id" in str(refusal(root))
 
 

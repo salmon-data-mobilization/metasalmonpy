@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import csv
+import io
 import json
 import os
 import shutil
@@ -8,11 +10,8 @@ import re
 import tempfile
 import urllib.parse
 import warnings
-from decimal import Decimal
 from pathlib import Path
 from typing import Dict, Mapping, Optional, Sequence, Union
-
-import numpy as np
 
 try:
     import pandas as pd
@@ -100,73 +99,48 @@ METADATA_CSV_NAMES = (
 
 
 def _clean(value):
-    """One metadata cell as ``datapackage.json`` holds it; ``None`` when missing.
-
-    The one rendering of a value that two files repeat: :func:`_metadata_text`
-    spells what this returns, and the CSVs hold that text. As metasalmon writes
-    them, a whole number has no ``.0`` and an instant has ``iso_instant_text()``'s
-    form. A ``Decimal`` is text, because a JSON number would round it.
     """
-    if isinstance(value, str):
-        return value
+    Normalize pandas/NumPy missing values to None for JSON serialization.
+    """
     try:
+        import pandas as pd  # type: ignore
+
         if pd.isna(value):
             return None
-    except (TypeError, ValueError):
+    except Exception:
         pass
-    if pd.api.types.is_bool(value):
-        return bool(value)
-    if pd.api.types.is_integer(value):
-        return int(value)
-    if pd.api.types.is_float(value):
-        text = format_number_token(float(value))
-        if text.lstrip("-").isdigit():
-            return int(text)
-        return float(value) if "." in text else text
-    if isinstance(value, Decimal):
-        text = format(value, "f")
-        return text.rstrip("0").rstrip(".") if "." in text else text
-    if is_instant(value) or isinstance(value, np.datetime64):
-        return iso_instant_text(value)
-    if isinstance(value, _dt.date):
+    if isinstance(value, (pd.Timestamp, _dt.date, _dt.datetime)):
         return value.isoformat()
     return value
 
 
-def _metadata_text(value) -> Optional[str]:
-    """One metadata cell as a CSV spells it; ``None`` when missing."""
-    value = _clean(value)
-    if isinstance(value, bool):
-        return "TRUE" if value else "FALSE"
-    if isinstance(value, float):
-        return format_number_token(value)
-    if isinstance(value, str):
-        return str.__str__(value)  # the text of a ``(str, Enum)``, not its name
-    return None if value is None else str(value)
+def _descriptor_temporal_text(value):
+    """The descriptor's rendering of one temporal scalar.
 
+    Mirrors ``.ms_descriptor_temporal_text()`` (metasalmon, hub item B-115),
+    including its narrowness: an **instant** moves onto the ruled spelling and
+    **every other type keeps ``_clean()`` unchanged**. Widening this to "render
+    whatever the CSV writer would" would move a ``date`` and a character value
+    too, which is a different question from the one Brett ruled on 2026-09-14.
 
-def _descriptor_temporal_text(value) -> Optional[str]:
-    """A bound of the temporal coverage, which is text in ``datapackage.json``.
+    The defect this closes (hub item **B-145**) is that one value --
+    ``dataset_meta["temporal_start"]`` -- landed in two files through two
+    renderers. Measured 2026-09-16 on pandas 3.0.5 for
+    ``datetime(999, 6, 5, 13, 45, 30)``: the descriptor wrote
+    ``0999-06-05T13:45:30`` (``isoformat()``: ``T``, padded, **no** ``Z``) and
+    ``metadata/dataset.csv`` wrote ``999-06-05 13:45:30`` (``to_csv`` on a
+    ``datetime64`` column: space, **unpadded**). Both now read
+    ``iso_instant_text()``.
 
-    Mirrors ``.ms_descriptor_temporal_text()`` (metasalmon, hub item B-115). The
-    text is the one ``metadata/dataset.csv`` holds (hub item B-145). A date is
-    not an instant and keeps ``date.isoformat()``.
+    A ``datetime.date`` is deliberately **not** an instant here:
+    ``datetime.datetime`` is a subclass of ``date``, not the other way round,
+    so a plain date falls through to ``_clean()`` and keeps
+    ``date.isoformat()`` -- which is pure Python, padded, and already agrees
+    with what ``to_csv`` writes for an object column of dates.
     """
-    return _metadata_text(value)
-
-
-def _column_headings(columns: pd.Index) -> dict:
-    """The header of a data file, by the label of each column.
-
-    pandas prints a label that is not text its own way, so a cell of 2019.0 that
-    names a column has to be written ``2019`` over an integer label and
-    ``2019.0`` over a float one.
-    """
-    return {
-        _clean(label): label if pd.api.types.is_integer(label) else heading
-        for label, heading in zip(columns, columns.to_flat_index().astype(str))
-        if _clean(label) is not None
-    }
+    if is_instant(value):
+        return iso_instant_text(value)
+    return _clean(value)
 
 
 def _has_value(value) -> bool:
@@ -216,32 +190,90 @@ def _metadata_csv_bytes(df: pd.DataFrame) -> bytes:
     touch the caller's package *after* every input-dependent computation has
     succeeded (hub backlog #96's ordering half).
 
-    ``to_csv(None)`` and ``to_csv(path)`` share one encoder, and
-    ``test_metadata_csv_bytes_match_a_direct_to_csv_write`` pins that rather than
-    trusting it.
+    The bytes are the exact bytes the former ``to_csv(path, ...)`` call
+    produced — same frame preparation, same keyword arguments, only the
+    destination changed. ``to_csv(None)`` and ``to_csv(path)`` share one
+    encoder, and ``test_metadata_csv_bytes_match_a_direct_to_csv_write``
+    pins that rather than trusting it: the writer's job here is to reorder
+    when bytes are installed, never to change what they are.
     """
-    # Every cell is spelled by ``_metadata_text()``, whatever the dtype of its
-    # column, because pandas has spellings of its own that metasalmon does not
-    # share: ``True`` for a logical, ``2019.0`` for a whole number, and for an
-    # instant no zone, an unpadded year below 1000, and no time at all where
-    # every value in the column is midnight (hub items B-145 and B-463).
-    # A ``code_value`` keeps the spelling of a data column instead. Validation
-    # looks for each data value among the codes as text, and pandas prints a
-    # data column of mixed or categorical values: ``True``, ``1.0``.
+    # A logical column renders as ``TRUE``/``FALSE``, not Python's
+    # ``True``/``False``: ``column_dictionary.csv$required`` is written by both
+    # implementations and read back by both, and the two spellings made every
+    # Python-written dictionary differ from R's byte-for-byte. Found by driving
+    # both writers over the same package at the 0.2.0 rung.
+    #
+    # An **instant** is rendered here rather than left to ``to_csv`` for the
+    # same class of reason, and it is hub item **B-145**. ``to_csv`` renders a
+    # ``datetime64`` column through pandas' own column-wise formatter, which
+    # (measured 2026-09-16, pandas 3.0.5) writes an **unpadded** year below
+    # 1000, a space separator, no zone marker, and -- because the formatter is
+    # vector-wise -- **drops the time entirely when every value in the column
+    # is midnight**, so ``datetime(2024, 12, 31, 0, 0, 0)`` became the bare
+    # ``2024-12-31``. That is one cell's bytes depending on the other rows in
+    # its column, which is the exact shape ``AGENTS.md``'s "one value, one
+    # rendering" contract names. ``metasalmon`` has no equivalent branch
+    # because ``readr::write_csv()`` already writes the ruled ISO instant form;
+    # this is what it costs to reach the same bytes without readr.
     out = df.copy()
     for column in out.columns:
-        if column == "code_value":
-            if not pd.api.types.is_float_dtype(out[column].dtype):
-                out[column] = render_resource_frame(out[[column]])[column]
-            continue
-        out[column] = pd.Series(
-            [_metadata_text(value) for value in out[column]], dtype=object, index=out.index
-        )
+        series = out[column]
+        if pd.api.types.is_bool_dtype(series.dtype):
+            out[column] = [
+                csv_na_token()
+                if pd.isna(value)
+                else ("TRUE" if value else "FALSE")
+                for value in series
+            ]
+        elif pd.api.types.is_datetime64_any_dtype(series.dtype):
+            out[column] = [
+                csv_na_token() if pd.isna(value) else iso_instant_text(value)
+                for value in series
+            ]
+        elif series.dtype == object and any(is_instant(value) for value in series):
+            # A ``datetime.date`` is left alone deliberately: ``to_csv``
+            # renders it with ``str()``, which is ``date.isoformat()`` -- pure
+            # Python, padded, and the spelling the SDP profile already rules
+            # for a date. ``is_instant`` rather than a bare ``isinstance``
+            # because ``pd.NaT`` subclasses ``datetime``; see its docstring.
+            out[column] = [
+                iso_instant_text(value) if is_instant(value) else value
+                for value in series
+            ]
     # ``csv_na_token()`` is the one authority for the missing-value token
     # (metasalmon 0.2.4): a missing value writes as the empty field, so a
     # literal "NA" — a real fisheries gear code — stays distinguishable in the
     # bytes.
     return out.to_csv(index=False, na_rep=csv_na_token()).encode("utf-8")
+
+
+def _metadata_as_written(df: pd.DataFrame) -> pd.DataFrame:
+    """The metadata frame with each number, date or boolean as its CSV spells it.
+
+    ``datapackage.json`` repeats metadata cells, so the writer takes them from
+    this frame: the text is read back from :func:`_metadata_csv_bytes`, and no
+    second renderer can disagree with the file. A cell that is text, or missing,
+    is left alone.
+    """
+    out = df.copy()
+    for column in out.columns:
+        typed = [
+            not isinstance(value, str) and present
+            for value, present in zip(df[column], df[column].notna())
+        ]
+        if any(typed):
+            text = _metadata_csv_bytes(df.loc[typed, [column]]).decode("utf-8")
+            written = csv.reader(io.StringIO(text, newline=""))
+            next(written)
+            out[column] = pd.Series(
+                [
+                    next(written)[0] if is_typed else value
+                    for value, is_typed in zip(df[column], typed)
+                ],
+                dtype=object,
+                index=df.index,
+            )
+    return out
 
 
 def _resource_csv_bytes(resource_df: pd.DataFrame) -> bytes:
@@ -948,7 +980,7 @@ def _descriptor_apply_resource_meta(resource: dict, table_info) -> dict:
     if _meta_scalar_present(table_info.get("primary_key")):
         primary_key = [
             value.strip()
-            for value in _metadata_text(table_info.get("primary_key")).split(",")
+            for value in str(table_info.get("primary_key")).split(",")
             if value.strip()
         ]
         if primary_key:
@@ -1030,6 +1062,15 @@ def _load_descriptor(path: Path) -> Optional[dict]:
     except (OSError, ValueError):
         return None
     return descriptor if isinstance(descriptor, dict) else None
+
+
+def _metadata_text(value) -> Optional[str]:
+    """A JSON scalar as metasalmon spells it in a CSV; ``None`` for a null."""
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, float):
+        return format_number_token(value)
+    return None if value is None or pd.isna(value) else str(value)
 
 
 def _descriptor_text(value) -> Optional[str]:
@@ -1360,18 +1401,6 @@ def write_salmon_datapackage(
             resource_name,
             format,
         )
-        headings = _column_headings(resources[resource_name].columns)
-        for frame, column in (
-            (table_meta, "primary_key"), (dict_valid, "column_name"), (codes, "column_name"),
-        ):
-            if frame is not None and column in frame:
-                here = (frame["table_id"] == resource_name).fillna(False)
-                frame[column] = [
-                    headings.get(_clean(value), value)
-                    if named and pd.api.types.is_scalar(value)
-                    else value
-                    for value, named in zip(frame[column], here)
-                ]
 
     target = Path(path)
 
@@ -1410,14 +1439,17 @@ def write_salmon_datapackage(
     _check_package_write_dir(target, overwrite=overwrite, prune=prune)
 
     dataset_id = dataset_meta["dataset_id"].iloc[0]
+    # What ``datapackage.json`` repeats, as the CSVs spell it.
+    dataset_written = _metadata_as_written(dataset_meta).iloc[0]
+    tables_written = _metadata_as_written(table_meta)
+    dictionary_written = _metadata_as_written(dict_valid)
 
-    # Keyed by absolute target path. Assigning by key keeps the last rendering
-    # when two resources resolve to one file, matching the last-write-wins
-    # behaviour of the sequential writes it replaced.
+    # Keyed by absolute target path.
     writes: Dict[Path, bytes] = {}
+    written_by: Dict[str, object] = {}
     resource_entries = []
     for resource_name, resource_df in resources.items():
-        table_info = table_meta[table_meta["table_id"] == resource_name]
+        table_info = tables_written[table_meta["table_id"] == resource_name]
         if table_info.empty:
             warnings.warn(
                 f"No table metadata found for resource {resource_name!r}; "
@@ -1433,10 +1465,21 @@ def write_salmon_datapackage(
         )
         file_name = _force_data_path(file_name, resource_name, format)
         # Rendered to bytes now, installed later by ``_commit_package_write()``.
-        writes[target / file_name] = _resource_csv_bytes(resource_df)
+        data = _resource_csv_bytes(resource_df)
+        first = written_by.setdefault(file_name, resource_name)
+        if writes.setdefault(target / file_name, data) != data:
+            raise ValueError(
+                f"Tables {first!r} and {resource_name!r} would both be written to "
+                f"{file_name}, so the data of one would be lost. The writer puts a "
+                "file_name outside data/ into data/ without its folder. Give each "
+                "table its own file_name under data/, such as data/2019/sites.csv. "
+                "Nothing was written."
+            )
 
-        table_dict = dict_valid[
-            (dict_valid["dataset_id"] == dataset_id) & (dict_valid["table_id"] == resource_name)
+        table_id = table_info["table_id"].iloc[0]
+        table_dict = dictionary_written[
+            (dictionary_written["dataset_id"] == dataset_written["dataset_id"])
+            & (dictionary_written["table_id"] == table_id)
         ]
         # ``_descriptor_field_entry()`` and ``_descriptor_apply_resource_meta()``
         # are the shared builders the setters also call, so a surgical patch
@@ -1447,7 +1490,7 @@ def write_salmon_datapackage(
 
         resource_entry = _descriptor_apply_resource_meta(
             {
-                "name": _metadata_text(resource_name),
+                "name": table_id,
                 "path": file_name,
                 "profile": "tabular-data-resource",
                 "schema": {"fields": fields},
@@ -1488,10 +1531,10 @@ def write_salmon_datapackage(
 
     datapackage = {
         "profile": sdp_bundle["profile_uri"],
-        "name": re.sub(r"[^a-z0-9._-]+", "-", (_metadata_text(dataset_id) or "").lower()).strip("-"),
-        "id": _clean(dataset_id),
-        "title": _clean(dataset_meta.get("title", pd.Series([None])).iloc[0]),
-        "description": _clean(dataset_meta.get("description", pd.Series([None])).iloc[0]),
+        "name": re.sub(r"[^a-z0-9._-]+", "-", str(dataset_id).lower()).strip("-"),
+        "id": _clean(dataset_written["dataset_id"]),
+        "title": _clean(dataset_written.get("title")),
+        "description": _clean(dataset_written.get("description")),
         "sdp": {
             "specVersion": sdp_bundle["version"],
             "profile": sdp_bundle["profile_uri"],
@@ -1507,13 +1550,9 @@ def write_salmon_datapackage(
     }
 
     if write_datapackage and not prune:
-        datapackage = _descriptor_keep_unowned(
-            datapackage, target, dataset_meta.iloc[0]
-        )
+        datapackage = _descriptor_keep_unowned(datapackage, target, dataset_written)
     # Optional metadata, through the shared builder the setters also call.
-    datapackage = _descriptor_apply_dataset_meta(
-        datapackage, dataset_meta.iloc[0]
-    )
+    datapackage = _descriptor_apply_dataset_meta(datapackage, dataset_written)
 
     # Render canonical SDP metadata after any file_name defaults were resolved.
     metadata_dir = target / "metadata"

@@ -32,6 +32,7 @@ import pytest
 from metasalmonpy import (
     apply_sdp_semantics,
     create_sdp,
+    read_salmon_datapackage,
     reject_suggestion,
     review_metadata,
     review_semantics,
@@ -1465,6 +1466,25 @@ def _two_table_package(tmp_path) -> Path:
         dict_df=dictionary,
         path=tmp_path / "two",
     )
+
+
+@pytest.mark.parametrize(
+    "value,required", [(True, True), ("true", True), (False, False), (1, None), ("yes", None)]
+)
+def test_required_takes_true_or_false(value, required, tmp_path):
+    # Any other text was written, and the next read took it for "not required".
+    root = _two_table_package(tmp_path)
+    before = (root / "metadata" / "column_dictionary.csv").read_bytes()
+    if required is None:
+        with pytest.raises(ValueError, match="required must be True or False"):
+            set_sdp_column(str(root), "spawner_count", table="a", required=value, quiet=True)
+        assert (root / "metadata" / "column_dictionary.csv").read_bytes() == before
+        return
+    set_sdp_column(str(root), "spawner_count", table="a", required=value, quiet=True)
+    descriptor = json.loads((root / "datapackage.json").read_text(encoding="utf-8"))
+    field = next(one for one in descriptor["resources"] if one["name"] == "a")["schema"]["fields"][0]
+    assert ("constraints" in field) is required
+    assert read_salmon_datapackage(root)["dictionary"]["required"].iloc[0] == required
 
 
 @pytest.mark.parametrize(

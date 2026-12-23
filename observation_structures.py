@@ -383,7 +383,12 @@ def _check_component_columns(context: dict) -> None:
             "Observation components must reference columns in the same declared table."
         )
     for _, bound in _bound_structures(context):
-        roles = list(zip(bound["component_role"], _bound_dictionary(context, bound, "column_role")))
+        roles = [
+            (role, "" if _is_na(column_role) else str(column_role))
+            for role, column_role in zip(
+                bound["component_role"], _bound_dictionary(context, bound, "column_role")
+            )
+        ]
         if any(role == "measure" and column_role != "measurement" for role, column_role in roles):
             raise SdpExtensionError(
                 "Every measure component must bind a measurement dictionary column."
@@ -639,6 +644,8 @@ def _validate_procedure_codes(
                 "exactly one metadata/codes.csv row with a registered term_iri. "
                 f"Column {column}, unregistered code(s) "
                 + ", ".join(missing)
+                + ". metadata/codes.csv has "
+                + (", ".join(code_values) or "none for this column")
                 + "."
             )
 
