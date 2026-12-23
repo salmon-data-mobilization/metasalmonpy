@@ -37,6 +37,7 @@ from pathlib import Path
 import pytest
 
 try:
+    import numpy as np
     import pandas as pd
 except ImportError:  # pragma: no cover
     pd = None
@@ -2146,6 +2147,7 @@ def test_an_optional_column_that_no_row_fills_is_left_out(tmp_path):
         pd.Series([None, ""], dtype=object),
         pd.Series([float("nan"), pd.NA], dtype=object),
         pd.Series([pd.NaT, ""], dtype=object),
+        pd.Series([np.float32("nan"), np.datetime64("NaT")], dtype=object),
         pd.Series([None, None], dtype="float64"),
         pd.Series([None, None], dtype="Int64"),
         pd.Series([None, None], dtype="string"),
