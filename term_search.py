@@ -1059,6 +1059,19 @@ def _is_count_like_query(query: object, role) -> bool:
     }.isdisjoint(_query_tokens(query))
 
 
+#: Words of a query that say nothing about what is measured. They would match
+#: inside another word, as "of" does in "often".
+_STOP_WORDS = frozenset("a an and as at by for from in of on or per the to with".split())
+
+
+def _asks_for_a_rate(query: object) -> bool:
+    """Whether a query names a rate, and no count or abundance."""
+    tokens = set(_query_tokens(query))
+    return tokens.isdisjoint({"count", "counts", "number", "numbers", "abundance"}) and not (
+        tokens.isdisjoint({"rate", "rates", "per", "mortality", "exploitation", "survival"})
+    )
+
+
 def _count_like_label_bonus(q_tokens: Sequence[str], label: str) -> float:
     """What a label adds to a row's score when the query asks for a count of fish.
 
@@ -1152,15 +1165,19 @@ def _filter_local_index(index: pd.DataFrame, query: str, role, source: str, onto
         df = df[~native_type.str.contains(r"(?:object|datatype|annotation)property")]
     count_like = _is_count_like_query(query, role)
     text = df.get("search_text", df.get("label", pd.Series("", index=df.index))).fillna("").astype(str).str.lower()
-    hits = text.apply(lambda value: sum(token in value for token in q_tokens))
     # A term matches when its text has every word of the query, and as the
-    # property of a count of fish when it has any. That property is
-    # smn:Abundance, whose text says "counts" and does not name an animal.
-    # metasalmon matches any word in every search. Here that would lead a
-    # property search for "mortality rate" with gcdfo:IntegratedStatusOutcome,
-    # where neither ontology has the property. Retires when: hub B-467 and B-468
-    # settle what a search for a property that the ontologies lack returns.
-    df = df[hits > 0 if count_like and role == "property" else hits == len(q_tokens)]
+    # property of a count of fish when it has any word but a stop word. That
+    # property is smn:Abundance, whose text says "counts" and does not name an
+    # animal. metasalmon matches any word in every search. Here that would lead
+    # a property search for "mortality rate" with gcdfo:IntegratedStatusOutcome,
+    # where neither ontology has the property, so a rate of spawners has to match
+    # every word too. Retires when: hub B-467 and B-468 settle what a search for
+    # a property that the ontologies lack returns.
+    any_word = count_like and role == "property" and not _asks_for_a_rate(query)
+    if any_word:
+        q_tokens = [token for token in q_tokens if token not in _STOP_WORDS]
+    hits = text.apply(lambda value: sum(token in value for token in q_tokens))
+    df = df[hits > 0 if any_word else hits == len(q_tokens)]
     if df.empty:
         return _empty_terms(role)
     if count_like:
@@ -1194,6 +1211,15 @@ def _search_smn(query: str, role, index: Optional[pd.DataFrame] = None) -> pd.Da
 
 def _search_gcdfo(query: str, role, index: Optional[pd.DataFrame] = None) -> pd.DataFrame:
     index = _gcdfo_term_index() if index is None else index
+    if role == "variable":
+        # A mortality, an exploitation or a survival is found only when the query
+        # names it and no count or abundance. gcdfo's mortality rates mention a
+        # total and a catch, and "count" is in their "accounting", so one would be
+        # the whole answer for "total catch" or "catch count". Retires when: a
+        # search stops matching a query's words in a definition.
+        kinds = {"mortality", "exploitation", "survival"}
+        asked = kinds.intersection(_query_tokens(query)) if _asks_for_a_rate(query) else set()
+        index = index[[kinds.intersection(_query_tokens(v)) <= asked for v in index["label"]]]
     found = _filter_local_index(index, query, role, "gcdfo", "gcdfo")
     # A gcdfo term can be a whole quantity and the property of a status metric,
     # such as gcdfo:SpawnerAbundanceTrend. When the query asks for a count of
@@ -1741,6 +1767,8 @@ def find_terms(
         count, a number, an abundance or spawners. The same holds for a whole
         quantity in smn, such as ``smn:CatchAbundance``, but smn's length
         measurements, such as ``smn:TotalLengthMeasurement``, are found as both.
+        A gcdfo mortality, exploitation or survival is found as a ``"variable"``
+        only when the query names one.
     sources
         Sources to search, or ``None`` (the default) for
         ``sources_for_role(role)``; with no role that is
@@ -1809,6 +1837,8 @@ def find_terms(
     # would search nothing.
     release_pins = _find_terms_release_pins(release, snapshot_dir)
 
+    if isinstance(role, str):
+        role = role.strip().lower()
     resolved_sources = (
         tuple(sources_for_role(role))
         if sources is None
