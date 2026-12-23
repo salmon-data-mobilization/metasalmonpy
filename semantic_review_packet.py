@@ -31,6 +31,14 @@ and candidates keep retrieval order.
 
 from __future__ import annotations
 
+from .conditions import (
+    _ValidationFileExistsError as _FileExistsError,
+    _ValidationFileNotFoundError as _FileNotFoundError,
+    _ValidationTypeError as _TypeError,
+    _ValidationUserWarning as _UserWarning,
+    _ValidationValueError as _ValueError,
+)
+
 import math
 import numbers
 import os
@@ -176,7 +184,7 @@ def _review_file(review_dir: Union[str, Path], what: str, pass_number: int = 1) 
         "findings": "semantic-validator-findings.csv",
     }
     if what not in names:
-        raise ValueError(f"Unknown semantic review file kind {what!r}.")
+        raise _ValueError(f"Unknown semantic review file kind {what!r}.")
     return Path(review_dir) / names[what]
 
 
@@ -224,7 +232,7 @@ def semantic_review_instructions() -> str:
 
     path = _data_file("semantic-review-instructions-v1.txt")
     if not path.is_file():
-        raise FileNotFoundError(
+        raise _FileNotFoundError(
             "The vendored semantic review instructions are missing from the installed package."
         )
     return _read_text_file(path)
@@ -234,7 +242,7 @@ def semantic_review_schema_path() -> Path:
     """The vendored packet schema (the packet, the assessment row and the findings row)."""
     path = _data_file("semantic-review-packet-v1.schema.json")
     if not path.is_file():
-        raise FileNotFoundError(
+        raise _FileNotFoundError(
             "The vendored semantic review packet schema is missing from the installed package."
         )
     return path
@@ -496,7 +504,7 @@ def _review_input(x, review_dir, arg: str = "x") -> dict:
     if isinstance(x, (str, os.PathLike)):
         path = Path(x)
         if not path.is_dir():
-            raise FileNotFoundError(f"Package directory {path} does not exist.")
+            raise _FileNotFoundError(f"Package directory {path} does not exist.")
         return {
             "kind": "package",
             "path": path,
@@ -507,13 +515,13 @@ def _review_input(x, review_dir, arg: str = "x") -> dict:
     elif isinstance(x, Mapping) and isinstance(x.get("dict"), pd.DataFrame):
         dictionary = x["dict"]
     else:
-        raise TypeError(
+        raise _TypeError(
             f"{arg} must be a package path or a dictionary carrying semantic_targets "
             "and semantic_suggestions. Pass the directory create_sdp() wrote, or the "
             "dictionary suggest_semantics() returned."
         )
     if review_dir is None:
-        raise ValueError(
+        raise _ValueError(
             "review_dir is required for in-memory input: the packet and the "
             "harness's answers need a directory that outlives this call."
         )
@@ -558,7 +566,7 @@ def _memory_targets(dictionary: pd.DataFrame, top_n: int) -> dict:
 
     targets_frame = dictionary.attrs.get("semantic_targets")
     if targets_frame is None:
-        raise ValueError(
+        raise _ValueError(
             "The dictionary carries no semantic_targets attribute. Run "
             "suggest_semantics() first; it attaches the targets and the shortlist."
         )
@@ -865,7 +873,7 @@ def assemble_units(targets: list, candidates: list, dictionary: Optional[pd.Data
         )
     keys = [unit["unit_key"] for unit in units]
     if len(set(keys)) != len(keys):
-        raise ValueError("Semantic review units must have unique keys; found duplicates.")
+        raise _ValueError("Semantic review units must have unique keys; found duplicates.")
     return [unit for _, unit in sorted(zip(keys, units), key=lambda pair: pair[0])]
 
 
@@ -1057,7 +1065,7 @@ def _package_resources(path: Path, table_meta: pd.DataFrame, dictionary: pd.Data
             "Some data resources named in tables.csv are not plain files inside the package "
             "and were not read: " + ", ".join(refused) + ". Blank slots are still recovered "
             "from the metadata; code-level slots of these tables may be missed.",
-            UserWarning,
+            _UserWarning,
             stacklevel=3,
         )
     return resources
@@ -1349,20 +1357,20 @@ def write_semantic_review_packet(
 
     review_input = _review_input(x, review_dir)
     if code_scope not in _CODE_SCOPES:
-        raise ValueError(f"code_scope must be one of {', '.join(_CODE_SCOPES)}; got {code_scope!r}.")
+        raise _ValueError(f"code_scope must be one of {', '.join(_CODE_SCOPES)}; got {code_scope!r}.")
     try:
         top_n_value = int(top_n[0] if isinstance(top_n, (list, tuple)) else top_n)
     except (TypeError, ValueError):
         top_n_value = 0
     if top_n_value < 1:
-        raise ValueError("top_n must be a positive whole number.")
+        raise _ValueError("top_n must be a positive whole number.")
     source_policy = _source_policy(sources)
     review_dir = review_input["review_dir"]
 
     existing = [path for path in _session_files(review_dir) if path.exists()]
     answered = [path for path in existing if path != _review_file(review_dir, "packet", 1)]
     if answered and overwrite is not True:
-        raise FileExistsError(
+        raise _FileExistsError(
             f"A semantic review session already exists in {review_dir}: "
             + ", ".join(path.name for path in answered)
             + ". Pass overwrite=True to delete this session's files and start again."

@@ -9,6 +9,11 @@ from any of its URLs warns and returns the copy it holds for one of them, if
 that copy is still eligible, and raises when it holds none.
 """
 
+from .conditions import (
+    _RetrievalRuntimeError as _RuntimeError,
+    _RetrievalUserWarning as _UserWarning,
+)
+
 import hashlib
 import os
 import sys
@@ -171,7 +176,7 @@ def fetch_salmon_ontology(
         if fallback_urls is not None:
             warnings.warn(
                 "fallback_urls is not used: a pinned release is read only from its own snapshot.",
-                UserWarning,
+                _UserWarning,
                 stacklevel=2,
             )
         # Imported here because ontology_release reads bodies through this
@@ -282,11 +287,11 @@ def fetch_salmon_ontology(
             warnings.warn(
                 f"Failed to refresh Salmon ontology; using cached copy at {entry['body']}. "
                 f"Last fetch error: {last_error}",
-                UserWarning,
+                _UserWarning,
                 stacklevel=2,
             )
             return entry["body"]
-    raise RuntimeError(
+    raise _RuntimeError(
         f"Failed to fetch ontology from provided URLs: {', '.join(urls)}; "
         f"last error: {last_error}"
     )
@@ -450,7 +455,7 @@ def _store(entry: Dict[str, str], body: bytes, headers: Mapping[str, str]) -> st
         if os.path.exists(path):
             os.remove(path)
     if any(os.path.exists(path) for path in (entry["etag"], entry["last_modified"])):
-        raise RuntimeError("Failed to reset cached ontology validators.")
+        raise _RuntimeError("Failed to reset cached ontology validators.")
 
     atomic_write(body, entry["body"])
 
@@ -459,7 +464,7 @@ def _store(entry: Dict[str, str], body: bytes, headers: Mapping[str, str]) -> st
     if os.path.exists(entry["invalid"]):
         os.remove(entry["invalid"])
     if os.path.exists(entry["invalid"]):
-        raise RuntimeError("Failed to complete cached ontology replacement.")
+        raise _RuntimeError("Failed to complete cached ontology replacement.")
 
     return entry["body"]
 

@@ -11,6 +11,11 @@ The pending R verifier has the same obligation; no conditional shim is added.
 
 from __future__ import annotations
 
+from .conditions import (
+    _PackageRuntimeError as _RuntimeError,
+    _PackageValueError as _ValueError,
+)
+
 import json
 from importlib import import_module
 import re
@@ -177,7 +182,7 @@ def _from_csv(path, fields=None, accepted_only=False, scalar_fields=()):
     rows = _read_metadata_csv(path)
     if accepted_only:
         if not {"decision", "iri"} <= set(rows.columns):
-            raise ValueError(f"Reviewed semantic selections need decision and iri in {path}.")
+            raise _ValueError(f"Reviewed semantic selections need decision and iri in {path}.")
         rows = rows[rows.decision == "accepted"]
         fields = ["iri"]
     # Ledger/vocabulary iri is already scalar; canonical owners pass their
@@ -220,7 +225,7 @@ def _review_ledger_paths(root):
                 return fallback
             tag = _first_unsupported_sidecar_tag(yaml, source)
             if tag is not None:
-                raise ValueError(
+                raise _ValueError(
                     f"EML mapping sidecar {mapping_file} is not valid YAML: "
                     f"unsupported tag {tag!r}"
                 ) from None
@@ -251,7 +256,7 @@ def _selected_iris(root):
         iris = [iri for owner in _SCALAR_FIELDS
                 for iri in _from_rows(package.get(owner), scalar_fields=_SCALAR_FIELDS[owner])]
     else:
-        raise ValueError("An SDP needs complete canonical metadata CSVs or datapackage.json "
+        raise _ValueError("An SDP needs complete canonical metadata CSVs or datapackage.json "
                          "for semantic IRI verification.")
 
     # Retires when the SDP profile exposes one authoritative selected-slot inventory.
@@ -285,7 +290,7 @@ def _selected_iris(root):
     return sorted(set(iris), key=lambda iri: iri.encode("utf-8"))
 
 
-class _PermanentRequestError(RuntimeError):
+class _PermanentRequestError(_RuntimeError):
     """Keep the default worker's permanent classification through capture."""
 
 
@@ -324,11 +329,11 @@ def _request(iri):
         raise
     if process.returncode:
         # stderr may contain external request text; never expose it unredacted.
-        raise RuntimeError(f"Semantic IRI request worker failed (exit {process.returncode}).")
+        raise _RuntimeError(f"Semantic IRI request worker failed (exit {process.returncode}).")
     try:
         response = json.loads(output)
     except (TypeError, ValueError):
-        raise RuntimeError("Semantic IRI request worker returned invalid JSON.") from None
+        raise _RuntimeError("Semantic IRI request worker returned invalid JSON.") from None
     if "error" in response:
         failure = (requests.exceptions.ConnectionError if response.get("transport_failure")
                    else _PermanentRequestError)
@@ -458,13 +463,13 @@ def verify_sdp_semantic_iris(
     if report_path is not None and (
         not isinstance(report_path, (str, Path)) or not str(report_path)
     ):
-        raise ValueError("report_path must be one non-empty file path.")
+        raise _ValueError("report_path must be one non-empty file path.")
     target = default_path if report_path is None else Path(report_path)
     if not callable(requester) or not callable(sleep_fn):
-        raise ValueError("requester and sleep_fn must both be functions.")
+        raise _ValueError("requester and sleep_fn must both be functions.")
     iris = _selected_iris(root)
     if not iris:
-        raise ValueError("At least one HTTP semantic IRI is required for dereference checking.")
+        raise _ValueError("At least one HTTP semantic IRI is required for dereference checking.")
     if requester is _request:
         _require_httpx()
     rows = []
@@ -485,14 +490,14 @@ def verify_sdp_semantic_iris(
     else:
         target.parent.mkdir(parents=True, exist_ok=True)
     if target.is_symlink():
-        raise ValueError(f"Refusing to atomically replace SDP metadata symlink {target}.")
+        raise _ValueError(f"Refusing to atomically replace SDP metadata symlink {target}.")
     atomic_write(_csv_bytes(_COLUMNS, results), target)
     failed = [(iri, status) for iri, status, final_url, _, _ in rows
               if status is None or not 200 <= status < 300 or not final_url]
     if failed:
         details = ", ".join(f"{redact_secrets(iri)} (status={status if status is not None else 'request-error'})"
                             for iri, status in failed)
-        raise ValueError(f"Semantic IRI(s) did not dereference successfully: {details}.")
+        raise _ValueError(f"Semantic IRI(s) did not dereference successfully: {details}.")
     return results
 
 

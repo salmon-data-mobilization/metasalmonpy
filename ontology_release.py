@@ -18,6 +18,10 @@ release files.
 
 from __future__ import annotations
 
+from .conditions import (
+    _RetrievalRuntimeError as _RuntimeError,
+)
+
 import hashlib
 import os
 import re
@@ -30,7 +34,7 @@ from .atomic_io import atomic_write
 from .text_safety import redact_secrets
 
 
-class OntologyReleaseError(RuntimeError):
+class OntologyReleaseError(_RuntimeError):
     """A pinned ontology release could not be read as asked.
 
     Raised for a malformed pin, a snapshot that cannot be found, downloaded or

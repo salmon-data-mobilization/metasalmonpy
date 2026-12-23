@@ -4,6 +4,12 @@ A capture is a receipt of a query, not a Salmon Data Package or a catalogue.
 Use existing package creation/review tooling separately after human inspection.
 """
 from __future__ import annotations
+
+from .conditions import (
+    _PackageRuntimeWarning as _RuntimeWarning,
+    _PackageValueError as _ValueError,
+)
+
 import hashlib
 import json
 import math
@@ -22,7 +28,7 @@ _FIELDS = 'id,title,formatId,formatType,authoritativeMN,obsoletes,obsoletedBy,da
 def _capture_failure_warning(message):
     # Diagnostics must not replace the capture error, even with warnings-as-errors.
     try:
-        warnings.warn(message, RuntimeWarning, stacklevel=3)
+        warnings.warn(message, _RuntimeWarning, stacklevel=3)
     except BaseException:
         pass
 
@@ -50,7 +56,7 @@ def _public_get(url, timeout, max_bytes):
     opener=build_opener(ProxyHandler({}))
     with opener.open(req,timeout=timeout) as response:
         raw=response.read(max_bytes+1)
-    if len(raw)>max_bytes:raise ValueError('Catalogue page exceeds max_bytes')
+    if len(raw)>max_bytes:raise _ValueError('Catalogue page exceeds max_bytes')
     return raw
 
 def capture_catalogue_query(query, out, *, catalogue='knb', max_records=100,
@@ -66,23 +72,23 @@ def capture_catalogue_query(query, out, *, catalogue='knb', max_records=100,
     No source objects are downloaded and no semantic decisions are accepted.
     """
     if not isinstance(query,str) or not query.strip() or len(query)>4096:
-        raise ValueError('query must be nonblank text of at most 4096 characters')
-    if catalogue not in ('knb','dataone'):raise ValueError('catalogue must be knb or dataone')
+        raise _ValueError('query must be nonblank text of at most 4096 characters')
+    if catalogue not in ('knb','dataone'):raise _ValueError('catalogue must be knb or dataone')
     for name,value,limit in [('max_records',max_records,1000),('page_size',page_size,100),('max_bytes',max_bytes,10_000_000)]:
-        if type(value) is not int or not 1<=value<=limit:raise ValueError(f'{name} must be an integer from 1 to {limit}')
+        if type(value) is not int or not 1<=value<=limit:raise _ValueError(f'{name} must be an integer from 1 to {limit}')
     if isinstance(timeout,bool) or not isinstance(timeout,(int,float)) or not math.isfinite(timeout) or not 0<timeout<=120:
-        raise ValueError('timeout must be positive and at most 120 seconds')
+        raise _ValueError('timeout must be positive and at most 120 seconds')
     stamp=datetime.now(timezone.utc).isoformat() if captured_at is None else captured_at
     if not isinstance(stamp,str) or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})',stamp):
-        raise ValueError('captured_at must be a valid ISO timestamp including a timezone')
+        raise _ValueError('captured_at must be a valid ISO timestamp including a timezone')
     # Python 3.14 accepts 24:00:00 as the next day; the capture contract uses
     # an explicit Gregorian date with time fields in their ordinary ranges.
     if int(stamp[11:13])>23 or int(stamp[14:16])>59 or int(stamp[17:19])>59:
-        raise ValueError('captured_at must be a valid ISO timestamp including a timezone')
+        raise _ValueError('captured_at must be a valid ISO timestamp including a timezone')
     # fromisoformat normalizes +02:60 to +03:00. Reject invalid offset fields
     # before parsing, matching the R capture contract and preserving the input.
     if not stamp.endswith('Z') and (int(stamp[-5:-3])>23 or int(stamp[-2:])>59):
-        raise ValueError('captured_at must be a valid ISO timestamp including a timezone')
+        raise _ValueError('captured_at must be a valid ISO timestamp including a timezone')
     # Validate calendar/timezone without parsing fractional precision: supported
     # Python 3.9 only accepts some fraction widths. Preserve the input receipt
     # timestamp exactly, as the R adapter does after validating its first 19 bytes.
@@ -90,14 +96,14 @@ def capture_catalogue_query(query, out, *, catalogue='knb', max_records=100,
     try:
         parsed_stamp=datetime.fromisoformat(validation_stamp.replace('Z','+00:00'))
     except ValueError as error:
-        raise ValueError('captured_at must be a valid ISO timestamp including a timezone') from error
+        raise _ValueError('captured_at must be a valid ISO timestamp including a timezone') from error
     if parsed_stamp.tzinfo is None:
-        raise ValueError('captured_at must be a valid ISO timestamp including a timezone')
-    if fetch is not None and not callable(fetch):raise ValueError('fetch must be callable or None')
+        raise _ValueError('captured_at must be a valid ISO timestamp including a timezone')
+    if fetch is not None and not callable(fetch):raise _ValueError('fetch must be callable or None')
     config=knb_config('production')
     endpoint=(str(config['mn_endpoint'])+'/query/solr/' if catalogue=='knb' else str(config['solr_endpoint']))
     out=Path(out)
-    if os.path.lexists(out) or os.path.lexists(out.with_name(out.name+'.incomplete')):raise ValueError('Capture destination must be new; existing evidence is never overwritten')
+    if os.path.lexists(out) or os.path.lexists(out.with_name(out.name+'.incomplete')):raise _ValueError('Capture destination must be new; existing evidence is never overwritten')
     out.parent.mkdir(parents=True,exist_ok=True)
     out.mkdir()  # Atomic reservation; racing captures cannot replace one another.
     staging=out
@@ -108,24 +114,24 @@ def capture_catalogue_query(query, out, *, catalogue='knb', max_records=100,
             start=len(docs);rows=min(page_size,max_records-start)
             url=endpoint+'?'+urlencode({'q':query,'fq':'formatType:METADATA','fl':_FIELDS,'sort':'id asc','start':start,'rows':rows,'wt':'json'})
             raw=transport(url,timeout,max_bytes)
-            if not isinstance(raw,bytes) or len(raw)>max_bytes:raise ValueError('fetch must return bounded bytes')
+            if not isinstance(raw,bytes) or len(raw)>max_bytes:raise _ValueError('fetch must return bounded bytes')
             name=f'page-{len(pages):04d}.json';(staging/name).write_bytes(raw)
             page=json.loads(raw)['response'];found=page['numFound'];items=page['docs']
             whole=lambda value: type(value) in (int,float) and 0<=value<=9_007_199_254_740_991 and value==int(value)
             if not whole(found) or not whole(page.get('start')) or page['start']!=start or not isinstance(items,list) or len(items)>rows:
-                raise ValueError('Malformed catalogue response or unexpected paging')
+                raise _ValueError('Malformed catalogue response or unexpected paging')
             found=int(found)
-            if total is not None and found!=total:raise ValueError('Catalogue changed during capture; rerun as a new capture')
+            if total is not None and found!=total:raise _ValueError('Catalogue changed during capture; rerun as a new capture')
             total=found
-            if start+len(items)>total:raise ValueError('Page exceeds reported catalogue count')
+            if start+len(items)>total:raise _ValueError('Page exceeds reported catalogue count')
             for item in items:
                 pid=item.get('id') if isinstance(item,dict) else None
-                if not isinstance(pid,str) or not pid or pid in seen:raise ValueError('Missing or repeated metadata PID; unstable capture')
+                if not isinstance(pid,str) or not pid or pid in seen:raise _ValueError('Missing or repeated metadata PID; unstable capture')
                 seen.add(pid)
             pages.append({'file':name,'url':url,'sha256':hashlib.sha256(raw).hexdigest(),'bytes':len(raw),'start':start,'rows':len(items)})
             docs.extend(items)
             if len(docs)>=total:break
-            if not items:raise ValueError('Empty page before reported result end')
+            if not items:raise _ValueError('Empty page before reported result end')
         receipt={'receipt_version':'0.1','catalogue':catalogue,'endpoint':endpoint,'query':query,
                  'captured_at':stamp,'reported_metadata_matches':total,'captured_metadata_records':len(docs),
                  'complete_for_reported_count':len(docs)==total,'transactional_snapshot':False,

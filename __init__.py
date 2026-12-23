@@ -9,6 +9,19 @@ Frictionless-style Salmon Data Packages.
 __version__ = "0.6.3"
 
 from .catalogue_discovery import capture_catalogue_query
+from .conditions import (
+    MetasalmonCondition,
+    MetasalmonError,
+    MetasalmonWarning,
+    MetasalmonValidationError,
+    MetasalmonValidationWarning,
+    MetasalmonLlmError,
+    MetasalmonLlmWarning,
+    MetasalmonPublicationError,
+    MetasalmonPublicationWarning,
+    MetasalmonRetrievalError,
+    MetasalmonRetrievalWarning,
+)
 from .dictionary import (
     apply_salmon_dictionary,
     infer_column_role,
@@ -102,6 +115,17 @@ from .semantic_review_ingest import SemanticReviewError, ingest_semantic_assessm
 from .semantic_review_packet import write_semantic_review_packet
 
 __all__ = [
+    'MetasalmonCondition',
+    'MetasalmonError',
+    'MetasalmonWarning',
+    'MetasalmonValidationError',
+    'MetasalmonValidationWarning',
+    'MetasalmonLlmError',
+    'MetasalmonLlmWarning',
+    'MetasalmonPublicationError',
+    'MetasalmonPublicationWarning',
+    'MetasalmonRetrievalError',
+    'MetasalmonRetrievalWarning',
     "__version__",
     "LLMDeprecationWarning",
     "MetadataReview",

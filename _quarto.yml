@@ -31,6 +31,8 @@ website:
         menu:
           - text: "Configuration"
             href: guides/configuration.qmd
+          - text: "Errors and warnings"
+            href: guides/conditions.qmd
           - text: "Package lifecycle"
             href: guides/package-lifecycle.qmd
           - text: "Semantic review"
@@ -95,6 +97,7 @@ quartodoc:
       - section: "Guides"
         contents:
           - guides/configuration.qmd
+          - guides/conditions.qmd
           - guides/package-lifecycle.qmd
           - guides/semantic-review.qmd
           - guides/catalogue-discovery.qmd

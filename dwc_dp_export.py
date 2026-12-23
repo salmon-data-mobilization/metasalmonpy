@@ -9,6 +9,10 @@ already has DwC-shaped CSVs (e.g., occurrence.csv, event.csv) and knows the
 canonical DwC-DP table schema names to reference.
 """
 
+from .conditions import (
+    _PublicationValueError as _ValueError,
+)
+
 import json
 from pathlib import Path
 from typing import Iterable, Optional
@@ -38,7 +42,7 @@ def build_dwc_dp_descriptor(
     res_list = []
     for res in resources_iter:
         if "name" not in res or "path" not in res or "schema" not in res:
-            raise ValueError("Each resource must include 'name', 'path', and 'schema'")
+            raise _ValueError("Each resource must include 'name', 'path', and 'schema'")
         schema_name = res["schema"]
         schema_url = (
             f"https://raw.githubusercontent.com/gbif/dwc-dp/{profile_version}/dwc-dp/table-schemas/{schema_name}.json"

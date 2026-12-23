@@ -39,6 +39,10 @@ pandas missing value) is ``null``. Anything else is refused rather than guessed.
 
 from __future__ import annotations
 
+from .conditions import (
+    _ValidationTypeError as _TypeError,
+)
+
 import hashlib
 import json
 import math
@@ -114,7 +118,7 @@ def _render(value: Any, indent: int) -> str:
         members = []
         for key, member in value.items():
             if not isinstance(key, str) or not key:
-                raise TypeError("Every member of a JSON object needs a non-empty string name.")
+                raise _TypeError("Every member of a JSON object needs a non-empty string name.")
             members.append(f"{inner}{_render_string(key)}: {_render(member, indent + 1)}")
         return "{\n" + ",\n".join(members) + "\n" + pad + "}"
     if isinstance(value, (list, tuple)):
@@ -122,7 +126,7 @@ def _render(value: Any, indent: int) -> str:
             return "[]"
         members = [f"{inner}{_render(member, indent + 1)}" for member in value]
         return "[\n" + ",\n".join(members) + "\n" + pad + "]"
-    raise TypeError(f"Cannot render a value of type {type(value).__name__} as JSON.")
+    raise _TypeError(f"Cannot render a value of type {type(value).__name__} as JSON.")
 
 
 def semantic_review_canonical_bytes(value: Any) -> bytes:

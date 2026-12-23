@@ -6,6 +6,10 @@ provenance separate from candidate-search evidence (hub B-278/B-279).
 
 from __future__ import annotations
 
+from .conditions import (
+    _PackageValueError as _ValueError,
+)
+
 import json
 import os
 import re
@@ -36,7 +40,7 @@ _URI_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 
 def _commons_error(detail: object) -> ValueError:
     """Capture an external parser diagnostic only after credential redaction."""
-    return ValueError("Invalid `commons_gaps` export. " + redact_secrets(detail))
+    return _ValueError("Invalid `commons_gaps` export. " + redact_secrets(detail))
 
 
 def _no_duplicate_keys(pairs: list[tuple[str, object]]) -> dict:

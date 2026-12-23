@@ -42,6 +42,10 @@ execplan, and metasalmon's ``R/semantic-review-deprecation.R`` states them for R
 
 from __future__ import annotations
 
+from .conditions import (
+    _LlmFutureWarning as _FutureWarning,
+)
+
 import contextvars
 import functools
 import inspect
@@ -71,7 +75,7 @@ LLM_ARGUMENT_NAMES = (
 )
 
 
-class LLMDeprecationWarning(FutureWarning):
+class LLMDeprecationWarning(_FutureWarning):
     """The in-package model call is deprecated and is removed in metasalmonpy 0.7.0.
 
     Raised as a warning by ``suggest_semantics(llm_assess=True)`` and the other

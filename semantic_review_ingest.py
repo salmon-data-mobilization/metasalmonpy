@@ -25,6 +25,13 @@ applying a choice stays :func:`~metasalmonpy.review_semantics` ->
 
 from __future__ import annotations
 
+from .conditions import (
+    _ValidationFileNotFoundError as _FileNotFoundError,
+    _ValidationTypeError as _TypeError,
+    _ValidationUserWarning as _UserWarning,
+    _ValidationValueError as _ValueError,
+)
+
 import math
 import os
 import re
@@ -92,7 +99,7 @@ FILE_ERROR_CODES = (
 )
 
 
-class SemanticReviewError(ValueError):
+class SemanticReviewError(_ValueError):
     """A file-level problem with a review session: the ingest aborts and writes nothing.
 
     ``code`` is one of :data:`FILE_ERROR_CODES`, the stable code both packages
@@ -184,7 +191,7 @@ def _cell(value, kind: str = "character"):
         if text in ("FALSE", "false", "F", "False"):
             return False
         return None
-    raise ValueError(f"Unknown cell kind {kind!r}.")
+    raise _ValueError(f"Unknown cell kind {kind!r}.")
 
 
 def _sidecar_path(csv_path: Union[str, Path]) -> Path:
@@ -292,7 +299,7 @@ def _read_packet(packet, review_dir: Path) -> dict:
         _assert_readable(review_dir, [pass_1, pass_2])
         path = pass_2 if pass_2.exists() else pass_1
         if not path.exists():
-            raise FileNotFoundError(
+            raise _FileNotFoundError(
                 f"No semantic review packet in {review_dir}. Write one with "
                 "write_semantic_review_packet() first."
             )
@@ -300,11 +307,11 @@ def _read_packet(packet, review_dir: Path) -> dict:
     if isinstance(packet, (str, os.PathLike)):
         path = Path(packet)
         if not path.exists():
-            raise FileNotFoundError(f"Packet file {path} does not exist.")
+            raise _FileNotFoundError(f"Packet file {path} does not exist.")
         return {"packet": read_semantic_review_json(path), "path": path}
     if isinstance(packet, Mapping):
         return {"packet": dict(packet), "path": None}
-    raise TypeError("packet must be a packet file path or a parsed packet.")
+    raise _TypeError("packet must be a packet file path or a parsed packet.")
 
 
 def _check_packet(packet: Mapping, expected_id: Optional[str] = None) -> str:
@@ -453,7 +460,7 @@ def _read_assessments(assessments, pass_number: int, review_dir: Path) -> dict:
     if assessments is None:
         _assert_readable(review_dir, [default_path, _sidecar_path(default_path)])
         if not default_path.exists():
-            raise FileNotFoundError(
+            raise _FileNotFoundError(
                 f"No assessment file at {default_path}. The harness writes it there; pass "
                 "assessments= to read another path or a data frame."
             )
@@ -470,10 +477,10 @@ def _read_assessments(assessments, pass_number: int, review_dir: Path) -> dict:
             rows.append(row)
         return {"columns": columns, "rows": rows, "path": None}
     if not isinstance(assessments, (str, os.PathLike)):
-        raise TypeError("assessments must be a CSV path or a data frame.")
+        raise _TypeError("assessments must be a CSV path or a data frame.")
     path = Path(assessments)
     if not path.exists():
-        raise FileNotFoundError(f"Assessment file {path} does not exist.")
+        raise _FileNotFoundError(f"Assessment file {path} does not exist.")
     try:
         frame = read_sdp_csv(path)
     except pd.errors.EmptyDataError:
@@ -1480,7 +1487,7 @@ def ingest_semantic_assessments(
         warnings.warn(
             "The assessment file wrote package-owned columns, which the package overwrites: "
             + ", ".join(written),
-            UserWarning,
+            _UserWarning,
             stacklevel=2,
         )
 
@@ -1697,7 +1704,7 @@ def ingest_semantic_assessments(
         )
         if same_file:
             message += f" The harness file in {review_dir} was replaced with its redacted form."
-        warnings.warn(message, UserWarning, stacklevel=2)
+        warnings.warn(message, _UserWarning, stacklevel=2)
 
     record.attrs["semantic_validator_findings"] = findings_attr(findings)
     suggestions = suggestions_out if suggestions_out is not None else session_merged

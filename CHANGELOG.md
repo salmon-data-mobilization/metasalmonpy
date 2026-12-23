@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* Package-origin error and warning bases with validation, model-review, publication and retrieval families (hub B-58). Existing builtin catches, warning filters, specialized errors, metadata and dependency exceptions are preserved. The errors and warnings guide documents the selective catch boundary; no release version is bumped by this change.
 * **metasalmonpy is licensed under CC BY 4.0 and has a `CITATION.cff`** (hub item B-459). Releases up to 0.6.3 carried no licence file and no licence in `pyproject.toml`. `LICENSE.md` now holds the CC BY 4.0 legal code, identical to metasalmon's, and `pyproject.toml` declares `CC-BY-4.0`, so the sdist and the wheel carry the licence. Building from source now needs setuptools 77 or later, the first that reads that declaration. `CITATION.cff` gives the title, author, abstract, keywords and licence that GitHub's citation box and a Zenodo archive of a release read; it has no version field, so the version stays where it is kept now. Not a behavioural change: metasalmon took the same licence and citation file in its 0.6.3 (metasalmon pull request #298).
 
 ## 0.6.3
