@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+* **The NuSEDS crosswalks carry four more code values** (hub item B-439, the metasalmonpy half of metasalmon's B-438). The PSF cleaned NuSEDS release ([doi:10.5281/zenodo.19959144](https://doi.org/10.5281/zenodo.19959144)) holds four values that the three crosswalks did not list. The rows and their strings are the same as metasalmon's.
+  - `nuseds_estimate_method_crosswalk()` maps `Fence Count` to `gcdfo:FixedStationTally`, as it maps `Fixed Site Census`. `create_sdp()` therefore fills a blank `term_iri` for that code in an estimate-method column.
+  - `nuseds_estimate_method_crosswalk()` lists `Aerial Survey` without a term, because `gcdfo:AerialSurveyCount` is an enumeration method, not an estimate method.
+  - `nuseds_estimate_classification_crosswalk()` lists `NO SURVEY` without a term, as it lists `NO SURVEY THIS YEAR`: both mark the absence of an observation.
+  - `nuseds_enumeration_method_crosswalk()` lists `Net` without a term, because the value names no documented gear or procedure.
 * **metasalmonpy is licensed under CC BY 4.0 and has a `CITATION.cff`** (hub item B-459). Releases up to 0.6.3 carried no licence file and no licence in `pyproject.toml`. `LICENSE.md` now holds the CC BY 4.0 legal code, identical to metasalmon's, and `pyproject.toml` declares `CC-BY-4.0`, so the sdist and the wheel carry the licence. Building from source now needs setuptools 77 or later, the first that reads that declaration. `CITATION.cff` gives the title, author, abstract, keywords and licence that GitHub's citation box and a Zenodo archive of a release read; it has no version field, so the version stays where it is kept now. Not a behavioural change: metasalmon took the same licence and citation file in its 0.6.3 (metasalmon pull request #298).
 
 ## 0.6.3
