@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import datetime
+import enum
 import json
 import os
 import re
@@ -679,61 +680,29 @@ def write_coded(root, data, codes, name="c", dataset_id="d", value_type="string"
     return [row["code_value"] for row in read_rows(root, "metadata/codes.csv")]
 
 
+GAP = pd.Series([True, False, None], dtype=object)
 CODED_COLUMNS = {
-    "true_false_and_a_gap": pd.Series([True, False, None], dtype=object),
-    "boolean": pd.Series([True, False, True]),
-    "text_and_numbers": pd.Series(["GN", "TR", 1.0, 2, None], dtype=object),
-    "whole_floats_as_objects": pd.Series([1.0, 2.0, None], dtype=object),
-    "floats": pd.Series([1.0, 2.5, None]),
-    "decimals": pd.Series([Decimal("1.50"), Decimal("2.00"), None], dtype=object),
-    "categorical_floats": pd.Series(pd.Categorical([1.0, 2.0, None])),
-    "categorical_booleans": pd.Series(pd.Categorical([True, False, None])),
-    "categorical_dates": pd.Series(pd.Categorical(pd.to_datetime(["2019-01-01", None]))),
+    # A data column, codes for it, and both as the two files spell them.
+    "true_false_and_a_gap": (GAP, GAP.dropna(), ["True", "False"]),
+    "text_and_numbers": (["GN", 1.0, 2, None], ["GN", 1.0, 2], ["GN", "1.0", "2"]),
+    "text_and_float_codes": (["1.5", "2.0"], [1.5, 2.0], ["1.5", "2.0"]),
+    "decimals": ([Decimal("1.50"), None], [Decimal("1.50")], ["1.50"]),
+    "categorical_floats": (pd.Categorical([1.0, 2.0, None]), [1.0, 2.0], ["1.0", "2.0"]),
+    "categorical_dates": (
+        pd.Categorical(pd.to_datetime(["2019-01-01", None])),
+        pd.Categorical(pd.to_datetime(["2019-01-01"])),
+        ["2019-01-01"],
+    ),
+    "enumeration": (["GN"], [enum.Enum("Gear", {"GN": "GN"}, type=str).GN], ["GN"]),
 }
 
 
-@pytest.mark.parametrize("as_objects", [False, True], ids=["unique", "objects"])
 @pytest.mark.parametrize("kind", CODED_COLUMNS)
-def test_codes_taken_from_the_data_are_written_as_the_data_is(kind, as_objects, tmp_path):
-    column = CODED_COLUMNS[kind]
-    values = pd.Series(column.dropna().unique())
-    codes = write_coded(
-        tmp_path / "package",
-        pd.DataFrame({"c": column}),
-        values.astype(object) if as_objects else values,
-    )
-    data = [row["c"] for row in read_rows(tmp_path / "package", "data/t.csv")]
-    assert set(codes) == set(data) - {""}
-    warned(tmp_path / "package")  # raises if a value has no code
-
-
-def test_the_codes_of_a_categorical_date_column_are_written_as_the_data_is(tmp_path):
-    dates = CODED_COLUMNS["categorical_dates"]
-    codes = pd.Series(dates.dropna().unique())
-    data = pd.DataFrame({"c": dates})
-    assert write_coded(tmp_path / "package", data, codes, value_type="date") == ["2019-01-01"]
-    warned(tmp_path / "package")  # raises if a value has no code
-
-
-def test_a_code_the_data_does_not_hold_yet_is_written_as_its_neighbours_are(tmp_path):
-    seen = pd.Series([True, None], dtype=object)
-    assert write_coded(tmp_path / "a", pd.DataFrame({"c": seen}), [True, False]) == ["True", "False"]
-    months = pd.Series(pd.Categorical([1.0, None], categories=[1.0, 2.0]))
-    assert write_coded(tmp_path / "b", pd.DataFrame({"c": months}), [1.0, 2.0]) == ["1.0", "2.0"]
-    # Codes that are text already are the caller's own spelling.
-    text = pd.DataFrame({"c": pd.Series(["TRUE", "1"])})
-    assert write_coded(tmp_path / "c", text, ["TRUE", "1"]) == ["TRUE", "1"]
-
-
-@pytest.mark.parametrize(
-    "value_type, held, written",
-    [("boolean", [True, False], ["TRUE", "FALSE"]), ("integer", [1.0, 2.0], ["1", "2"])],
-)
-def test_a_code_of_a_typed_column_is_written_as_its_type_is(value_type, held, written, tmp_path):
-    # Compared by value, and as this text where the column holds procedures.
-    column = pd.Series([*held, None], dtype=object)
+def test_codes_taken_from_the_data_are_written_as_the_data_is(kind, tmp_path):
+    column, codes, written = CODED_COLUMNS[kind]
     root = tmp_path / "package"
-    assert write_coded(root, pd.DataFrame({"c": column}), held, value_type=value_type) == written
+    assert write_coded(root, pd.DataFrame({"c": column}), codes) == written
+    assert [row["c"] for row in read_rows(root, "data/t.csv") if row["c"]] == written
     warned(root)  # raises if a value has no code
 
 

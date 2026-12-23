@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import csv
-import io
 import json
 import os
 import shutil
@@ -142,6 +140,8 @@ def _metadata_text(value) -> Optional[str]:
         return "TRUE" if value else "FALSE"
     if isinstance(value, float):
         return format_number_token(value)
+    if isinstance(value, str):
+        return str.__str__(value)  # the text of a ``(str, Enum)``, not its name
     return None if value is None else str(value)
 
 
@@ -167,38 +167,6 @@ def _column_headings(columns: pd.Index) -> dict:
         for label, heading in zip(columns, columns.to_flat_index().astype(str))
         if _clean(label) is not None
     }
-
-
-def _codes_as_written(values: Sequence, column: pd.Series) -> list:
-    """Codes that are not text, each as the data file spells that value.
-
-    Not for a column of numbers or booleans, which validation compares by value.
-    pandas prints an ``object`` or categorical column its own way: ``True`` and
-    ``1.0`` where :func:`_metadata_text` has ``TRUE`` and ``1``. The spelling is
-    read back from the rendered column, so there is no second copy of the rule.
-    """
-    typed = [not isinstance(value, str) and _clean(value) is not None for value in values]
-    if not any(typed):
-        return list(values)
-    # A code that no row holds yet is spelled as its neighbours are.
-    unseen = None
-    if isinstance(column.dtype, pd.CategoricalDtype):
-        unseen = pd.Categorical(column.cat.categories, dtype=column.dtype)
-    elif column.dtype == object:
-        unseen = [value for value, own in zip(values, typed) if own]
-    if unseen is not None:
-        column = pd.concat([column, pd.Series(unseen, dtype=column.dtype)], ignore_index=True)
-    cells = list(column)
-    text = _resource_csv_bytes(pd.DataFrame({"value": column})).decode("utf-8")
-    written = [row[0] for row in csv.reader(io.StringIO(text, newline=""))][1:]
-    spelled: Dict[str, str] = {}
-    for cell, spelling in zip(cells, written):
-        if not isinstance(cell, str) and _clean(cell) is not None:
-            spelled.setdefault(_metadata_text(cell), spelling)
-    return [
-        spelled.get(_metadata_text(value), value) if own else value
-        for value, own in zip(values, typed)
-    ]
 
 
 def _has_value(value) -> bool:
@@ -257,8 +225,15 @@ def _metadata_csv_bytes(df: pd.DataFrame) -> bytes:
     # share: ``True`` for a logical, ``2019.0`` for a whole number, and for an
     # instant no zone, an unpadded year below 1000, and no time at all where
     # every value in the column is midnight (hub items B-145 and B-463).
+    # A ``code_value`` keeps the spelling of a data column instead. Validation
+    # looks for each data value among the codes as text, and pandas prints a
+    # data column of mixed or categorical values: ``True``, ``1.0``.
     out = df.copy()
     for column in out.columns:
+        if column == "code_value":
+            if not pd.api.types.is_float_dtype(out[column].dtype):
+                out[column] = render_resource_frame(out[[column]])[column]
+            continue
         out[column] = pd.Series(
             [_metadata_text(value) for value in out[column]], dtype=object, index=out.index
         )
@@ -1397,26 +1372,6 @@ def write_salmon_datapackage(
                     else value
                     for value, named in zip(frame[column], here)
                 ]
-        if codes is None or not {"column_name", "code_value"} <= set(codes.columns):
-            continue
-        coded = np.array([_metadata_text(name) for name in codes["column_name"]], dtype=object)
-        coded[~(codes["table_id"] == resource_name).fillna(False).to_numpy(dtype=bool)] = None
-        by_value = {
-            _metadata_text(row["column_name"])
-            for _, row in dict_valid[dict_valid["table_id"] == resource_name].iterrows()
-            if row["value_type"] in ("integer", "number", "boolean")
-        }
-        for position, label in enumerate(resources[resource_name].columns):
-            heading = _metadata_text(headings.get(_clean(label)))
-            here = coded == heading
-            # A number or a boolean is compared by value, and ``_metadata_text()``
-            # already spells it as the procedure check reads it.
-            if here.any() and heading not in by_value:
-                codes["code_value"] = codes["code_value"].astype(object)
-                codes.loc[here, "code_value"] = _codes_as_written(
-                    list(codes.loc[here, "code_value"]),
-                    resources[resource_name].iloc[:, position],
-                )
 
     target = Path(path)
 
