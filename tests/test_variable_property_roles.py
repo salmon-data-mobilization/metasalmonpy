@@ -43,15 +43,19 @@ def gcdfo_index():
 
 
 @pytest.fixture
-def search(gcdfo_index, monkeypatch):
-    """``find_terms()`` on the excerpt, giving the IRIs in order as CURIEs."""
-    smn_index = parse_smn_ttl_modules(
+def smn_index():
+    return parse_smn_ttl_modules(
         {
             "https://w3id.org/smn/modules/03-assessment-benchmarks": (
                 EXCERPT / "smn.ttl"
             ).read_text(encoding="utf-8")
         }
     )
+
+
+@pytest.fixture
+def search(gcdfo_index, smn_index, monkeypatch):
+    """``find_terms()`` on the excerpt, giving the IRIs in order as CURIEs."""
     monkeypatch.setattr(term_search, "_gcdfo_term_index", lambda refresh=False: gcdfo_index)
     monkeypatch.setattr(term_search, "_smn_term_index", lambda refresh=False: smn_index)
 
@@ -62,6 +66,15 @@ def search(gcdfo_index, monkeypatch):
         ]
 
     return iris
+
+
+def _replace_term(index, old_iri, iri, label, definition):
+    """Give a term of the excerpt the name and words of one that it leaves out."""
+    index.loc[index["iri"] == old_iri, ["iri", "label", "search_text"]] = [
+        iri,
+        label,
+        f"{label} {definition}".lower(),
+    ]
 
 
 def _term(index, curie):
@@ -107,6 +120,89 @@ def test_an_unrelated_count_does_not_outrank_the_spawner_terms(search, monkeypat
     sources = ("smn", "gcdfo", "zooma")
     assert search("spawner count", "variable", sources)[0] == "gcdfo:SpawnerAbundance"
     assert search("spawner count", "property", sources)[0] == "smn:Abundance"
+
+
+def test_a_count_property_does_not_match_a_word_that_carries_no_meaning(
+    search, smn_index, monkeypatch
+):
+    # The published phase is a property, and "of" is in its "often".
+    _replace_term(
+        smn_index,
+        f"{SMN}forkLength",
+        f"{SMN}MainstemPhase",
+        "Mainstem phase",
+        "Freshwater mainstem migration phase in a river system (often corresponding to "
+        "mainstem in-river fisheries or monitoring segments).",
+    )
+    for query in ("count of adult spawners", "number of units"):
+        assert search(query, "property")[0] == "smn:Abundance"
+        assert "smn:MainstemPhase" not in search(query, "property")
+    # Neither ontology has the property, so another source leads.
+    assert search("number of eggs", "property") == []
+    egg_quantity = pd.DataFrame(
+        {
+            "label": ["egg quantity"],
+            "iri": ["http://purl.obolibrary.org/obo/OBA_VT1000294"],
+            "source": ["ols"],
+            "ontology": ["oba"],
+        }
+    )
+    monkeypatch.setattr(term_search, "_search_ols", lambda query, role: egg_quantity.copy())
+    assert search("number of eggs", "property", ("smn", "gcdfo", "ols")) == [
+        "http://purl.obolibrary.org/obo/OBA_VT1000294"
+    ]
+
+
+def test_a_mortality_is_the_variable_only_of_a_query_that_names_one(search, gcdfo_index):
+    # These words are all in the published definition, "count" in "accounting".
+    _replace_term(
+        gcdfo_index,
+        f"{GCDFO}ObservedExploitationRate",
+        f"{GCDFO}TotalMortalityRate",
+        "Total mortality rate",
+        "The overall proportion of fish in a defined cohort that die over the full assessment "
+        "interval across all included phases and mortality sources, consistent with the "
+        "workflow's accounting (e.g., catch vs escapement vs migration losses where relevant).",
+    )
+    for query in ("total catch", "catch count", "fish count", "total escapement", "mortality count"):
+        assert search(query, "variable") == []
+    for query in ("total mortality rate", "mortality rate", "total mortality"):
+        assert search(query, "variable") == ["gcdfo:TotalMortalityRate"]
+    # The published definition says "a marine survival proportion".
+    _replace_term(
+        gcdfo_index,
+        f"{GCDFO}RelativeSpawnerAbundanceTrend",
+        f"{GCDFO}OceanMortalityRate",
+        "Ocean mortality rate",
+        "The proportion of fish that die during the ocean (marine) life-history phase for a "
+        "defined population/cohort and interval; when a marine survival proportion is available, "
+        "ocean mortality may be represented as its complement under the assessment's accounting "
+        "conventions.",
+    )
+    assert search("ocean mortality", "variable") == ["gcdfo:OceanMortalityRate"]
+    assert search("ocean survival", "variable") == []
+    # smn's own rates are found as they were before.
+    assert "smn:ObservedRateOrAbundance" in search("observed abundance", "variable")
+
+
+def test_a_spawner_rate_is_not_a_count(search):
+    # Neither ontology has the property of a rate.
+    for query in (
+        "spawner mortality rate",
+        "spawner exploitation rate",
+        "spawner survival",
+        "recruits per spawner",
+    ):
+        assert search(query, "property") == []
+    # A count of deaths is a count, and a density is of an abundance.
+    for query in ("mortality count", "abundance per km"):
+        assert search(query, "property")[0] == "smn:Abundance"
+
+
+@pytest.mark.parametrize("role", ["Property", "PROPERTY", " property "])
+def test_the_role_is_read_without_regard_to_case_or_spaces(search, role):
+    assert search("spawner count", role) == search("spawner count", "property")
+    assert set(find_terms("spawner count", role=role, sources=BOTH)["role"]) == {"property"}
 
 
 def test_a_whole_measured_quantity_is_found_as_the_variable_and_not_the_property(search):
