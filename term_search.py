@@ -799,13 +799,53 @@ def _first_non_empty(values: Iterable[str]) -> str:
     return ""
 
 
+#: IAO's "measurement datum": it and every class below it is a whole measured
+#: quantity.
+_MEASUREMENT_DATUM = "http://purl.obolibrary.org/obo/IAO_0000109"
+
+#: Terms whose ``iadoptProperty`` typing the parser ignores, because each is
+#: never a property. The class tree cannot decide this: gcdfo:SpawnerAbundance
+#: has the same parent as the trend, change, percentile and relative classes,
+#: and those four are ruled to be the properties of their status metrics while
+#: gcdfo:SpawnerAbundance is only ever a term (hub question Q9).
+#: Retires when: no gcdfo file the package reads, pinned releases included,
+#: names it with ``iadoptProperty`` (hub B-460 changes the last metric that
+#: does). Mirrors metasalmon's ``.ms_never_a_property``.
+_NEVER_A_PROPERTY = frozenset({"https://w3id.org/gcdfo/salmon#SpawnerAbundance"})
+
+
+def _measured_quantity_iris(records: Sequence[dict]) -> set:
+    """The IRIs in a parsed ontology that are whole measured quantities.
+
+    A whole quantity is a column's term, and its property is the characteristic
+    measured, never the same IRI (hub question Q9). The class tree says which
+    terms are whole quantities: IAO's "measurement datum" and every class below
+    it, however many steps down. The walk needs the whole document, because
+    gcdfo's file carries the smn classes between its own and the datum.
+
+    Only the RDF/XML reader calls this. smn's module and release readers take
+    their roles from the words ``_smn_role_flags()`` reads, which make the seven
+    smn classes below the datum variables and not properties (measured
+    2026-12-23 on the published modules). Retires when: both ontologies give
+    each of these classes its I-ADOPT role themselves. Mirrors metasalmon's
+    ``.ms_measured_quantity_iris()``.
+    """
+    found = {_MEASUREMENT_DATUM}
+    while True:
+        below = {r["iri"] for r in records if not found.isdisjoint(r["_superclasses"])}
+        if below <= found:
+            return found
+        found |= below
+
+
 def _parse_salmon_rdfxml(xml_text: str, iri_pattern: str) -> pd.DataFrame:
     """
     Parse an RDF/XML salmon ontology document into the shared term-index frame.
 
     Mirrors R's `.parse_salmon_rdfxml`: direct children of the root that carry
     ``rdf:about`` (excluding ``owl:Ontology``) become rows; I-ADOPT
-    decomposition targets drive the role flags.
+    decomposition targets drive the role flags, and a whole measured quantity is
+    a variable (``_measured_quantity_iris()``).
     """
     try:
         root = ET.fromstring(xml_text)
@@ -834,11 +874,9 @@ def _parse_salmon_rdfxml(xml_text: str, iri_pattern: str) -> pd.DataFrame:
         alt_labels = _xml_text_values(node, _SKOS_NS, "altLabel")
         in_scheme = _xml_resource_values(node, _SKOS_NS, "inScheme")
         rdf_types = _xml_resource_values(node, _RDF_NS, "type")
+        superclasses = _xml_resource_values(node, _RDFS_NS, "subClassOf")
         parents = list(
-            dict.fromkeys(
-                _xml_resource_values(node, _SKOS_NS, "broader")
-                + _xml_resource_values(node, _RDFS_NS, "subClassOf")
-            )
+            dict.fromkeys(_xml_resource_values(node, _SKOS_NS, "broader") + superclasses)
         )
         iadopt_property = _xml_resource_values_local(node, "iadoptProperty")
         iadopt_entity = _xml_resource_values_local(node, "iadoptEntity")
@@ -868,6 +906,7 @@ def _parse_salmon_rdfxml(xml_text: str, iri_pattern: str) -> pd.DataFrame:
                 "type_iris": " | ".join(rdf_types),
                 "search_text": search_text,
                 "is_variable": len(iadopt_property + iadopt_entity + iadopt_constraint) > 0,
+                "_superclasses": superclasses,
                 "_iadopt_property_targets": iadopt_property,
                 "_iadopt_entity_targets": iadopt_entity,
                 "_iadopt_constraint_targets": iadopt_constraint,
@@ -875,11 +914,14 @@ def _parse_salmon_rdfxml(xml_text: str, iri_pattern: str) -> pd.DataFrame:
             }
         )
 
+    measured_quantities = _measured_quantity_iris(records)
     records = [record for record in records if re.search(iri_pattern, record["iri"])]
     if not records:
         return _ontology_index_empty()
 
-    property_targets = {t for record in records for t in record["_iadopt_property_targets"]}
+    property_targets = {
+        t for record in records for t in record["_iadopt_property_targets"]
+    } - _NEVER_A_PROPERTY
     entity_targets = {t for record in records for t in record["_iadopt_entity_targets"]}
     constraint_targets = {t for record in records for t in record["_iadopt_constraint_targets"]}
     method_targets = {t for record in records for t in record["_used_procedure_targets"]}
@@ -887,7 +929,7 @@ def _parse_salmon_rdfxml(xml_text: str, iri_pattern: str) -> pd.DataFrame:
     rows: List[dict] = []
     for record in records:
         flags = {
-            "is_variable": bool(record["is_variable"]),
+            "is_variable": bool(record["is_variable"]) or record["iri"] in measured_quantities,
             "is_property": record["iri"] in property_targets,
             "is_entity": record["iri"] in entity_targets,
             "is_constraint": record["iri"] in constraint_targets,
@@ -1003,10 +1045,94 @@ def _gcdfo_term_index(refresh: bool = False) -> pd.DataFrame:
     return _cached_term_index(_gcdfo_index_cache, refresh, resolve)
 
 
+def _query_tokens(value: object) -> List[str]:
+    return list(dict.fromkeys(re.findall(r"[a-z0-9]+", str(value).lower())))
+
+
+def _is_count_like_query(query: object, role) -> bool:
+    """Whether a variable or property search asks for a count of fish.
+
+    Mirrors metasalmon's ``.is_count_like_query()``.
+    """
+    return role in {"variable", "property"} and not {
+        "count", "counts", "number", "numbers", "abundance", "spawner", "spawners",
+    }.isdisjoint(_query_tokens(query))
+
+
+def _count_like_label_bonus(q_tokens: Sequence[str], label: str) -> float:
+    """What a label adds to a row's score when the query asks for a count of fish.
+
+    A port of metasalmon's ``.count_like_query_bonus()``, value for value.
+    """
+    label_tokens = _query_tokens(label)
+
+    def asks(*words: str) -> bool:
+        return not set(q_tokens).isdisjoint(words)
+
+    def has(*words: str) -> bool:
+        return not set(label_tokens).isdisjoint(words)
+
+    if not label_tokens:
+        return 0.0
+    count = ("count", "counts", "number", "numbers")
+    spawner = ("spawner", "spawners")
+    bonus = 0.0
+    if asks(*count) and has(*count):
+        bonus += 4
+    if asks("abundance") and has("abundance"):
+        bonus += 3
+    if asks(*spawner) and has(*spawner):
+        bonus += 2.5
+    if asks(*count) and asks(*spawner) and has("abundance") and has(*spawner):
+        bonus += 1.5
+    if asks(*count) and label == "count":
+        bonus += 3
+    if asks("abundance") and label == "abundance":
+        bonus += 3
+    if asks(*count) and not asks(*spawner) and has(*spawner):
+        bonus -= 2.5
+    if has("unit"):
+        bonus -= 4
+    # A label that names something the query does not ask for.
+    for penalty, words in (
+        (2.5, ("rate",)),
+        (3, ("mortality", "mortalities")),
+        (3, ("exploitation", "exploit")),
+        (3, ("benchmark", "benchmarks")),
+    ):
+        if has(*words) and not asks(*words):
+            bonus -= penalty
+    return bonus
+
+
+def _count_like_match(row, q_lower: str, q_tokens: Sequence[str]) -> tuple:
+    """How well an index row matches a query for a count: its score and ``match_type``.
+
+    A port of the scoring in metasalmon's ``.gcdfo_match_terms()``, with the
+    label bonus that metasalmon adds later, to the terms of every source. Here
+    only smn and gcdfo terms get it. On ZOOMA's terms it would lead a search for
+    "spawner count" with "foam row count", as it does there.
+    """
+    label = row.label.strip().lower()
+    hits = sum(token in row.search_text for token in q_tokens)
+    in_label = q_lower in f"{label} {row.alt_labels.lower()}"
+    in_text = q_lower in row.search_text
+    exact = q_lower == label
+    score = hits + 1.5 * in_text + 2.0 * in_label + 3.0 * exact + (hits == len(q_tokens))
+    score += _count_like_label_bonus(q_tokens, label)
+    if exact:
+        match_type = "label_exact"
+    elif in_label:
+        match_type = "label_partial"
+    else:
+        match_type = "definition" if in_text else row.resource_kind.lower()
+    return score, match_type
+
+
 def _filter_local_index(index: pd.DataFrame, query: str, role, source: str, ontology: str) -> pd.DataFrame:
     if index.empty:
         return _empty_terms(role)
-    q_tokens = {tok for tok in re.sub(r"[^a-z0-9]+", " ", str(query).lower()).split() if tok}
+    q_tokens = _query_tokens(query)
     if not q_tokens:
         return _empty_terms(role)
     role_col = (
@@ -1017,11 +1143,35 @@ def _filter_local_index(index: pd.DataFrame, query: str, role, source: str, onto
     df = index.copy()
     if role_col and role_col in df.columns:
         df = df[df[role_col].fillna(False).astype(bool)]
+    if role == "property":
+        # The role-type check refuses an ontology relation in every slot, and
+        # smn:catchYear would be the whole answer for "catch". Retires when:
+        # `_smn_role_flags()` stops reading the type `owl:ObjectProperty` as the
+        # word "property".
+        native_type = (df["resource_kind"] + " " + df["type_iris"]).str.lower()
+        df = df[~native_type.str.contains(r"(?:object|datatype|annotation)property")]
+    count_like = _is_count_like_query(query, role)
     text = df.get("search_text", df.get("label", pd.Series("", index=df.index))).fillna("").astype(str).str.lower()
-    keep = text.apply(lambda value: all(token in value for token in q_tokens))
-    df = df[keep].copy()
+    hits = text.apply(lambda value: sum(token in value for token in q_tokens))
+    # A term matches when its text has every word of the query, and as the
+    # property of a count of fish when it has any. That property is
+    # smn:Abundance, whose text says "counts" and does not name an animal.
+    # metasalmon matches any word in every search. Here that would lead a
+    # property search for "mortality rate" with gcdfo:IntegratedStatusOutcome,
+    # where neither ontology has the property. Retires when: hub B-467 and B-468
+    # settle what a search for a property that the ontologies lack returns.
+    df = df[hits > 0 if count_like and role == "property" else hits == len(q_tokens)]
     if df.empty:
         return _empty_terms(role)
+    if count_like:
+        q_lower = str(query).strip().lower()
+        matches = [_count_like_match(row, q_lower, q_tokens) for row in df.itertuples(index=False)]
+        df = df.assign(
+            backend_score=[score for score, _ in matches],
+            match_type=[match_type for _, match_type in matches],
+        ).sort_values(["backend_score", "label"], ascending=[False, True], kind="stable")
+    else:
+        df = df.assign(backend_score=0.0, match_type="label")
     return pd.DataFrame(
         {
             "label": df["label"].fillna(""),
@@ -1029,9 +1179,10 @@ def _filter_local_index(index: pd.DataFrame, query: str, role, source: str, onto
             "source": source,
             "ontology": ontology,
             "role": role,
-            "match_type": "label",
+            "match_type": df["match_type"],
             "definition": df.get("definition", pd.Series("", index=df.index)).fillna(""),
             "role_hints": df.get("role_hints", pd.Series(pd.NA, index=df.index)),
+            "backend_score": df["backend_score"],
         }
     ).drop_duplicates(subset=["iri"], keep="first").reset_index(drop=True)
 
@@ -1043,7 +1194,18 @@ def _search_smn(query: str, role, index: Optional[pd.DataFrame] = None) -> pd.Da
 
 def _search_gcdfo(query: str, role, index: Optional[pd.DataFrame] = None) -> pd.DataFrame:
     index = _gcdfo_term_index() if index is None else index
-    return _filter_local_index(index, query, role, "gcdfo", "gcdfo")
+    found = _filter_local_index(index, query, role, "gcdfo", "gcdfo")
+    # A gcdfo term can be a whole quantity and the property of a status metric,
+    # such as gcdfo:SpawnerAbundanceTrend. When the query asks for a count of
+    # fish, a match with its words says that the term is the column's term, so
+    # as a property it ranks lower. 9 is enough to put a term searched by its
+    # exact name (19.6 without it) second to smn:Abundance (at least 11.85). A
+    # weaker match can go below zero. Retires when: no gcdfo term is both a whole
+    # quantity and a property.
+    if role == "property" and not found.empty and _is_count_like_query(query, role):
+        whole = found["iri"].isin(index.loc[index["is_variable"], "iri"])
+        found["backend_score"] -= 9.0 * whole
+    return found
 
 
 # ---------------------------------------------------------------------------
@@ -1363,6 +1525,11 @@ def _score_and_rank_terms(df: pd.DataFrame, role, vocab_tbl: pd.DataFrame, query
 
     df["score"] = df["source"].map(base_source_weight).fillna(0)
 
+    # How well an smn or gcdfo term matched a query for a count of fish. No
+    # other search sets it.
+    if "backend_score" in df.columns:
+        df["score"] += df["backend_score"].fillna(0)
+
     query_tokens: List[str] = []
     if query:
         query_tokens = list({tok for tok in re.sub(r"[^a-z0-9]+", " ", query.lower()).split() if tok})
@@ -1565,6 +1732,15 @@ def find_terms(
     role
         Optional I-ADOPT role. It shapes ranking and, when ``sources`` is
         ``None``, chooses the sources searched.
+        A gcdfo term for a whole measured quantity, such as
+        ``gcdfo:SpawnerAbundance``, is found as a ``"variable"`` and not as a
+        ``"property"``, whose terms are characteristics such as
+        ``smn:Abundance``. The exceptions are the four that gcdfo uses as the
+        property of a status metric, such as ``gcdfo:SpawnerAbundanceTrend``: a
+        property search finds those too, ranked lower when the query names a
+        count, a number, an abundance or spawners. The same holds for a whole
+        quantity in smn, such as ``smn:CatchAbundance``, but smn's length
+        measurements, such as ``smn:TotalLengthMeasurement``, are found as both.
     sources
         Sources to search, or ``None`` (the default) for
         ``sources_for_role(role)``; with no role that is

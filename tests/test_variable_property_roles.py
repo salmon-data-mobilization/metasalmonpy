@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from metasalmonpy import find_terms, term_search
@@ -77,6 +78,37 @@ def test_a_spawner_count_takes_one_term_in_each_slot(search, query):
         assert "gcdfo:SpawnerAbundance" not in search(query, "property", sources)
 
 
+def test_a_definition_that_mentions_spawner_abundance_does_not_outrank_the_property(
+    search, gcdfo_index
+):
+    # The published zone's definition says this, and the excerpt leaves it out.
+    zone = gcdfo_index["iri"] == f"{GCDFO}WSPBiologicalStatusZone"
+    gcdfo_index.loc[zone, "search_text"] += (
+        " as spawner abundance decreases, a cu moves towards the lower status zone"
+    )
+    assert search("spawner abundance", "property")[:2] == [
+        "smn:Abundance",
+        "gcdfo:WSPBiologicalStatusZone",
+    ]
+
+
+def test_an_unrelated_count_does_not_outrank_the_spawner_terms(search, monkeypatch):
+    # ZOOMA answers "spawner count" with this term. metasalmon leads the
+    # property search with it (PARITY.md row 32).
+    unrelated = pd.DataFrame(
+        {
+            "label": ["foam row count"],
+            "iri": ["http://purl.allotrope.org/ontologies/result#AFR_0002671"],
+            "source": ["zooma"],
+            "ontology": ["afo"],
+        }
+    )
+    monkeypatch.setattr(term_search, "_search_zooma", lambda query, role: unrelated.copy())
+    sources = ("smn", "gcdfo", "zooma")
+    assert search("spawner count", "variable", sources)[0] == "gcdfo:SpawnerAbundance"
+    assert search("spawner count", "property", sources)[0] == "smn:Abundance"
+
+
 def test_a_whole_measured_quantity_is_found_as_the_variable_and_not_the_property(search):
     # However many steps below the datum it sits: the trend's parent is another
     # gcdfo class, whose own parent is an smn class that the IRI filter drops.
@@ -122,9 +154,12 @@ def test_a_status_metric_property_does_not_lead_both_slots_for_its_own_name(sear
     assert search(query, "property")[:2] == ["smn:Abundance", curie]
 
 
-def test_any_word_of_a_count_query_finds_its_property(search):
+def test_any_word_of_a_count_query_finds_its_property_and_every_word_its_variable(search):
     # smn:Abundance says "counts" and nothing about spawners or a trend.
     assert search("mean spawner count trend", "property")[0] == "smn:Abundance"
+    # The variable has to match every word: gcdfo:SpawnerAbundance is not the
+    # term for a count of vessels.
+    assert search("vessel count", "variable") == []
 
 
 @pytest.mark.parametrize(
