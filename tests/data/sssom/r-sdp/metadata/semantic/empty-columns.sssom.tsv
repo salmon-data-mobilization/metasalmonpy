@@ -1,0 +1,14 @@
+#sssom_version: "1.1"
+#curie_map:
+#  exo: https://example.org/object/
+#  exs: https://example.org/subject/
+#mapping_set_id: https://example.org/mappings/empty-columns
+#mapping_set_version: v1
+#license: https://creativecommons.org/licenses/by/4.0/
+#subject_source: https://example.org/subject/
+#subject_source_version: v1
+#object_source: https://example.org/object/
+#object_source_version: v1
+subject_id	subject_label	predicate_id	object_id	object_label	mapping_justification	mapping_date	comment
+exs:S-0001	Example subject 1	skos:exactMatch	exo:O-0001	Example object 1	semapv:ManualMappingCuration	2026-07-31	Reviewed once
+exs:S-0002	Example subject 2	skos:closeMatch	exo:O-0002		semapv:ManualMappingCuration	2026-07-31	Reviewed twice

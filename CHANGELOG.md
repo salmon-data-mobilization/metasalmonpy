@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+* **`write_sdp_sssom()` leaves out an optional mapping column that no row fills** (hub item B-453, the metasalmonpy half of metasalmon's B-452, metasalmon pull request #310). The SSSOM/TSV specification says "There SHOULD be no empty columns", but the writer kept one, so the same mappings had different bytes and a different manifest hash when the input carried, say, an empty `predicate_modifier` or `comment` column. The four required columns are always written. Mirrored with metasalmon.
+
+  - **Which bytes change.** Only a mapping set whose input has an optional column in which every cell is empty or missing. A set with no mappings keeps only the required columns, so its bytes change if it had any other. For those sets the `.sssom.tsv` file and its `sha256` in `mapping-sets.json` differ from what 0.6.3 and earlier wrote, and match what metasalmon writes with B-452. Every other set read from a file is written byte for byte as before.
+  - **A missing date in a set built in memory is written as an empty cell.** pandas' `NaT` was written as the text `NaT`, which also kept an all-missing date column in the file. Every value pandas counts as missing is now an empty cell, except in `mapping_cardinality`, where a missing value is still refused (hub item B-466). A numeric `NaN` was an empty cell before and still is; metasalmon writes it as the text `NaN` and keeps the column, which hub item B-474 is to change there.
+  - **Existing packages.** Nothing rewrites a package on disk. `validate_sdp_sssom()` still accepts one that carries an empty column, and `read_sssom_mapping_set()` still reads the column from it. Writing that set again gives the new bytes and hash, and the column is gone when the new file is read.
+  - The vendored SSSOM fixtures keep their bytes, because none of them had an empty column. One set that has three is added, with the bytes metasalmon writes for it.
+
 * **metasalmonpy is licensed under CC BY 4.0 and has a `CITATION.cff`** (hub item B-459). Releases up to 0.6.3 carried no licence file and no licence in `pyproject.toml`. `LICENSE.md` now holds the CC BY 4.0 legal code, identical to metasalmon's, and `pyproject.toml` declares `CC-BY-4.0`, so the sdist and the wheel carry the licence. Building from source now needs setuptools 77 or later, the first that reads that declaration. `CITATION.cff` gives the title, author, abstract, keywords and licence that GitHub's citation box and a Zenodo archive of a release read; it has no version field, so the version stays where it is kept now. Not a behavioural change: metasalmon took the same licence and citation file in its 0.6.3 (metasalmon pull request #298).
 
 ## 0.6.3
