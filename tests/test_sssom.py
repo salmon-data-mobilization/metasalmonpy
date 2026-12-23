@@ -6,13 +6,19 @@ metasalmon's R implementation (``R/sssom.R``, the spec) directly:
 - ``src/``            source mapping sets (unsorted curie maps, scrambled
                        column order, unsorted rows, non-ASCII text)
 - ``canonical/``      R's ``.ms_sssom_canonical_bytes`` output for each source
-- ``r-sdp/``          an SDP written by R's ``write_sdp_sssom`` over all three
+- ``r-sdp/``          an SDP written by R's ``write_sdp_sssom`` over all four
 - ``checksums.json``  sha256 of every fixture, computed in R
 
 The ``canonical/`` and ``r-sdp/`` fixtures and their checksums were regenerated
 under hub B-351 from metasalmon ``main`` with B-350 (canonical SSSOM/TSV),
 so they pin the canonical form; ``src/`` is unchanged and still holds the
-earlier form, which the reader keeps accepting.
+earlier form, which the reader keeps accepting. ``empty-columns.sssom.tsv`` and
+the ``r-sdp/`` manifest were written under hub B-453 by metasalmon ``main`` with
+B-452 (no empty optional column). Its ``src/`` file is what metasalmon 0.6.3
+wrote for that set, copied from metasalmon's ``v0.6.3-sdp`` test fixture: never
+regenerate it with a later writer, because its three empty columns are what it
+is for. *Retires when:* the package stops reading mapping sets written by 0.6.3
+or earlier.
 
 THE parity contract: the Python canonical-bytes builder must reproduce R's
 bytes exactly — same mapping set, same sha256. The failure-mode tests mirror
@@ -49,7 +55,12 @@ from metasalmonpy.sssom import (
 
 DATA = Path(__file__).parent / "data" / "sssom"
 CHECKSUMS = json.loads((DATA / "checksums.json").read_text(encoding="utf-8"))
-FIXTURES = ("psc-to-gcdfo.sssom.tsv", "multi-sort.sssom.tsv", "gaps.sssom.tsv")
+FIXTURES = (
+    "psc-to-gcdfo.sssom.tsv",
+    "multi-sort.sssom.tsv",
+    "gaps.sssom.tsv",
+    "empty-columns.sssom.tsv",
+)
 
 
 def sssom_text(
@@ -302,6 +313,7 @@ def test_writer_is_deterministic_across_input_order(tmp_path):
     )
     expected_ids = [entry["mapping_set_id"] for entry in r_manifest["mapping_sets"]]
     assert expected_ids == [
+        "https://example.org/mappings/empty-columns",
         "https://example.org/mappings/multi-sort",
         "https://example.org/mappings/psc-to-gcdfo",
         "https://example.org/mappings/psc-to-sdo-gaps",
@@ -1964,14 +1976,21 @@ def test_an_in_memory_predicate_modifier_must_be_empty_or_exactly_not(tmp_path, 
 @pytest.mark.parametrize("missing", [None, float("nan"), ""])
 def test_a_missing_in_memory_predicate_modifier_is_empty(tmp_path, missing):
     mapping_set = read_sssom_mapping_set(
-        write_negation(tmp_path, negation_row(subject="concept-1", modifier=""))
+        write_negation(
+            tmp_path, negation_row(subject="concept-1", modifier=""), negation_row()
+        )
     )
-    mapping_set.mappings["predicate_modifier"] = pd.Series([missing], dtype=object)
+    mapping_set.mappings["predicate_modifier"] = pd.Series(
+        [missing, "Not"], dtype=object
+    )
     sdp = tmp_path / "sdp"
     sdp.mkdir()
     write_sdp_sssom(sdp, mapping_set)
     written = sdp / "metadata" / "semantic" / "negation.sssom.tsv"
-    assert read_sssom_mapping_set(written).mappings["predicate_modifier"].tolist() == [""]
+    assert read_sssom_mapping_set(written).mappings["predicate_modifier"].tolist() == [
+        "",
+        "Not",
+    ]
 
 
 def test_a_negated_mapping_may_sit_beside_a_no_term_found_record(tmp_path):
@@ -2067,3 +2086,184 @@ def test_a_negated_mapping_and_a_positive_one_of_another_predicate_agree(tmp_pat
     )
     mappings = read_sssom_mapping_set(path).mappings
     assert sorted(mappings["predicate_modifier"].tolist()) == ["", "Not"]
+
+
+# --- an optional column that no mapping fills (hub B-453, the mirror of B-452) --
+#
+# "There SHOULD be no empty columns. If none of the mappings in a set has a value
+# for a given slot, that slot SHOULD be skipped when writing the header line and
+# the individual mappings" (Mappings block, src/docs/spec-formats-tsv.md in
+# mapping-commons/sssom at 667d3c579d92ad2e1a480503625eeef1e6af8e6d). Twins of
+# the tests metasalmon's tests/testthat/test-sssom.R carries under the same
+# heading, on the same set.
+
+_EMPTY_COLUMNS = DATA / "src" / "empty-columns.sssom.tsv"
+_UNFILLED = ["record_id", "predicate_modifier", "confidence"]
+_REQUIRED = list(sssom._REQUIRED_COLUMNS)
+
+
+def required_columns_set():
+    mapping_set = read_sssom_mapping_set(_EMPTY_COLUMNS)
+    mapping_set.mappings = mapping_set.mappings[_REQUIRED].copy()
+    return mapping_set
+
+
+def canonical_sha256(mapping_set):
+    return hashlib.sha256(sssom._canonical_bytes(mapping_set)).hexdigest()
+
+
+def canonical_table(mapping_set):
+    """The header and the rows as written, each split into its fields."""
+    lines = sssom._canonical_bytes(mapping_set).decode("utf-8")[:-1].split("\n")
+    return [line.split("\t") for line in lines if not line.startswith("#")]
+
+
+def test_an_optional_column_that_no_row_fills_is_left_out(tmp_path):
+    with_empty = read_sssom_mapping_set(_EMPTY_COLUMNS)
+    without_empty = read_sssom_mapping_set(_EMPTY_COLUMNS)
+    without_empty.mappings = with_empty.mappings.drop(columns=_UNFILLED)
+    for name, mapping_set in (("with", with_empty), ("without", without_empty)):
+        sdp = tmp_path / name
+        sdp.mkdir()
+        manifest = json.loads(
+            Path(write_sdp_sssom(sdp, mapping_set)).read_text(encoding="utf-8")
+        )
+        entry = manifest["mapping_sets"][0]
+        assert entry["sha256"] == CHECKSUMS["canonical"]["empty-columns.sssom.tsv"]
+        # The reader reads what was written, and the empty columns are gone.
+        # `object_label`, which one of the two rows fills, is kept.
+        reread = read_sssom_mapping_set(sdp / entry["path"])
+        pd.testing.assert_frame_equal(reread.mappings, without_empty.mappings)
+        assert reread.metadata == with_empty.metadata
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        pd.Series(["", ""], dtype=object),
+        pd.Series([None, None], dtype=object),
+        pd.Series([pd.NA, pd.NA], dtype=object),
+        pd.Series([None, ""], dtype=object),
+        pd.Series([float("nan"), pd.NA], dtype=object),
+        pd.Series([pd.NaT, ""], dtype=object),
+        pd.Series([None, None], dtype="float64"),
+        pd.Series([None, None], dtype="Int64"),
+        pd.Series([None, None], dtype="string"),
+        pd.Series([None, None], dtype="datetime64[ns]"),
+        pd.Series([None, ""], dtype="category"),
+    ],
+    ids=lambda missing: f"{missing.dtype}-{missing.tolist()}",
+)
+def test_an_optional_column_is_left_out_however_its_missing_values_are_held(missing):
+    expected = canonical_sha256(required_columns_set())
+    optional = [name for name in sssom._COLUMN_ORDER if name not in _REQUIRED]
+    assert optional
+    moved = []
+    for column in optional:
+        mapping_set = required_columns_set()
+        mapping_set.mappings[column] = missing
+        if canonical_sha256(mapping_set) != expected:
+            moved.append(column)
+    assert moved == []
+
+
+@pytest.mark.parametrize(
+    "column,cells,written",
+    [
+        # Values another reading of the raw cells could take for missing: `NA` as
+        # text, whitespace alone, zero and False. metasalmon writes the same.
+        ("comment", ["", "NA"], "NA"),
+        ("comment", ["", "  "], "  "),
+        ("comment", [None, False], "FALSE"),
+        ("confidence", [None, 0], "0"),
+    ],
+)
+def test_a_column_with_a_written_value_is_kept(column, cells, written):
+    mapping_set = required_columns_set()
+    mapping_set.mappings[column] = pd.Series(cells, dtype=object)
+    header, *rows = canonical_table(mapping_set)
+    assert header == [*_REQUIRED, column]
+    assert [row[4] for row in rows] == ["", written]
+
+
+@pytest.mark.parametrize("column", _REQUIRED)
+def test_a_required_column_is_written_whatever_it_holds(column):
+    # Validation refuses a blank required value, so only a direct call gets here.
+    mapping_set = required_columns_set()
+    mapping_set.mappings[column] = None
+    header, *rows = canonical_table(mapping_set)
+    assert header == _REQUIRED
+    assert [len(row) for row in rows] == [4, 4]
+
+
+def test_a_set_with_no_mappings_is_written_with_the_required_columns_only(tmp_path):
+    mapping_set = read_sssom_mapping_set(_EMPTY_COLUMNS)
+    mapping_set.mappings = mapping_set.mappings.iloc[:0]
+    assert canonical_table(mapping_set) == [_REQUIRED]
+    manifest = json.loads(
+        Path(write_sdp_sssom(tmp_path, mapping_set)).read_text(encoding="utf-8")
+    )
+    entry = manifest["mapping_sets"][0]
+    assert entry["row_count"] == 0
+    # The SHA-256 of the file metasalmon writes for the same set.
+    assert (
+        entry["sha256"]
+        == "98492392565312993ed3a44fabb10e91fa943fdb85efe9978e6dc4db3df52cea"
+    )
+    assert validate_sdp_sssom(tmp_path) is True
+    reread = read_sssom_mapping_set(tmp_path / entry["path"])
+    assert (list(reread.mappings.columns), len(reread.mappings)) == (_REQUIRED, 0)
+
+
+def test_leaving_out_empty_columns_does_not_move_the_rows():
+    # Rows out of order, with an empty column before and between the slots that
+    # decide the order: subject_id ties, so predicate_id and then object_id do.
+    mapping_set = read_sssom_mapping_set(_EMPTY_COLUMNS)
+    mapping_set.mappings = pd.DataFrame(
+        {
+            "object_id": ["exo:O-0002", "exo:O-0001", "exo:O-0001", "exo:O-0009"],
+            "record_id": "",
+            "predicate_modifier": None,
+            "subject_id": ["exs:S-0002", "exs:S-0002", "exs:S-0001", "exs:S-0002"],
+            "object_label": ["b", "", "", "a"],
+            "predicate_id": [
+                "skos:exactMatch",
+                "skos:exactMatch",
+                "skos:exactMatch",
+                "skos:closeMatch",
+            ],
+            "mapping_justification": "semapv:ManualMappingCuration",
+        }
+    )
+    justification = "semapv:ManualMappingCuration"
+    assert canonical_table(mapping_set) == [
+        ["subject_id", "predicate_id", "object_id", "object_label", "mapping_justification"],
+        ["exs:S-0001", "skos:exactMatch", "exo:O-0001", "", justification],
+        ["exs:S-0002", "skos:closeMatch", "exo:O-0009", "a", justification],
+        ["exs:S-0002", "skos:exactMatch", "exo:O-0001", "", justification],
+        ["exs:S-0002", "skos:exactMatch", "exo:O-0002", "b", justification],
+    ]
+
+
+def test_validate_sdp_sssom_still_accepts_a_package_that_carries_empty_columns(tmp_path):
+    old = _EMPTY_COLUMNS.read_bytes()
+    old_sha256 = CHECKSUMS["src"]["empty-columns.sssom.tsv"]
+    assert hashlib.sha256(old).hexdigest() == old_sha256
+    sdp, path, _ = sssom_written_text(tmp_path, old.decode("utf-8"))
+    manifest_path = sdp / "metadata" / "semantic" / "mapping-sets.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    path.write_bytes(old)
+    manifest["mapping_sets"][0]["sha256"] = old_sha256
+    manifest_path.write_bytes(
+        (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    )
+    assert validate_sdp_sssom(sdp) is True
+
+    # Writing it again in place moves the bytes and the hash.
+    write_sdp_sssom(sdp, path, overwrite=True)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert (
+        manifest["mapping_sets"][0]["sha256"]
+        == CHECKSUMS["canonical"]["empty-columns.sssom.tsv"]
+    )
+    assert validate_sdp_sssom(sdp) is True
