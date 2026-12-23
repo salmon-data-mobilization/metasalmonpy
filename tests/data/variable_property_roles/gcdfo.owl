@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rdf:RDF xmlns="https://w3id.org/gcdfo/salmon#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#" xmlns:owl="http://www.w3.org/2002/07/owl#" xmlns:skos="http://www.w3.org/2004/02/skos/core#" xmlns:obo="http://purl.obolibrary.org/obo/">
+  <owl:Class rdf:about="http://purl.obolibrary.org/obo/IAO_0000109">
+    <rdfs:label>measurement datum</rdfs:label>
+    <obo:IAO_0000115/>
+  </owl:Class>
+  <owl:Class rdf:about="https://w3id.org/smn/ObservedRateOrAbundance">
+    <rdfs:label>Observed rate or abundance</rdfs:label>
+    <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/IAO_0000109"/>
+    <obo:IAO_0000115/>
+  </owl:Class>
+  <owl:Class rdf:about="https://w3id.org/smn/ExploitationRate">
+    <rdfs:label>Exploitation rate</rdfs:label>
+    <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/IAO_0000109"/>
+    <obo:IAO_0000115/>
+  </owl:Class>
+  <owl:Class rdf:about="https://w3id.org/gcdfo/salmon#SpawnerAbundance">
+    <rdfs:label>Spawner abundance</rdfs:label>
+    <rdfs:subClassOf rdf:resource="https://w3id.org/smn/ObservedRateOrAbundance"/>
+    <obo:IAO_0000115>The abundance (count) of adult salmon that reach spawning grounds.</obo:IAO_0000115>
+  </owl:Class>
+  <owl:Class rdf:about="https://w3id.org/gcdfo/salmon#SpawnerAbundanceTrend">
+    <rdfs:label>Spawner abundance trend</rdfs:label>
+    <rdfs:subClassOf rdf:resource="https://w3id.org/smn/ObservedRateOrAbundance"/>
+    <obo:IAO_0000115>A trend metric computed from spawner abundance over time using a defined trend method (e.g., slope over a specified window).</obo:IAO_0000115>
+  </owl:Class>
+  <owl:Class rdf:about="https://w3id.org/gcdfo/salmon#SpawnerAbundanceChange">
+    <rdfs:label>Spawner abundance change</rdfs:label>
+    <rdfs:subClassOf rdf:resource="https://w3id.org/smn/ObservedRateOrAbundance"/>
+    <obo:IAO_0000115>A change metric (delta or percent change, as defined by the workflow) computed from spawner abundance values over time; in rapid-status workflows, percent change is quantified as a linear change in log-transformed abundance over the most recent three generations.</obo:IAO_0000115>
+  </owl:Class>
+  <owl:Class rdf:about="https://w3id.org/gcdfo/salmon#SpawnerAbundancePercentile">
+    <rdfs:label>Spawner abundance percentile</rdfs:label>
+    <rdfs:subClassOf rdf:resource="https://w3id.org/smn/ObservedRateOrAbundance"/>
+    <obo:IAO_0000115>The percentile rank of a spawner abundance value (annual or period-specific) against a defined historical reference distribution.</obo:IAO_0000115>
+  </owl:Class>
+  <owl:Class rdf:about="https://w3id.org/gcdfo/salmon#RelativeSpawnerAbundance">
+    <rdfs:label>Relative spawner abundance</rdfs:label>
+    <rdfs:subClassOf rdf:resource="https://w3id.org/smn/ObservedRateOrAbundance"/>
+    <obo:IAO_0000115>Spawner abundance expressed as a relative (dimensionless) abundance metric to a defined reference (commonly benchmarks), for within-series comparison; in rapid-status workflows, relative abundance is computed using the current generational average (geometric mean) divided by CU-specific lower and/or upper benchmarks.</obo:IAO_0000115>
+  </owl:Class>
+  <owl:Class rdf:about="https://w3id.org/gcdfo/salmon#RelativeSpawnerAbundanceTrend">
+    <rdfs:label>Relative spawner abundance trend</rdfs:label>
+    <rdfs:subClassOf rdf:resource="https://w3id.org/gcdfo/salmon#SpawnerAbundanceTrend"/>
+    <obo:IAO_0000115>A trend computed from relative spawner abundance.</obo:IAO_0000115>
+  </owl:Class>
+  <owl:Class rdf:about="https://w3id.org/gcdfo/salmon#ObservedExploitationRate">
+    <rdfs:label>Observed exploitation rate</rdfs:label>
+    <rdfs:subClassOf rdf:resource="https://w3id.org/smn/ExploitationRate"/>
+    <rdfs:subClassOf rdf:resource="https://w3id.org/smn/ObservedRateOrAbundance"/>
+    <obo:IAO_0000115>An empirically estimated exploitation rate.</obo:IAO_0000115>
+  </owl:Class>
+  <owl:Class rdf:about="https://w3id.org/gcdfo/salmon#ConfidenceCategory">
+    <rdfs:label>Confidence category</rdfs:label>
+    <obo:IAO_0000115>The level of confidence in a spawner abundance estimate.</obo:IAO_0000115>
+  </owl:Class>
+  <owl:Class rdf:about="https://w3id.org/gcdfo/salmon#WSPBiologicalStatusZone">
+    <rdfs:label>WSP biological status zone</rdfs:label>
+    <obo:IAO_0000115>The biological status of a unit.</obo:IAO_0000115>
+  </owl:Class>
+  <owl:ObjectProperty rdf:about="https://w3id.org/gcdfo/salmon#hasTargetOrLimitExploitationRate">
+    <rdfs:label>has target or limit exploitation rate</rdfs:label>
+  </owl:ObjectProperty>
+  <owl:NamedIndividual rdf:about="https://w3id.org/gcdfo/salmon#GenerationalAverageAbundance">
+    <skos:prefLabel>Generational average abundance</skos:prefLabel>
+    <iadoptEntity rdf:resource="https://w3id.org/gcdfo/salmon#ConservationUnit"/>
+    <iadoptProperty rdf:resource="https://w3id.org/smn/Abundance"/>
+    <obo:IAO_0000115/>
+  </owl:NamedIndividual>
+  <owl:NamedIndividual rdf:about="https://w3id.org/gcdfo/salmon#ProbabilityDeclineBelowLowerBenchmarkMetric">
+    <skos:prefLabel>Probability of decline below lower benchmark metric</skos:prefLabel>
+    <iadoptEntity rdf:resource="https://w3id.org/gcdfo/salmon#ConservationUnit"/>
+    <iadoptProperty rdf:resource="https://w3id.org/gcdfo/salmon#SpawnerAbundance"/>
+    <obo:IAO_0000115/>
+  </owl:NamedIndividual>
+  <owl:NamedIndividual rdf:about="https://w3id.org/gcdfo/salmon#LongTermTrendMetric">
+    <skos:prefLabel>Long-term trend metric</skos:prefLabel>
+    <iadoptEntity rdf:resource="https://w3id.org/gcdfo/salmon#ConservationUnit"/>
+    <iadoptProperty rdf:resource="https://w3id.org/gcdfo/salmon#SpawnerAbundanceTrend"/>
+    <obo:IAO_0000115>A long-term trend metric comparing the current generational average (geometric mean) spawner abundance to the long-term average (geometric mean) spawner abundance for an assessed time series.</obo:IAO_0000115>
+  </owl:NamedIndividual>
+  <owl:NamedIndividual rdf:about="https://w3id.org/gcdfo/salmon#PercentChangeMetric">
+    <skos:prefLabel>Percent change metric</skos:prefLabel>
+    <iadoptEntity rdf:resource="https://w3id.org/gcdfo/salmon#ConservationUnit"/>
+    <iadoptProperty rdf:resource="https://w3id.org/gcdfo/salmon#SpawnerAbundanceChange"/>
+    <obo:IAO_0000115>A short-term trend metric quantifying the percent (linear) change in spawner abundance over the most recent three generations.</obo:IAO_0000115>
+  </owl:NamedIndividual>
+  <owl:NamedIndividual rdf:about="https://w3id.org/gcdfo/salmon#AbundancePercentileMetric">
+    <skos:prefLabel>Abundance percentile metric</skos:prefLabel>
+    <iadoptEntity rdf:resource="https://w3id.org/gcdfo/salmon#ConservationUnit"/>
+    <iadoptProperty rdf:resource="https://w3id.org/gcdfo/salmon#SpawnerAbundancePercentile"/>
+    <obo:IAO_0000115>An abundance percentile metric giving the percentile rank of the current generational average spawner abundance relative to a historical reference distribution.</obo:IAO_0000115>
+  </owl:NamedIndividual>
+  <owl:NamedIndividual rdf:about="https://w3id.org/gcdfo/salmon#BenchmarkRatioMetric">
+    <skos:prefLabel>Benchmark ratio metric</skos:prefLabel>
+    <iadoptEntity rdf:resource="https://w3id.org/gcdfo/salmon#ConservationUnit"/>
+    <iadoptProperty rdf:resource="https://w3id.org/gcdfo/salmon#RelativeSpawnerAbundance"/>
+    <obo:IAO_0000115/>
+  </owl:NamedIndividual>
+  <owl:NamedIndividual rdf:about="https://w3id.org/gcdfo/salmon#AbsoluteAbundanceMetricStatus">
+    <skos:prefLabel>Absolute abundance metric status</skos:prefLabel>
+    <iadoptEntity rdf:resource="https://w3id.org/gcdfo/salmon#ConservationUnit"/>
+    <iadoptProperty rdf:resource="https://w3id.org/gcdfo/salmon#WSPBiologicalStatusZone"/>
+    <obo:IAO_0000115/>
+  </owl:NamedIndividual>
+</rdf:RDF>
