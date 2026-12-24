@@ -7,6 +7,7 @@ import shutil
 import datetime as _dt
 import re
 import tempfile
+import unicodedata
 import urllib.parse
 import warnings
 from pathlib import Path
@@ -719,12 +720,46 @@ def _commit_package_write(
         for candidate in managed_paths:
             if candidate in writes:
                 continue
+            # A table that was at ``data/a.csv`` and is now written to
+            # ``data/A.csv`` is not stale where the file system takes the two
+            # for one file.
+            if candidate.exists() and any(
+                _same_file(target, written, candidate) for written in writes
+            ):
+                continue
             # No recursive removal: if a managed path ever resolves to a
             # directory this is a no-op rather than a recursive wipe.
             if candidate.is_symlink() or (candidate.exists() and candidate.is_file()):
                 candidate.unlink()
 
     return target
+
+
+def _same_file(target: Path, first: Path, second: Path) -> bool:
+    """Whether two paths inside the package at ``target`` name one file.
+
+    Mirrors ``.ms_same_file()``. macOS and Windows ignore case by default, so
+    ``data/A.csv`` is ``data/a.csv`` there. Only the file system knows, so paths
+    that differ in case alone are tried in a temporary folder, and not with
+    ``os.path.samefile()``: some mounts give the two spellings two inode numbers.
+    If that fails, the answer is True, so that nothing is lost on a guess.
+    """
+    if first == second:
+        return True
+
+    def without_case(path: Path) -> str:
+        return unicodedata.normalize("NFC", str(path)).casefold()
+
+    if without_case(first) != without_case(second):
+        return False
+    try:
+        with tempfile.TemporaryDirectory(prefix=".sdp-same-file-", dir=target) as probe:
+            tried = Path(probe) / first.relative_to(target)
+            tried.parent.mkdir(parents=True)
+            tried.touch()
+            return (Path(probe) / second.relative_to(target)).exists()
+    except OSError:
+        return True
 
 
 def _force_data_path(file_name, resource_name: str, format: str) -> str:
@@ -1475,11 +1510,21 @@ def write_salmon_datapackage(
         file_name = _force_data_path(file_name, resource_name, format)
         # Rendered to bytes now, installed later by ``_commit_package_write()``.
         data = _resource_csv_bytes(resource_df)
-        first = written_by.setdefault(target / file_name, resource_name)
-        if writes.setdefault(target / file_name, data) != data:
+        file_path = target / file_name
+        first_path = next(
+            (path for path in written_by if _same_file(target, path, file_path)), file_path
+        )
+        first = written_by.setdefault(first_path, resource_name)
+        writes.setdefault(file_path, data)
+        if writes[first_path] != data:
+            one_file = "" if first_path == file_path else (
+                f"This file system takes {first_path.relative_to(target).as_posix()} and "
+                f"{file_path.relative_to(target).as_posix()} for one file, because it "
+                "ignores case. "
+            )
             raise ValueError(
                 f"Tables {first!r} and {resource_name!r} would both be written to "
-                f"{file_name}, so the data of one would be lost. The writer puts a "
+                f"{file_name}, so the data of one would be lost. {one_file}The writer puts a "
                 "file_name outside data/ into data/ without its folder. Give each "
                 "table its own file_name under data/, such as data/2019/sites.csv. "
                 "No file was changed."
@@ -1600,6 +1645,8 @@ def write_salmon_datapackage(
 
     # Reported only once the replacement is actually installed: before the fix
     # this warned about deletions the caller might never receive a package for.
+    # One that is still there is a file of this write under another spelling.
+    orphaned = [name for name in orphaned if not (target / name).exists()]
     if not prune and orphaned:
         warnings.warn(
             "Removed data resource(s) no longer declared in tables.csv: "

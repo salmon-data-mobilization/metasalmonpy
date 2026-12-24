@@ -33,6 +33,7 @@ import requests
 
 from metasalmonpy import (
     create_sdp,
+    package_io,
     read_salmon_datapackage,
     read_sdp_observation_structures,
     sdp_schema,
@@ -730,6 +731,81 @@ def test_two_tables_are_not_written_to_one_file(tmp_path):
     package["resources"]["y2020"] = tables["y2020"]
     rewrite(package)
     assert (root / "data" / "2020" / "sites.csv").read_text() == "fish\n2\n"
+
+
+def two_table_package(root):
+    """Two tables, and a function that writes them back to other paths."""
+    tables = {"a": pd.DataFrame({"n": [1]}), "b": pd.DataFrame({"n": [2]})}
+    quietly(create_sdp, tables, path=str(root), dataset_id="d", seed_semantics=False)
+    package = read_salmon_datapackage(root)
+
+    def rewrite(file_names, resources=package["resources"], path=root):
+        package["tables"]["file_name"] = file_names
+        with warnings.catch_warnings(record=True) as said:
+            warnings.simplefilter("always")
+            write_salmon_datapackage(
+                resources, package["dataset"], package["tables"], package["dictionary"],
+                codes=package["codes"], path=str(path), overwrite=True,
+            )
+        return "\n".join(str(warning.message) for warning in said)
+
+    return rewrite
+
+
+def ignores_case(directory):
+    (directory / "case").touch()
+    return (directory / "CASE").exists()
+
+
+def test_a_file_system_that_ignores_case_does_not_lose_a_table(tmp_path, monkeypatch):
+    # As macOS and Windows are by default. Elsewhere the answer of the file system is
+    # replaced, and the two spellings stay two files (hub item B-484).
+    real = ignores_case(tmp_path)
+    if not real:
+        monkeypatch.setattr(
+            package_io, "_same_file",
+            lambda target, first, second: str(first).lower() == str(second).lower(),
+        )
+    root = tmp_path / "package"
+    rewrite = two_table_package(root)
+
+    assert "Removed" not in rewrite(["data/A.csv", "data/b.csv"])
+    assert (root / "data" / "A.csv").read_text() == "n\n1\n"
+    if real:
+        assert sorted(os.listdir(root / "data")) == ["A.csv", "b.csv"]
+        warned(root)
+
+    before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+    fresh = tmp_path / "fresh"
+    for path in (root, fresh):
+        with pytest.raises(ValueError, match="takes data/x.csv and data/X.csv for one file"):
+            rewrite(["data/x.csv", "2020/X.csv"], path=path)
+    assert {path: path.read_bytes() for path in root.rglob("*") if path.is_file()} == before
+    assert not os.listdir(fresh)
+    # Nothing is lost where the two hold the same data.
+    same_data = {"a": pd.DataFrame({"n": [1]}), "b": pd.DataFrame({"n": [1]})}
+    for _ in range(2):
+        rewrite(["data/x.csv", "data/X.csv"], same_data)
+    assert (root / "data" / "x.csv").read_text() == "n\n1\n"
+
+
+def test_a_file_system_that_respects_case_keeps_two_spellings_apart(tmp_path):
+    if ignores_case(tmp_path):
+        pytest.skip("this file system ignores case")
+    root = tmp_path / "package"
+    rewrite = two_table_package(root)
+
+    assert "Removed data resource(s) no longer declared in tables.csv: data/a.csv" in rewrite(
+        ["data/A.csv", "data/b.csv"]
+    )
+    assert sorted(os.listdir(root / "data")) == ["A.csv", "b.csv"]
+    rewrite(["data/x.csv", "data/X.csv"])
+    assert (root / "data" / "x.csv").read_text() == "n\n1\n"
+    assert (root / "data" / "X.csv").read_text() == "n\n2\n"
+    # The question leaves nothing behind.
+    assert sorted(os.listdir(root)) == [
+        ".sdp-package", "README-review.txt", "data", "datapackage.json", "metadata"
+    ]
 
 
 def write_one_column(root, column, **table):
