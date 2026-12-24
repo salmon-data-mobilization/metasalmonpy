@@ -1,0 +1,22 @@
+# Temporary, on a wip/ branch only: runs the file-name tests of B-488 on macOS and Windows.
+name: os-check
+on:
+  push:
+    branches: ["wip/os-check"]
+permissions:
+  contents: read
+jobs:
+  names:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[test]"
+      - run: python -m pytest -q -rs tests/test_sdp_rule_dispatch.py
