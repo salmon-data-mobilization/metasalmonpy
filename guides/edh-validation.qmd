@@ -43,14 +43,14 @@ write_salmon_datapackage(
 )
 ```
 
-This replaces only the files the writer owns: the metadata CSVs, `datapackage.json` and the data files. Your observation structures, EML sidecar, SSSOM mappings and review notes stay, and so do the top-level keys you added to `datapackage.json` (such as `sources`), unless `dataset.csv` has a value in a column of that name. Anything you added inside `contributors`, `licenses` or a table's own entry is rebuilt from the CSVs. An entry you added to `resources` that is not a table is left out with a warning, because the SDP profile accepts only tables there. If you broke the JSON when you edited the file, correct it before you rewrite, or your additions are lost. The data files are written again from the values Python read, so `40.0` can become `40`, and a fraction of a second in a datetime is dropped. If their exact text matters, copy the files under `data/` first and put them back afterwards.
+This replaces only the files the writer owns: the metadata CSVs, `datapackage.json` and the data files. Your observation structures, EML sidecar, SSSOM mappings and review notes stay, and so do the top-level keys you added to `datapackage.json` (such as `sources`), unless `dataset.csv` has a value in a column of that name. A top-level `creator` or `license` is not kept, because both come from `dataset.csv`. Anything you added inside `contributors`, `licenses` or a table's own entry is rebuilt from the CSVs. An entry you added to `resources` that is not a table is left out with a warning, because the SDP profile accepts only tables there. If you broke the JSON when you edited the file, correct it before you rewrite, or your additions are lost. The data files are written again from the values Python read, so `40.0` can become `40`, and a fraction of a second in a datetime is dropped. If their exact text matters, copy the files under `data/` first and put them back afterwards.
 
 The rewrite also changes two things that you may not expect:
 
-- A data file outside `data/` moves into `data/` without its folder, so `2019/sites.csv` becomes `data/sites.csv`. If two tables would get the same path, the writer stops and changes nothing. Give each its own `file_name` under `data/`, such as `data/2019/sites.csv`.
-- An empty description or `observation_unit` gets a `MISSING` note, which strict validation refuses until you replace it.
+- A data file outside `data/` moves into `data/` without its folder, so `2019/sites.csv` becomes `data/sites.csv`. If two tables with different data would get the same path, the writer stops and changes nothing. Move each file under `data/`, for example to `data/2019/sites.csv`, and change its `file_name` in `tables.csv` to match.
+- An empty description or `observation_unit` gets a `MISSING` note, which strict validation refuses until you replace it. An empty title or `table_label` gets a text made from the id, which passes, so fill it yourself first.
 
-Validation does not report an optional field that `datapackage.json` lacks altogether, such as a `temporal_start` you just added, so rewrite after you add one.
+Validation does not report a label, a description, a date of the temporal coverage or a semantic IRI that `datapackage.json` lacks altogether, so rewrite after you add one.
 
 You can skip the rewrite if you made every change with `apply_sdp_semantics()` and the `set_sdp_*()` functions, which keep `datapackage.json` in step.
 

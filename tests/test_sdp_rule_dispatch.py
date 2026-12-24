@@ -685,7 +685,7 @@ def test_metadata_edited_with_pandas_still_names_the_columns(dataset_id, tmp_pat
 def test_two_tables_are_not_written_to_one_file(tmp_path):
     # A path outside data/ loses its folder, so both of these become data/sites.csv.
     root = tmp_path / "package"
-    tables = {"y2019": pd.DataFrame({"site": ["A"]}), "y2020": pd.DataFrame({"site": ["B"]})}
+    tables = {"y2019": pd.DataFrame({"fish": [1]}), "y2020": pd.DataFrame({"fish": [2]})}
     quietly(create_sdp, tables, path=str(root), dataset_id="d", seed_semantics=False)
     for year in ("2019", "2020"):
         (root / year).mkdir()
@@ -707,14 +707,64 @@ def test_two_tables_are_not_written_to_one_file(tmp_path):
         rewrite(package)
     assert {path: path.read_bytes() for path in root.rglob("*") if path.is_file()} == before
 
-    # Nothing is lost where the two hold the same data, or have a file each.
+    # One path in two spellings is one file, and the message still names both tables.
+    package["tables"]["file_name"] = ["data/sites.csv", "data//sites.csv"]
+    with pytest.raises(ValueError, match="'y2019' and 'y2020' would both be written to data/"):
+        rewrite(package)
+
+    # Nothing is lost where the two hold the same data, or have a file each. Validation
+    # compares each table with its own entry, and not with the first one at the path.
+    package["tables"]["file_name"] = ["2019/sites.csv", "2020/sites.csv"]
     package["resources"]["y2020"] = package["resources"]["y2019"]
     rewrite(package)
-    assert (root / "data" / "sites.csv").read_text() == "site\nA\n"
+    assert (root / "data" / "sites.csv").read_text() == "fish\n1\n"
+    assert "datapackage.json resource" not in warned(root)
     package["tables"]["file_name"] = ["data/2019/sites.csv", "data/2020/sites.csv"]
     package["resources"]["y2020"] = tables["y2020"]
     rewrite(package)
-    assert (root / "data" / "2020" / "sites.csv").read_text() == "site\nB\n"
+    assert (root / "data" / "2020" / "sites.csv").read_text() == "fish\n2\n"
+
+
+def write_one_column(root, column, **table):
+    """A package of one text column, with the ``tables.csv`` cells given."""
+    write_salmon_datapackage(
+        {"t": pd.DataFrame({column: ["a"]})},
+        pd.DataFrame({"dataset_id": ["d"], "title": ["T"], "description": ["D"]}),
+        pd.DataFrame({"dataset_id": ["d"], "table_id": ["t"], **{k: [v] for k, v in table.items()}}),
+        pd.DataFrame(
+            {
+                "dataset_id": ["d"], "table_id": ["t"], "column_name": [column],
+                "column_label": ["L"], "column_description": ["D"], "column_role": ["identifier"],
+                "value_type": ["string"], "required": [False],
+            }
+        ),
+        path=str(root),
+    )
+    written = pd.read_csv(root / "metadata/tables.csv", dtype=str, keep_default_na=False)
+    return written.iloc[0], read_descriptor(root)["resources"][-1]
+
+
+@pytest.mark.parametrize(
+    "key, column",
+    [
+        (enum.Enum("Column", {"SITE": "site"}, type=str).SITE, "site"),
+        ("site\u00a0", "site\u00a0"),
+        ("\u00a0x\u00a0", "\u00a0x\u00a0"),
+    ],
+    ids=["str_enum", "no_break_space", "no_break_space_both_ends"],
+)
+def test_a_primary_key_has_one_text_in_both_files(key, column, tmp_path):
+    root = tmp_path / "package"
+    table, resource = write_one_column(root, column, primary_key=key)
+    assert table["primary_key"] == resource["schema"]["primaryKey"] == column
+    assert "datapackage.json" not in warned(root)
+
+
+def test_a_very_long_cell_that_is_not_text_is_written(tmp_path):
+    # Longer than the 131072 characters that the csv module reads in one field.
+    number = Decimal("1" * 140000)
+    table, resource = write_one_column(tmp_path / "package", "site", table_label=number)
+    assert table["table_label"] == resource["title"] == str(number)
 
 
 def write_coded(root, data, codes, name="c", dataset_id="d", value_type="string", others=()):

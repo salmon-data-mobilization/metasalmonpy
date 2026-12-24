@@ -523,9 +523,10 @@ def _table_differences(
     file_name = scalar_text(table.get("file_name"))
     if not table_id or not file_name:
         return []
-    resource = next(
-        (one for one in resources if _descriptor_same(one.get("path"), file_name)), None
-    )
+    there = [one for one in resources if _descriptor_same(one.get("path"), file_name)]
+    # Two tables with the same data can share a file, and each has its own entry.
+    named = [one for one in there if _descriptor_same(one.get("name"), table_id)]
+    resource = next(iter(named or there), None)
     if resource is None:
         return [
             f"datapackage.json has no resource for table '{table_id}' at "

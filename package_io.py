@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import csv
 import io
 import json
 import os
@@ -137,6 +136,10 @@ def _descriptor_temporal_text(value):
     so a plain date falls through to ``_clean()`` and keeps
     ``date.isoformat()`` -- which is pure Python, padded, and already agrees
     with what ``to_csv`` writes for an object column of dates.
+
+    The writer now passes the text of :func:`_metadata_as_written`, and the
+    validator and the setters pass the CSV's text, so none of them passes an
+    instant any more.
     """
     if is_instant(value):
         return iso_instant_text(value)
@@ -258,16 +261,22 @@ def _metadata_as_written(df: pd.DataFrame) -> pd.DataFrame:
     out = df.copy()
     for column in out.columns:
         typed = [
-            not isinstance(value, str) and present
+            # A subclass of str too: ``str()`` of an enumeration member is its name.
+            type(value) is not str and present
             for value, present in zip(df[column], df[column].notna())
         ]
         if any(typed):
-            text = _metadata_csv_bytes(df.loc[typed, [column]]).decode("utf-8")
-            written = csv.reader(io.StringIO(text, newline=""))
-            next(written)
+            written = iter(
+                pd.read_csv(
+                    io.BytesIO(_metadata_csv_bytes(df.loc[typed, [column]])),
+                    dtype=str,
+                    na_filter=False,
+                    skip_blank_lines=False,
+                ).iloc[:, 0]
+            )
             out[column] = pd.Series(
                 [
-                    next(written)[0] if is_typed else value
+                    next(written) if is_typed else value
                     for value, is_typed in zip(df[column], typed)
                 ],
                 dtype=object,
@@ -917,9 +926,9 @@ def _descriptor_required_flag(value) -> bool:
     hands a boolean-dtype NA back as a truthy float nan -- so every blank
     ``required`` claimed the column was required (found by the S10 chunk D
     descriptor byte differential; the shipped example's RUN_TYPE and
-    ESTIMATE_STAGE rows hit it). ``required`` is boolean on the writer's
-    in-memory path and text on the read-from-CSV path, so a string is parsed
-    the same way the reader parses it.
+    ESTIMATE_STAGE rows hit it). ``required`` is the CSV's text where the writer
+    and the setters call this, and the parsed boolean where the validator does,
+    so a string is parsed the same way the reader parses it.
     """
     if value is None or (not isinstance(value, (list, dict)) and pd.isna(value)):
         return False
@@ -979,9 +988,9 @@ def _descriptor_apply_resource_meta(resource: dict, table_info) -> dict:
         resource["description"] = _clean(table_info.get("description"))
     if _meta_scalar_present(table_info.get("primary_key")):
         primary_key = [
-            value.strip()
+            value.strip(READR_TRIM_CHARS)
             for value in str(table_info.get("primary_key")).split(",")
-            if value.strip()
+            if value.strip(READR_TRIM_CHARS)
         ]
         if primary_key:
             # A one-column key is a JSON string, a composite key a JSON array.
@@ -1446,7 +1455,7 @@ def write_salmon_datapackage(
 
     # Keyed by absolute target path.
     writes: Dict[Path, bytes] = {}
-    written_by: Dict[str, object] = {}
+    written_by: Dict[Path, object] = {}
     resource_entries = []
     for resource_name, resource_df in resources.items():
         table_info = tables_written[table_meta["table_id"] == resource_name]
@@ -1466,7 +1475,7 @@ def write_salmon_datapackage(
         file_name = _force_data_path(file_name, resource_name, format)
         # Rendered to bytes now, installed later by ``_commit_package_write()``.
         data = _resource_csv_bytes(resource_df)
-        first = written_by.setdefault(file_name, resource_name)
+        first = written_by.setdefault(target / file_name, resource_name)
         if writes.setdefault(target / file_name, data) != data:
             raise ValueError(
                 f"Tables {first!r} and {resource_name!r} would both be written to "
