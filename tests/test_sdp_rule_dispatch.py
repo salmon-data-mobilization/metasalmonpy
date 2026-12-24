@@ -1034,14 +1034,14 @@ def test_a_table_that_the_call_has_no_data_for_keeps_its_file(ids, tmp_path, cap
     a = pd.DataFrame({"n": [3]})
     rewrite(paths, {ids[0]: a, ids[1]: pd.DataFrame({"n": [2]})}, table_ids=ids)
 
-    def b_is_kept(said, name=str(ids[1])):
+    def b_is_kept(said):
         assert "Removed" not in said
         assert "so data/b.csv stays as before" in capsys.readouterr().out
         assert (root / "data" / "a.csv").read_text() == "n\n3\n"
         assert (root / "data" / "b.csv").read_text() == "n\n2\n"
         # The package still describes it.
         entry = json.loads((root / "datapackage.json").read_text())["resources"][-1]
-        assert (entry["name"], entry["path"]) == (name, "data/b.csv")
+        assert (entry["name"], entry["path"]) == (str(ids[1]), "data/b.csv")
         assert len(entry["schema"]["fields"]) == (1 if ids == ("a", "b") else 0)
 
     b_is_kept(rewrite(paths, {ids[0]: a}, table_ids=ids))
@@ -1054,8 +1054,16 @@ def test_a_table_that_the_call_has_no_data_for_keeps_its_file(ids, tmp_path, cap
     assert "No table metadata found" in said
     b_is_kept(said)
     for path in ("data/b.csv", None):
-        said = rewrite(["data/a.csv", path], {ids[0]: a}, table_ids=[ids[0], spaced])
-        b_is_kept(said, name=spaced)
+        b_is_kept(rewrite(["data/a.csv", path], {ids[0]: a}, table_ids=[ids[0], spaced]))
+    # Another spelling of the path is no other path.
+    b_is_kept(rewrite(["data/a.csv", "./data//b.csv"], {ids[0]: a}, table_ids=ids))
+    # A table with no id at all keeps its file too.
+    relist(root, f",{ids[1]},data/b.csv", ",,data/b.csv")
+    for missing in (None, ""):
+        assert "Removed" not in rewrite(
+            ["data/a.csv", None], {ids[0]: a}, table_ids=[ids[0], missing]
+        )
+        assert (root / "data" / "b.csv").read_text() == "n\n2\n"
 
     # A table that is no longer listed loses its file, and so does each with ``prune``.
     both = {ids[0]: a, ids[1]: pd.DataFrame({"n": [2]})}
@@ -1099,6 +1107,45 @@ def test_a_table_with_no_data_does_not_lose_its_file_to_another_path_or_table(tm
     rewrite(["data/a.csv", "b.csv"], a)
     assert (root / "data" / "b.csv").read_text() == "n\n2\n"
     assert "data/b.csv" in (root / "metadata" / "tables.csv").read_text()
+
+
+@pytest.mark.parametrize("b", ["data/a.csv", "a.csv", "data/folder"])
+def test_the_path_of_a_table_with_no_data_can_change_where_the_file_is_not_its_own(b, tmp_path, capsys):
+    # Hub item B-493. Both tables at one path: the file is that of ``a``, which has the
+    # data. ``a.csv`` has no file either, and the one at ``data/a.csv`` is listed for
+    # ``a``. A folder is not the file of a table.
+    root = tmp_path / "package"
+    rewrite = two_table_package(root)
+    changed = {"a": pd.DataFrame({"n": [3]})}
+
+    def listed():
+        resources = json.loads((root / "datapackage.json").read_text())["resources"]
+        return (
+            list(pd.read_csv(root / "metadata" / "tables.csv")["file_name"]),
+            [entry["name"] for entry in resources],
+        )
+
+    (root / "data" / "folder").mkdir()
+    (root / "data" / "b.csv").unlink()
+    relist(root, "data/b.csv", b)
+    capsys.readouterr()
+    rewrite(["data/a.csv", b], changed)
+    assert "stays as before" not in capsys.readouterr().out
+    assert (root / "data" / "a.csv").read_text() == "n\n3\n"
+    assert listed()[0] == ["data/a.csv", b]
+    # So validation still reports that ``b`` has no file of its own.
+    assert "b" not in listed()[1]
+    rewrite(["data/a.csv", "data/b.csv"], changed)
+    assert listed()[0] == ["data/a.csv", "data/b.csv"]
+    # A new table at the path of a table that stays there does not take its file.
+    rewrite(["data/a.csv", "data/b.csv"])
+    rewrite(["data/b.csv", "data/b.csv"], {"new": pd.DataFrame({"n": [2]})}, table_ids=["new", "b"])
+    assert (root / "data" / "b.csv").read_text() == "n\n2\n"
+    assert "b" in listed()[1]
+    # Three tables at one path, and one of them moves away: the others can stay there.
+    on_disk = [(table_id, "data/b.csv") for table_id in "abc"]
+    names = pd.Series(["data/b.csv", "data/b.csv", "data/c.csv"])
+    assert package_io._kept_file(root, list("abc"), names, 0, on_disk) == "data/b.csv"
 
 
 def test_a_table_id_with_a_slash_and_no_path_keeps_its_folder(tmp_path):

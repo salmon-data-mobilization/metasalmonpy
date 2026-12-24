@@ -519,57 +519,92 @@ def _previous_tables(target: Path) -> list[tuple]:
     # ``exports/x.csv``. Relocating it would leave the real orphan behind and
     # delete an unrelated ``data/x.csv`` this write does not own.
     ids = previous["table_id"] if "table_id" in previous.columns else [""] * len(previous)
-    return _named_paths(ids, previous["file_name"])
+    return _named_paths(_ids_as_written(pd.Series(ids)), previous["file_name"])
 
 
-def _listed_file(target: Path, name: str) -> Path:
+def _ids_as_written(table_ids: pd.Series) -> list:
+    """The ids as a reader of their CSV gives them; a missing id is an empty cell.
+
+    Mirrors ``.ms_ids_as_written()``.
+    """
+    written = _metadata_as_written(table_ids.to_frame("table_id"))["table_id"]
+    return [_trimmed_id(table_id) if _has_value(table_id) else "" for table_id in written]
+
+
+def _listed_file(target: Path, name: str, on_disk) -> Path:
     """Where the file of a listed path is.
 
-    Mirrors ``.ms_listed_file()``. The reader also looks for ``sites.csv`` at
-    ``data/sites.csv``, so a listed path with no file stands for the one there.
+    Mirrors ``.ms_listed_file()``. ``on_disk`` has the paths in ``tables.csv`` on
+    disk. The reader also looks for ``sites.csv`` at ``data/sites.csv``, so a path
+    with no file stands for the one there, unless ``tables.csv`` lists that one
+    itself.
     """
-    return target / name if (target / name).exists() else target / "data" / name
+    in_data = target / "data" / name
+    if (target / name).is_file() or any(
+        _same_file(target, target / listed, in_data) for _, listed in on_disk
+    ):
+        return target / name
+    return in_data
 
 
-def _kept_file(target: Path, table_ids, file_names, row: int, listed):
+def _other_owners(target: Path, table_ids, file_names, row: int, on_disk, file: Path):
+    """The other tables of the call that have ``file`` in ``tables.csv`` on disk.
+
+    Mirrors ``.ms_other_owners()``. The first list has the ids of those that stay
+    there in this call, and the second of those that left it.
+    """
+    owners = {
+        table_id for table_id, name in on_disk
+        if _same_file(target, _listed_file(target, name, on_disk), file)
+    }
+    stay, left = [], []
+    for other, table_id in enumerate(table_ids):
+        if table_id == table_ids[row] or table_id not in owners:
+            continue
+        now = _named_paths([table_id], [file_names.iloc[other]])
+        stays = not now or _same_file(target, _listed_file(target, now[0][1], on_disk), file)
+        (stay if stays else left).append(table_id)
+    return stay, left
+
+
+def _kept_file(target: Path, table_ids, file_names, row: int, on_disk):
     """The ``file_name`` of a table that is listed and the call has no data for.
 
-    Mirrors ``.ms_kept_file()``. ``listed`` has the files on disk with their table
-    ids. The writer has nothing to put at another path, and the file there can hold
-    the rows of another table. So it stops where the path is not that of the table's
-    own file.
+    Mirrors ``.ms_kept_file()``. The writer has nothing to put at another path, and
+    the file there can hold the rows of another table. So it stops where the path is
+    not that of the table's own file, which is one that no other table has too.
     """
 
-    def files_now(rows):
-        named = _named_paths(rows, [file_names.iloc[at] for at in rows])
-        return [_listed_file(target, name) for _, name in named]
+    def others(file):
+        return _other_owners(target, table_ids, file_names, row, on_disk, file)
 
     def shown(path):
         return path.relative_to(target).as_posix()
 
-    given = file_names.iloc[row]
-    ids = [_trimmed_id(table_id) for table_id in table_ids]
-    own = [path for table_id, path in listed if table_id == ids[row] and path.exists()]
+    given, table_id = file_names.iloc[row], table_ids[row]
+    listed = [_listed_file(target, name, on_disk) for at, name in on_disk if at == table_id]
+    own = [file for file in listed if file.is_file() and not others(file)[0]]
     if not _has_value(given) or not str(given).strip():
         return shown(own[0]) if own else given
-    file = next(iter(files_now([row])), None)
-    if own:
-        if file is None or not any(_same_file(target, file, path) for path in own):
-            raise ValueError(
-                f"This call has no data for table {ids[row]!r}, so its file_name cannot "
-                f"change from {shown(own[0])} to {given}. Give the data of the table too, "
-                "or leave its file_name as it is. No file was changed."
-            )
-    elif file is not None and file.exists():
-        owners = [table_id for table_id, path in listed if _same_file(target, path, file)]
-        now = files_now([at for at, table_id in enumerate(ids) if table_id in owners])
-        if any(not _same_file(target, path, file) for path in now):
-            raise ValueError(
-                f"This call has no data for table {ids[row]!r}, and its file_name, "
-                f"{shown(file)}, has the data of table {owners[0]!r}. Give the data of "
-                f"table {ids[row]!r} too, or take it out of table_meta. No file was changed."
-            )
-    return shown(file) if file is not None and file.exists() else given
+    named = _named_paths([table_id], [given])
+    file = _listed_file(target, named[0][1], on_disk) if named else None
+    if own and not (file and any(_same_file(target, file, path) for path in own)):
+        raise ValueError(
+            f"This call has no data for table {table_id!r}, so its file_name cannot "
+            f"change from {shown(own[0])} to {given}. Give the data of the table too, "
+            "or leave its file_name as it is. No file was changed."
+        )
+    if file is None or not file.is_file():
+        return given
+    stay, left = others(file)
+    if not own and not stay and left:
+        raise ValueError(
+            f"This call has no data for table {table_id!r}, and its file_name, "
+            f"{shown(file)}, has the data of table {left[0]!r}. Give the data of table "
+            f"{table_id!r} too, or another file_name, or take it out of table_meta. "
+            "No file was changed."
+        )
+    return shown(file)
 
 
 def _named_paths(table_ids, file_names) -> list[tuple]:
@@ -1557,7 +1592,7 @@ def write_salmon_datapackage(
     previous = list(dict.fromkeys(name for _, name in previous_tables))
     # The files that ``tables.csv`` lists, with the id of the table.
     listed = [
-        (_trimmed_id(table_id), _listed_file(target, name))
+        (table_id, _listed_file(target, name, previous_tables))
         for table_id, name in previous_tables
     ]
 
@@ -1575,19 +1610,24 @@ def write_salmon_datapackage(
     _assert_managed_paths_contained(target, managed_paths)
 
     # Tables that this call lists and has no data for keep their files (B-493).
-    table_ids = _metadata_as_written(table_meta[["table_id"]])["table_id"]
+    table_ids = _ids_as_written(table_meta["table_id"])
     has_data = table_meta["table_id"].isin(list(resources))
-    keep = []
+    keep, kept_rows = [], []
     if not prune:
         file_names = table_meta["file_name"].astype(object)
         for row in range(len(table_meta)):
             if has_data.iloc[row]:
                 continue
-            file_names.iloc[row] = _kept_file(target, table_ids, file_names, row, listed)
-            keep += [
-                (table_id, target / name)
-                for table_id, name in _named_paths([table_ids.iloc[row]], [file_names.iloc[row]])
-            ]
+            file_names.iloc[row] = _kept_file(
+                target, table_ids, file_names, row, previous_tables
+            )
+            for table_id, name in _named_paths([table_ids[row]], [file_names.iloc[row]]):
+                file = target / name
+                keep.append((table_id, file))
+                if table_id and file.is_file() and not _other_owners(
+                    target, table_ids, file_names, row, previous_tables, file
+                )[0]:
+                    kept_rows.append(row)
         if keep:
             table_meta["file_name"] = file_names
 
@@ -1652,7 +1692,15 @@ def write_salmon_datapackage(
                 "No file was changed."
             )
         owner = [table_id for table_id, path in keep if _same_file(target, path, file_path)]
-        if owner and _would_replace(file_path, data):
+        own_id = _ids_as_written(table_info["table_id"])[0]
+        if (
+            owner
+            and _would_replace(file_path, data)
+            and not any(
+                table_id == own_id and _same_file(target, path, file_path)
+                for table_id, path in listed
+            )
+        ):
             raise ValueError(
                 f"Table {resource_name!r} would be written to {file_name}, and that is the "
                 f"file of table {owner[0]!r}, which this call lists and has no data "
@@ -1676,18 +1724,13 @@ def write_salmon_datapackage(
                 "that is free, or move the other file. No file was changed."
             )
 
-        described.append((table_info.iloc[0], file_name))
+        described.append((table_info.iloc[0], table_info["table_id"].iloc[0], file_name))
 
     # A table that keeps its file is described too.
-    kept = {
-        table_id: path.relative_to(target).as_posix()
-        for table_id, path in keep
-        if path.exists() and _has_value(table_id)
-    }
-    for table_id, file_name in kept.items():
-        described.append((tables_written[table_ids == table_id].iloc[0], file_name))
-    for table_row, file_name in described:
-        table_id = table_row["table_id"]
+    kept = [(table_ids[row], table_meta["file_name"].iloc[row]) for row in kept_rows]
+    for row, (table_id, file_name) in zip(kept_rows, kept):
+        described.append((tables_written.iloc[row], table_id, file_name))
+    for table_row, table_id, file_name in described:
         # Without the spaces that a reader trims from the ids, so that this write
         # and a rewrite of the package list the same columns.
         table_dict = dictionary_written[
@@ -1817,7 +1860,7 @@ def write_salmon_datapackage(
             UserWarning,
             stacklevel=2,
         )
-    for table_id, file_name in kept.items():
+    for table_id, file_name in kept:
         print(f"This call has no data for table {table_id!r}, so {file_name} stays as before.")
 
     return target
