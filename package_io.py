@@ -522,7 +522,7 @@ def _previous_declared_data_paths(target: Path) -> list[str]:
             normalized = text.replace("\\", "/").strip()
             if re.match(r"^(?:[A-Za-z]:)?/", normalized) or ".." in normalized.split("/"):
                 continue
-            if not normalized or normalized.endswith("/"):
+            if normalized.split("/")[-1] in ("", "."):
                 continue
         except Exception:  # noqa: BLE001
             continue
@@ -762,6 +762,11 @@ def _same_file(target: Path, first: Path, second: Path) -> bool:
         return True
 
 
+def _trimmed_id(value):
+    """An id as a reader of its CSV gives it; anything but text is left alone."""
+    return value.strip(READR_TRIM_CHARS) if isinstance(value, str) else value
+
+
 def _force_data_path(file_name, resource_name: str, format: str) -> str:
     if not _has_value(file_name):
         file_name = f"{resource_name}.{format}"
@@ -770,7 +775,7 @@ def _force_data_path(file_name, resource_name: str, format: str) -> str:
         raise ValueError("Resource file_name must be a relative package path.")
     if ".." in normalized.split("/"):
         raise ValueError("Resource file_name must not contain '..' path segments.")
-    if not normalized or normalized.endswith("/"):
+    if normalized.split("/")[-1] in ("", "."):
         raise ValueError("Resource file_name must name a file.")
     if normalized.startswith("data/"):
         return normalized
@@ -1435,16 +1440,16 @@ def write_salmon_datapackage(
         table_meta,
         dict_valid,
     )
+    moved_resources = set()
     for resource_name in resources:
         table_rows = table_meta["table_id"] == resource_name
         if not table_rows.any():
             continue
-        file_name = table_meta.loc[table_rows, "file_name"].iloc[0]
-        table_meta.loc[table_rows, "file_name"] = _force_data_path(
-            file_name,
-            resource_name,
-            format,
-        )
+        given = table_meta.loc[table_rows, "file_name"].iloc[0]
+        file_name = _force_data_path(given, resource_name, format)
+        table_meta.loc[table_rows, "file_name"] = file_name
+        if _has_value(given) and Path(str(given).replace("\\", "/").strip()) != Path(file_name):
+            moved_resources.add(resource_name)
 
     target = Path(path)
 
@@ -1466,10 +1471,17 @@ def write_salmon_datapackage(
         if (table_meta["table_id"] == name).any()
     ]
     managed_paths = _package_managed_paths(target, resolved_file_names)
+    previous = _previous_declared_data_paths(target)
     orphaned = [
         name
-        for name in _previous_declared_data_paths(target)
+        for name in previous
         if name not in resolved_file_names and (target / name).exists()
+    ]
+    # The files that ``tables.csv`` lists. The reader also looks for ``sites.csv``
+    # at ``data/sites.csv``, so a listed path with no file stands for the one there.
+    listed = [
+        target / name if (target / name).exists() else target / "data" / name
+        for name in previous
     ]
 
     # Non-destructive preflight only. Nothing on disk is deleted or replaced
@@ -1529,11 +1541,31 @@ def write_salmon_datapackage(
                 "table its own file_name under data/, such as data/2019/sites.csv. "
                 "No file was changed."
             )
+        # A file that the person put there is not this package's to replace. The
+        # caller named another path, and ``prune=True`` asks for the deletion.
+        if (
+            resource_name in moved_resources
+            and not prune
+            and file_path.is_file()
+            and not any(_same_file(target, listed_path, file_path) for listed_path in listed)
+        ):
+            raise ValueError(
+                f"Table {resource_name!r} would be written to {file_name}, and that would "
+                "replace a file that tables.csv does not list. The writer puts a "
+                "file_name outside data/ into data/ without its folder. Give the table a "
+                "file_name under data/ that is free, or move the other file. No file was "
+                "changed."
+            )
 
         table_id = table_info["table_id"].iloc[0]
+        # Without the spaces that a reader trims from the ids, so that this write
+        # and a rewrite of the package list the same columns.
         table_dict = dictionary_written[
-            (dictionary_written["dataset_id"] == dataset_written["dataset_id"])
-            & (dictionary_written["table_id"] == table_id)
+            (
+                dictionary_written["dataset_id"].map(_trimmed_id)
+                == _trimmed_id(dataset_written["dataset_id"])
+            )
+            & (dictionary_written["table_id"].map(_trimmed_id) == _trimmed_id(table_id))
         ]
         # ``_descriptor_field_entry()`` and ``_descriptor_apply_resource_meta()``
         # are the shared builders the setters also call, so a surgical patch

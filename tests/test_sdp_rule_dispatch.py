@@ -739,13 +739,13 @@ def two_table_package(root):
     quietly(create_sdp, tables, path=str(root), dataset_id="d", seed_semantics=False)
     package = read_salmon_datapackage(root)
 
-    def rewrite(file_names, resources=package["resources"], path=root):
+    def rewrite(file_names, resources=package["resources"], path=root, prune=False):
         package["tables"]["file_name"] = file_names
         with warnings.catch_warnings(record=True) as said:
             warnings.simplefilter("always")
             write_salmon_datapackage(
                 resources, package["dataset"], package["tables"], package["dictionary"],
-                codes=package["codes"], path=str(path), overwrite=True,
+                codes=package["codes"], path=str(path), overwrite=True, prune=prune,
             )
         return "\n".join(str(warning.message) for warning in said)
 
@@ -806,6 +806,82 @@ def test_a_file_system_that_respects_case_keeps_two_spellings_apart(tmp_path):
     assert sorted(os.listdir(root)) == [
         ".sdp-package", "README-review.txt", "data", "datapackage.json", "metadata"
     ]
+
+
+def files_of(root):
+    return {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+
+def test_a_table_that_moves_into_data_does_not_replace_an_unlisted_file(tmp_path):
+    # Hub item B-485.
+    root = tmp_path / "package"
+    rewrite = two_table_package(root)
+    own = root / "data" / "own.csv"
+    own.write_text("the person's own file")
+    before = files_of(root)
+
+    for given in ("raw/own.csv", "own.csv", "raw//own.csv"):
+        with pytest.raises(ValueError, match="'a' would be written to data/own.csv, .* not list"):
+            rewrite([given, "data/b.csv"])
+    assert files_of(root) == before
+
+    # Nor is it a loss where tables.csv gives the table's file without ``data/``.
+    set_cell(root, "metadata/tables.csv", "file_name", "a.csv")
+    rewrite(["a.csv", "data/b.csv"])
+    # A free path, the table's own file, and the file of another table are no loss.
+    rewrite(["raw/a.csv", "data/b.csv"])
+    rewrite(["raw/b.csv", "raw/a.csv"])
+    assert (root / "data" / "b.csv").read_text() == "n\n1\n"
+    assert (root / "data" / "a.csv").read_text() == "n\n2\n"
+    assert own.read_text() == "the person's own file"
+    # The caller names the file, or asks for the deletion.
+    rewrite(["data/own.csv", "data/b.csv"])
+    assert own.read_text() == "n\n1\n"
+    (root / "data" / "more.csv").write_text("the person's own file")
+    rewrite(["raw/more.csv", "data/b.csv"], prune=True)
+    assert (root / "data" / "more.csv").read_text() == "n\n1\n"
+
+
+def test_a_file_name_that_names_a_folder_is_refused_before_anything_changes(tmp_path):
+    # Hub item B-486.
+    root = tmp_path / "package"
+    rewrite = two_table_package(root)
+    before = files_of(root)
+
+    for given in ("data/a/", "raw/a/", "data/", "data/.", "raw/a/.", "."):
+        for prune in (False, True):
+            with pytest.raises(ValueError, match="must name a file"):
+                rewrite([given, "data/b.csv"], prune=prune)
+    assert files_of(root) == before
+
+    # One such path in the package on disk does not hide the other tables.
+    tables = root / "metadata" / "tables.csv"
+    tables.write_text(tables.read_text().replace("data/a.csv", "data/a/"))
+    assert "tables.csv: data/b.csv" in rewrite(["data/a.csv", "data/c.csv"])
+
+
+def test_a_space_around_an_id_of_the_dictionary_does_not_lose_the_columns(tmp_path):
+    # Hub item B-487.
+    root = tmp_path / "package"
+    quietly(
+        create_sdp, pd.DataFrame({"n": [1]}), path=str(root), dataset_id="d", table_id="t",
+        seed_semantics=False,
+    )
+    package = read_salmon_datapackage(root)
+
+    def fields(**ids):
+        write_salmon_datapackage(
+            package["resources"], package["dataset"], package["tables"],
+            package["dictionary"].assign(**ids), path=str(root), overwrite=True,
+        )
+        resources = json.loads((root / "datapackage.json").read_text())["resources"]
+        return next(entry for entry in resources if entry["name"] == "t")["schema"]["fields"]
+
+    expected = fields()
+    assert len(expected) == 1
+    for space in ("%s ", " %s", "\t%s\n"):
+        assert fields(table_id=space % "t") == expected
+        assert fields(dataset_id=space % "d") == expected
 
 
 def write_one_column(root, column, **table):

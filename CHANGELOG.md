@@ -41,6 +41,12 @@
 
 * **`write_salmon_datapackage()` no longer loses a table on macOS and Windows when file names differ only in case** (hub item B-488, the metasalmonpy half of metasalmon's B-484). Those systems ignore case by default. A `file_name` changed from `data/s1.csv` to `data/S1.csv` had the writer write the file and then delete it as one that is no longer declared, and two tables at `data/a.csv` and `data/A.csv` were written to one file. The first now keeps its data, and the second stops the writer before it writes anything, unless both tables hold the same data. Where the file system respects case, nothing changes.
 
+* **`write_salmon_datapackage(overwrite=True)` stops before a table that it moves into `data/` replaces a file that `tables.csv` does not list** (hub item B-489, the metasalmonpy half of metasalmon's B-485). It writes `raw/s1.csv` as `data/s1.csv`, and a file of your own at `data/s1.csv` was replaced without a message. The writer now names the table and the file, and changes nothing. A path that you give under `data/` is still written over, and `prune` still deletes what you ask it to delete.
+
+* **`write_salmon_datapackage(prune=True)` no longer empties the package when a `file_name` is `data/.`** (hub item B-489). It already refused `data/s1/`, and now refuses each `file_name` that ends in `/.` too.
+
+* A space before or after a `table_id` or `dataset_id` in a dictionary that you build in memory no longer leaves the columns of the table out of `datapackage.json` (hub item B-489). `write_salmon_datapackage()` dropped them without a message, although a read and a rewrite of the same package listed them.
+
 * **A missing value in a categorical column of `True` and `False` is written as an empty cell** (hub item B-463). `write_salmon_datapackage()` and `create_sdp()` wrote it to the data file as `TRUE`, without a warning. If you wrote a package from such a column, check its data file. Columns of dtype `bool`, `boolean` and `object` were not affected.
 
 * `datapackage.json` holds a metadata value that is not text as the text that the CSV files hold (hub item B-463). A float `2019.0` in a title was a number there and is now `"2019.0"`. A `Decimal` and most NumPy values, such as an integer from a pandas column, stopped the writer with a `TypeError` and are now written. The metadata CSVs are written as before.
