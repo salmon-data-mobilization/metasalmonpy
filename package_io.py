@@ -469,20 +469,18 @@ def _assert_managed_paths_contained(target: Path, managed_paths) -> None:
             "with a real directory."
         )
 
-    prefix = str(root).rstrip("/") + "/"
     for candidate in managed_paths:
-        text = str(candidate)
-        if not text.startswith(prefix):
+        try:
+            # As paths and not as text: ``data/a.csv`` is in ``.`` too (B-491).
+            relative = Path(candidate).relative_to(root)
+        except ValueError:
             continue
-        relative = text[len(prefix):]
         current = root
-        for part in relative.split("/"):
-            if not part or part == ".":
-                continue
+        for part in relative.parts:
             current = current / part
             if current.is_symlink():
                 raise ValueError(
-                    f"Refusing to update {target}: {relative} contains a "
+                    f"Refusing to update {target}: {relative.as_posix()} contains a "
                     "symbolic-link path component. Replace the link with a real "
                     "directory or file, or write to a new directory."
                 )
@@ -522,6 +520,56 @@ def _previous_tables(target: Path) -> list[tuple]:
     # delete an unrelated ``data/x.csv`` this write does not own.
     ids = previous["table_id"] if "table_id" in previous.columns else [""] * len(previous)
     return _named_paths(ids, previous["file_name"])
+
+
+def _listed_file(target: Path, name: str) -> Path:
+    """Where the file of a listed path is.
+
+    Mirrors ``.ms_listed_file()``. The reader also looks for ``sites.csv`` at
+    ``data/sites.csv``, so a listed path with no file stands for the one there.
+    """
+    return target / name if (target / name).exists() else target / "data" / name
+
+
+def _kept_file(target: Path, table_ids, file_names, row: int, listed):
+    """The ``file_name`` of a table that is listed and the call has no data for.
+
+    Mirrors ``.ms_kept_file()``. ``listed`` has the files on disk with their table
+    ids. The writer has nothing to put at another path, and the file there can hold
+    the rows of another table. So it stops where the path is not that of the table's
+    own file.
+    """
+
+    def files_now(rows):
+        named = _named_paths(rows, [file_names.iloc[at] for at in rows])
+        return [_listed_file(target, name) for _, name in named]
+
+    def shown(path):
+        return path.relative_to(target).as_posix()
+
+    given = file_names.iloc[row]
+    ids = [_trimmed_id(table_id) for table_id in table_ids]
+    own = [path for table_id, path in listed if table_id == ids[row] and path.exists()]
+    if not _has_value(given) or not str(given).strip():
+        return shown(own[0]) if own else given
+    file = next(iter(files_now([row])), None)
+    if own:
+        if file is None or not any(_same_file(target, file, path) for path in own):
+            raise ValueError(
+                f"This call has no data for table {ids[row]!r}, so its file_name cannot "
+                f"change from {shown(own[0])} to {given}. Give the data of the table too, "
+                "or leave its file_name as it is. No file was changed."
+            )
+    elif file is not None and file.exists():
+        owners = [table_id for table_id, path in listed if _same_file(target, path, file)]
+        now = files_now([at for at, table_id in enumerate(ids) if table_id in owners])
+        if any(not _same_file(target, path, file) for path in now):
+            raise ValueError(
+                f"This call has no data for table {ids[row]!r}, and its file_name, "
+                f"{shown(file)}, has the data of table {owners[0]!r}. Give the data of "
+                f"table {ids[row]!r} too, or take it out of table_meta. No file was changed."
+            )
+    return shown(file) if file is not None and file.exists() else given
 
 
 def _named_paths(table_ids, file_names) -> list[tuple]:
@@ -1393,11 +1441,12 @@ def write_salmon_datapackage(
     the ``data/`` resources declared in ``tables.csv`` (including any a
     previous write declared and this one does not), ``datapackage.json``, and
     the ownership sentinel. A table that ``table_meta`` lists and ``resources``
-    has no data for keeps its file. Everything else is preserved: reviewed SSSOM
-    mappings and measurement decompositions under ``metadata/semantic/``, EML
-    and EDH XML, ``eml-mapping.yml``, review notes, ``publication/`` artifacts,
-    and the reproducibility manifest. A read → edit → write loop used to delete
-    all of them.
+    has no data for keeps its file, and its ``file_name`` must stay as it is.
+    Everything else is preserved: reviewed SSSOM mappings and measurement
+    decompositions under ``metadata/semantic/``, EML and EDH XML,
+    ``eml-mapping.yml``, review notes, ``publication/`` artifacts, and the
+    reproducibility manifest. A read → edit → write loop used to delete all of
+    them.
 
     Replacement is only allowed for a directory recognised as a package: one
     holding the ``.sdp-package`` ownership sentinel, which metasalmon writes
@@ -1506,11 +1555,10 @@ def write_salmon_datapackage(
     managed_paths = _package_managed_paths(target, resolved_file_names)
     previous_tables = _previous_tables(target)
     previous = list(dict.fromkeys(name for _, name in previous_tables))
-    # The files that ``tables.csv`` lists. The reader also looks for ``sites.csv``
-    # at ``data/sites.csv``, so a listed path with no file stands for the one there.
+    # The files that ``tables.csv`` lists, with the id of the table.
     listed = [
-        target / name if (target / name).exists() else target / "data" / name
-        for name in previous
+        (_trimmed_id(table_id), _listed_file(target, name))
+        for table_id, name in previous_tables
     ]
 
     # Non-destructive preflight only. Nothing on disk is deleted or replaced
@@ -1526,25 +1574,29 @@ def write_salmon_datapackage(
     # it writes one: never through a link that leads outside the package.
     _assert_managed_paths_contained(target, managed_paths)
 
-    # Tables that this call lists and has no data for keep their files: the one
-    # that is listed now, and the one that ``tables.csv`` on disk lists (B-493).
-    without_data = table_meta[~table_meta["table_id"].isin(list(resources))]
-    without_data_ids = {_trimmed_id(table_id) for table_id in without_data["table_id"]}
-    keep = {
-        target / name: table_id
-        for table_id, name in [
-            *(row for row in previous_tables if _trimmed_id(row[0]) in without_data_ids),
-            *_named_paths(without_data["table_id"], without_data["file_name"]),
-        ]
-    }
+    # Tables that this call lists and has no data for keep their files (B-493).
+    table_ids = _metadata_as_written(table_meta[["table_id"]])["table_id"]
+    has_data = table_meta["table_id"].isin(list(resources))
+    keep = []
+    if not prune:
+        file_names = table_meta["file_name"].astype(object)
+        for row in range(len(table_meta)):
+            if has_data.iloc[row]:
+                continue
+            file_names.iloc[row] = _kept_file(target, table_ids, file_names, row, listed)
+            keep += [
+                (table_id, target / name)
+                for table_id, name in _named_paths([table_ids.iloc[row]], [file_names.iloc[row]])
+            ]
+        if keep:
+            table_meta["file_name"] = file_names
 
     orphaned = [
         name
         for name in previous
         if (target / name).exists()
         and not any(
-            _same_file(target, path, target / name)
-            for path in [*(target / new for new in resolved_file_names), *keep]
+            _same_file(target, target / new, target / name) for new in resolved_file_names
         )
     ]
 
@@ -1558,6 +1610,8 @@ def write_salmon_datapackage(
     writes: Dict[Path, bytes] = {}
     written_by: Dict[Path, object] = {}
     resource_entries = []
+    # The row of ``tables.csv`` and the path of each table in ``datapackage.json``.
+    described = []
     for resource_name, resource_df in resources.items():
         table_info = tables_written[table_meta["table_id"] == resource_name]
         if table_info.empty:
@@ -1597,13 +1651,14 @@ def write_salmon_datapackage(
                 "table its own file_name under data/, such as data/2019/sites.csv. "
                 "No file was changed."
             )
-        kept_path = next((path for path in keep if _same_file(target, path, file_path)), None)
-        if kept_path is not None and not prune and _would_replace(file_path, data):
+        owner = [table_id for table_id, path in keep if _same_file(target, path, file_path)]
+        if owner and _would_replace(file_path, data):
             raise ValueError(
                 f"Table {resource_name!r} would be written to {file_name}, and that is the "
-                f"file of table {keep[kept_path]!r}, which this call lists and has no data "
-                "for. Give one of the two another file_name under data/, or give the data "
-                "of both. No file was changed."
+                f"file of table {owner[0]!r}, which this call lists and has no data "
+                f"for. Give table {resource_name!r} another file_name under data/, or give "
+                f"the data of table {owner[0]!r} too, with a path of its own. No file "
+                "was changed."
             )
         # A file that the person put there is not this package's to replace, unless
         # the caller names it, or asks with ``prune=True`` to delete what is there.
@@ -1611,7 +1666,7 @@ def write_salmon_datapackage(
             resource_name in path_not_given
             and not prune
             and _would_replace(file_path, data)
-            and not any(_same_file(target, listed_path, file_path) for listed_path in listed)
+            and not any(_same_file(target, listed_path, file_path) for _, listed_path in listed)
         ):
             raise ValueError(
                 f"Table {resource_name!r} would be written to {file_name}, and that would "
@@ -1621,7 +1676,18 @@ def write_salmon_datapackage(
                 "that is free, or move the other file. No file was changed."
             )
 
-        table_id = table_info["table_id"].iloc[0]
+        described.append((table_info.iloc[0], file_name))
+
+    # A table that keeps its file is described too.
+    kept = {
+        table_id: path.relative_to(target).as_posix()
+        for table_id, path in keep
+        if path.exists() and _has_value(table_id)
+    }
+    for table_id, file_name in kept.items():
+        described.append((tables_written[table_ids == table_id].iloc[0], file_name))
+    for table_row, file_name in described:
+        table_id = table_row["table_id"]
         # Without the spaces that a reader trims from the ids, so that this write
         # and a rewrite of the package list the same columns.
         table_dict = dictionary_written[
@@ -1645,7 +1711,7 @@ def write_salmon_datapackage(
                 "profile": "tabular-data-resource",
                 "schema": {"fields": fields},
             },
-            table_info.iloc[0],
+            table_row,
         )
         resource_entries.append(resource_entry)
 
@@ -1736,7 +1802,7 @@ def write_salmon_datapackage(
         target,
         writes,
         managed_paths=managed_paths,
-        keep=keep,
+        keep=[path for _, path in keep],
         prune=prune,
     )
 
@@ -1751,6 +1817,8 @@ def write_salmon_datapackage(
             UserWarning,
             stacklevel=2,
         )
+    for table_id, file_name in kept.items():
+        print(f"This call has no data for table {table_id!r}, so {file_name} stays as before.")
 
     return target
 

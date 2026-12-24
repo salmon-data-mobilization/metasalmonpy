@@ -311,7 +311,7 @@ def _atomic_write_set(
                 if original_exists[index]:
                     handle, backup = tempfile.mkstemp(
                         prefix=f".{os.path.basename(path)}-backup-",
-                        dir=os.path.dirname(path) or ".",
+                        dir=os.path.dirname(path),
                     )
                     os.close(handle)
                     os.unlink(backup)

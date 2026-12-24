@@ -995,55 +995,110 @@ def test_a_space_around_an_id_of_the_dictionary_does_not_lose_the_columns(tmp_pa
 
 def test_a_package_is_written_in_the_current_folder(tmp_path, monkeypatch):
     # Hub item B-491. ``two_table_package()`` writes it with ``create_sdp(path=".")``.
-    monkeypatch.chdir(tmp_path)
+    root, outside = tmp_path / "package", tmp_path / "outside"
+    root.mkdir()
+    monkeypatch.chdir(root)
     rewrite = two_table_package(Path("."))
     for prune in (False, True):
         rewrite(["data/a.csv", "data/b.csv"])
         rewrite(["data/c.csv", "data/b.csv"], prune=prune)
         assert sorted(os.listdir("data")) == ["b.csv", "c.csv"]
-        assert (tmp_path / "data" / "c.csv").read_text() == "n\n1\n"
-        assert (tmp_path / "metadata" / "tables.csv").exists()
-        assert (tmp_path / "datapackage.json").exists()
+        assert (root / "data" / "c.csv").read_text() == "n\n1\n"
+        assert (root / "metadata" / "tables.csv").exists()
+        assert (root / "datapackage.json").exists()
+    quietly(set_sdp_dataset, ".", title="Another title")
+    assert "Another title" in (root / "datapackage.json").read_text()
+
+    # A link that leads outside is refused, as it is with any other path.
+    for folder in ("data", "metadata"):
+        (root / folder).rename(outside)
+        (root / folder).symlink_to(outside)
+        before = files_of(outside)
+        for path in (".", "./", root):
+            with pytest.raises(ValueError, match="symbolic-link path component"):
+                rewrite(["data/a.csv", "data/b.csv"], path=path)
+        if folder == "metadata":
+            with pytest.raises(ValueError):
+                set_sdp_dataset(".", title="A third title")
+        assert files_of(outside) == before
+        (root / folder).unlink()
+        outside.rename(root / folder)
 
 
-def test_a_table_that_the_call_has_no_data_for_keeps_its_file(tmp_path):
-    # Hub item B-493.
+@pytest.mark.parametrize("ids", [("a", "b"), (2019, 2020)], ids=["text", "number"])
+def test_a_table_that_the_call_has_no_data_for_keeps_its_file(ids, tmp_path, capsys):
+    # Hub item B-493. A number in ``table_id`` is text in tables.csv.
     root = tmp_path / "package"
     rewrite = two_table_package(root)
     paths = ["data/a.csv", "data/b.csv"]
     a = pd.DataFrame({"n": [3]})
+    rewrite(paths, {ids[0]: a, ids[1]: pd.DataFrame({"n": [2]})}, table_ids=ids)
 
-    def b_is_kept(said):
+    def b_is_kept(said, name=str(ids[1])):
         assert "Removed" not in said
+        assert "so data/b.csv stays as before" in capsys.readouterr().out
         assert (root / "data" / "a.csv").read_text() == "n\n3\n"
         assert (root / "data" / "b.csv").read_text() == "n\n2\n"
+        # The package still describes it.
+        entry = json.loads((root / "datapackage.json").read_text())["resources"][-1]
+        assert (entry["name"], entry["path"]) == (name, "data/b.csv")
+        assert len(entry["schema"]["fields"]) == (1 if ids == ("a", "b") else 0)
 
-    b_is_kept(rewrite(paths, {"a": a}))
+    b_is_kept(rewrite(paths, {ids[0]: a}, table_ids=ids))
+    # With no path given, the path is the one on disk.
+    b_is_kept(rewrite(["data/a.csv", None], {ids[0]: a}, table_ids=ids))
     # A space in the name of the resource, or in the id of the table, is why the two
     # do not match.
-    said = rewrite(paths, {"a": a, "b ": pd.DataFrame({"n": [4]})})
+    spaced = f"{ids[1]} "
+    said = rewrite(paths, {ids[0]: a, spaced: pd.DataFrame({"n": [4]})}, table_ids=ids)
     assert "No table metadata found" in said
     b_is_kept(said)
-    b_is_kept(rewrite(paths, {"a": a}, table_ids=["a", "b "]))
+    for path in ("data/b.csv", None):
+        said = rewrite(["data/a.csv", path], {ids[0]: a}, table_ids=[ids[0], spaced])
+        b_is_kept(said, name=spaced)
 
-    # Another table is not written over it, by the path on disk or the one given now.
-    (root / "data" / "c.csv").write_text("the data of b")
-    before = files_of(root)
-    for given in (["data/b.csv", None], ["raw/b.csv", None], ["data/c.csv", "data/c.csv"]):
-        with pytest.raises(ValueError, match="is the file of table 'b'"):
-            rewrite(given, {"a": a})
-    assert files_of(root) == before
-    # The same data is no loss.
-    rewrite(["data/b.csv", "data/b.csv"], {"a": pd.DataFrame({"n": [2]})})
-
-    # A new path for a table with no data does not delete the file at the old one.
-    rewrite(paths)
-    b_is_kept(rewrite(["data/a.csv", "data/moved.csv"], {"a": a}))
     # A table that is no longer listed loses its file, and so does each with ``prune``.
-    rewrite(paths)
-    assert "tables.csv: data/b.csv" in rewrite(["data/a.csv", "data/c.csv"])
-    rewrite(paths, {"a": a}, prune=True)
-    assert os.listdir(root / "data") == ["a.csv"]
+    both = {ids[0]: a, ids[1]: pd.DataFrame({"n": [2]})}
+    assert "tables.csv: data/b.csv" in rewrite(["data/a.csv", "data/c.csv"], both, table_ids=ids)
+    rewrite(paths, both, table_ids=ids)
+    rewrite(["data/b.csv", "data/b.csv"], {ids[0]: a}, table_ids=ids, prune=True)
+    assert os.listdir(root / "data") == ["b.csv"]
+    assert (root / "data" / "b.csv").read_text() == "n\n3\n"
+
+
+def test_a_table_with_no_data_does_not_lose_its_file_to_another_path_or_table(tmp_path):
+    # Hub item B-493.
+    root = tmp_path / "package"
+    rewrite = two_table_package(root)
+    a = {"a": pd.DataFrame({"n": [3]})}
+
+    def stops(file_names, message, **ids):
+        before = files_of(root)
+        with pytest.raises(ValueError, match=message):
+            rewrite(file_names, a, **ids)
+        assert files_of(root) == before
+
+    # Another table is not written over it, but the same data is no loss.
+    for given in ("data/b.csv", "raw/b.csv"):
+        stops([given, "data/b.csv"], "is the file of table 'b'")
+        stops([given, None], "is the file of table 'b'")
+    rewrite(["data/b.csv", "data/b.csv"], {"a": pd.DataFrame({"n": [2]})})
+    rewrite(["data/a.csv", "data/b.csv"])
+    # The file at its new path can hold the rows of another table, as ``data/a.csv`` does.
+    for given in ("data/a.csv", "data/moved.csv", "../b.csv"):
+        stops(["data/c.csv", given], "so its file_name cannot change from data/b.csv")
+    # A table that has another id now is not another table.
+    rewrite(["data/a.csv", "data/b.csv"], a, table_ids=["a", "renamed"])
+    assert (root / "data" / "b.csv").read_text() == "n\n2\n"
+    stops(["data/c.csv", "data/a.csv"], "has the data of table 'a'", table_ids=["a", "new"])
+
+    # The same where tables.csv gives its file without ``data/``.
+    rewrite(["data/a.csv", "data/b.csv"])
+    relist(root, "data/b.csv", "b.csv")
+    stops(["raw/b.csv", "b.csv"], "is the file of table 'b'")
+    rewrite(["data/a.csv", "b.csv"], a)
+    assert (root / "data" / "b.csv").read_text() == "n\n2\n"
+    assert "data/b.csv" in (root / "metadata" / "tables.csv").read_text()
 
 
 def test_a_table_id_with_a_slash_and_no_path_keeps_its_folder(tmp_path):
