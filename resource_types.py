@@ -851,7 +851,7 @@ def render_resource_frame(frame: pd.DataFrame) -> pd.DataFrame:
         series = out[column]
         if pd.api.types.is_bool_dtype(series.dtype):
             assign(column, [
-                None if value is pd.NA or value is None else ("TRUE" if value else "FALSE")
+                None if pd.isna(value) else ("TRUE" if value else "FALSE")
                 for value in series
             ])
         elif pd.api.types.is_float_dtype(series.dtype):

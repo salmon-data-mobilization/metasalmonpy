@@ -804,8 +804,13 @@ def code_list_values(series, code_limit: int = CODE_LIST_LIMIT) -> list:
     Values come back exactly as the seeder has always written them -- the
     ``str()`` of the non-missing cells, in first-occurrence order, **untrimmed**
     -- because the ``code_value`` bytes of shipped packages depend on them.
-    ``_character_values()`` in ``dictionary.py`` trims and drops empties and is
-    deliberately not reused here.
+    ``_character_values()`` in ``dictionary.py`` trims and is deliberately not
+    reused here.
+
+    Blank text is not one of the values. The data file is read back with a blank
+    cell as missing, so no data value could match its code row, and the
+    specification's ``code_value_required_without_vocabulary_iri`` rule refuses
+    the row (hub B-463).
 
     Mirrors ``.ms_code_list_values()``. R's guard is
     ``inherits(col, "factor") || inherits(col, "character")``, which
@@ -824,7 +829,11 @@ def code_list_values(series, code_limit: int = CODE_LIST_LIMIT) -> list:
     values = pd.Series(series) if not isinstance(series, pd.Series) else series
     if not (_code_list_applies(values) or _holds_text_among_other_values(values)):
         return []
-    distinct = list(pd.Series(values.dropna().astype(str).unique()))
+    distinct = [
+        value
+        for value in values.dropna().astype(str).unique()
+        if value.strip(READR_TRIM_CHARS)
+    ]
     if len(distinct) == 0 or len(distinct) > code_limit:
         return []
     if not isinstance(values.dtype, pd.CategoricalDtype) and _text_reads_as_dates(distinct):

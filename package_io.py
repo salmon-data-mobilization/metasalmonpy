@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import io
 import json
+import os
 import shutil
 import datetime as _dt
 import re
@@ -47,17 +49,19 @@ from .resource_types import (
     VALUE_TYPES,
     canonical_value_tokens,
     convert_declared_tokens,
+    format_number_token,
     is_instant,
     iso_instant_text,
     render_resource_frame,
     typed_series,
     value_type_mismatch_record,
 )
-from .sdp_methods import _atomic_write_set
+from .sdp_methods import _atomic_write_set, _descriptor_objects, _parse_descriptor
 from .semantic_review_deprecation import deprecated_llm_entry_point
 from .sdp_schema import (
     SDP_PROFILE_URL as _SDP_PROFILE_URL,
     SDP_RULES_URL as _SDP_RULES_URL,
+    _run_sdp_rule_checks,
     _sdp_same_minor_version,
     load_sdp_schema,
     sdp_metadata_resource_entries,
@@ -132,6 +136,10 @@ def _descriptor_temporal_text(value):
     so a plain date falls through to ``_clean()`` and keeps
     ``date.isoformat()`` -- which is pure Python, padded, and already agrees
     with what ``to_csv`` writes for an object column of dates.
+
+    The writer now passes the text of :func:`_metadata_as_written`, and the
+    validator and the setters pass the CSV's text, so none of them passes an
+    instant any more.
     """
     if is_instant(value):
         return iso_instant_text(value)
@@ -216,7 +224,7 @@ def _metadata_csv_bytes(df: pd.DataFrame) -> bytes:
         if pd.api.types.is_bool_dtype(series.dtype):
             out[column] = [
                 csv_na_token()
-                if value is pd.NA or value is None
+                if pd.isna(value)
                 else ("TRUE" if value else "FALSE")
                 for value in series
             ]
@@ -240,6 +248,41 @@ def _metadata_csv_bytes(df: pd.DataFrame) -> bytes:
     # literal "NA" — a real fisheries gear code — stays distinguishable in the
     # bytes.
     return out.to_csv(index=False, na_rep=csv_na_token()).encode("utf-8")
+
+
+def _metadata_as_written(df: pd.DataFrame) -> pd.DataFrame:
+    """The metadata frame with each number, date or boolean as its CSV spells it.
+
+    ``datapackage.json`` repeats metadata cells, so the writer takes them from
+    this frame: the text is read back from :func:`_metadata_csv_bytes`, and no
+    second renderer can disagree with the file. A cell that is text, or missing,
+    is left alone.
+    """
+    out = df.copy()
+    for column in out.columns:
+        typed = [
+            # A subclass of str too: ``str()`` of an enumeration member is its name.
+            type(value) is not str and present
+            for value, present in zip(df[column], df[column].notna())
+        ]
+        if any(typed):
+            written = iter(
+                pd.read_csv(
+                    io.BytesIO(_metadata_csv_bytes(df.loc[typed, [column]])),
+                    dtype=str,
+                    na_filter=False,
+                    skip_blank_lines=False,
+                ).iloc[:, 0]
+            )
+            out[column] = pd.Series(
+                [
+                    next(written) if is_typed else value
+                    for value, is_typed in zip(df[column], typed)
+                ],
+                dtype=object,
+                index=df.index,
+            )
+    return out
 
 
 def _resource_csv_bytes(resource_df: pd.DataFrame) -> bytes:
@@ -687,7 +730,7 @@ def _commit_package_write(
 def _force_data_path(file_name, resource_name: str, format: str) -> str:
     if not _has_value(file_name):
         file_name = f"{resource_name}.{format}"
-    normalized = str(file_name).replace("\\", "/").strip()
+    normalized = re.sub(r"^(?:\./)+", "", str(file_name).replace("\\", "/").strip())
     if re.match(r"^(?:[A-Za-z]:)?/", normalized):
         raise ValueError("Resource file_name must be a relative package path.")
     if ".." in normalized.split("/"):
@@ -764,6 +807,11 @@ _NAMED_LICENSES = {
     },
 }
 
+# What ``_license_descriptor()`` can write, for a person who typed another.
+_WRITABLE_LICENSES = (
+    "CC-BY-4.0, MIT, Open Government Licence - Canada, or the URL of the license text"
+)
+
 _DOT_SEGMENT_RE = re.compile(r"(^|/)\.\.?(/|$)")
 
 
@@ -823,7 +871,10 @@ def _license_descriptor(license_value) -> dict:
     text = raw.strip(READR_TRIM_CHARS)
     if _is_canonical_rights_url(text):
         return {"path": text}
-    raise ValueError(f"Unknown SDP publication license: {raw!r}.")
+    raise ValueError(
+        f"Unknown SDP publication license: {raw!r}. In dataset.csv, use "
+        f"{_WRITABLE_LICENSES}."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -837,13 +888,13 @@ def _license_descriptor(license_value) -> dict:
 # which change a few cells and must leave the descriptor in the state a rebuild
 # would have produced. Two producers of one shape is the defect class
 # ``AGENTS.md`` calls "one value, one rendering": they look correct separately
-# and disagree in ways nothing checks, because the rule that would catch
-# CSV/descriptor drift (``datapackage_consistent_with_csv_metadata``) is one of
-# the dead rules in ``sdp.rules.yaml``.
+# and disagree.
 #
 # So the three builders below are the ONE spelling, and both producers call
-# them. The writer calls them on the frames it is about to write; the setters
-# call them on the frames they just read and edited. That makes "the patch
+# them, as does the check that compares a descriptor with its CSVs
+# (``sdp_rule_checks._check_descriptor_agreement()``). The writer calls them on
+# the frames it is about to write; the setters call them on the frames they just
+# read and edited. That makes "the patch
 # produces the shape a rebuild would" true by construction rather than by a test
 # that has to imagine every field. Mirrors ``R/metadata-write.R``, which
 # extracted the same three for the same reason; this package had them inline
@@ -875,9 +926,9 @@ def _descriptor_required_flag(value) -> bool:
     hands a boolean-dtype NA back as a truthy float nan -- so every blank
     ``required`` claimed the column was required (found by the S10 chunk D
     descriptor byte differential; the shipped example's RUN_TYPE and
-    ESTIMATE_STAGE rows hit it). ``required`` is boolean on the writer's
-    in-memory path and text on the read-from-CSV path, so a string is parsed
-    the same way the reader parses it.
+    ESTIMATE_STAGE rows hit it). ``required`` is the CSV's text where the writer
+    and the setters call this, and the parsed boolean where the validator does,
+    so a string is parsed the same way the reader parses it.
     """
     if value is None or (not isinstance(value, (list, dict)) and pd.isna(value)):
         return False
@@ -937,9 +988,9 @@ def _descriptor_apply_resource_meta(resource: dict, table_info) -> dict:
         resource["description"] = _clean(table_info.get("description"))
     if _meta_scalar_present(table_info.get("primary_key")):
         primary_key = [
-            value.strip()
+            value.strip(READR_TRIM_CHARS)
             for value in str(table_info.get("primary_key")).split(",")
-            if value.strip()
+            if value.strip(READR_TRIM_CHARS)
         ]
         if primary_key:
             # A one-column key is a JSON string, a composite key a JSON array.
@@ -1010,6 +1061,159 @@ def _descriptor_apply_dataset_meta(datapackage: dict, dataset_meta) -> dict:
             datapackage["temporal"]["end"] = _descriptor_temporal_text(
                 dataset_meta.get("temporal_end")
             )
+    return datapackage
+
+
+def _load_descriptor(path: Path) -> Optional[dict]:
+    """``datapackage.json`` as an object, or ``None`` where it is not one."""
+    try:
+        descriptor = _parse_descriptor(path)
+    except (OSError, ValueError):
+        return None
+    return descriptor if isinstance(descriptor, dict) else None
+
+
+def _metadata_text(value) -> Optional[str]:
+    """A JSON scalar as metasalmon spells it in a CSV; ``None`` for a null."""
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, float):
+        return format_number_token(value)
+    return None if value is None or pd.isna(value) else str(value)
+
+
+def _descriptor_text(value) -> Optional[str]:
+    """One rendering for a value of the descriptor or of the CSV it repeats.
+
+    The CSV reader trims a cell and the descriptor does not, and an absent value
+    is a JSON null on one side and an empty cell on the other. ``None`` is a list
+    or an object where text belongs.
+    """
+    if isinstance(value, (list, dict)):
+        return None if value else ""
+    return scalar_text(_metadata_text(value))
+
+
+def _descriptor_same(actual, expected) -> bool:
+    if _descriptor_text(actual) == _descriptor_text(expected):
+        return True
+    # Up to 0.6.3 a JSON number or boolean had Python's own spelling in the CSV:
+    # ``2019.0``, ``True``. *Retires when* no package written by 0.6.3 or earlier
+    # has to pass strict validation unchanged.
+    return isinstance(actual, (bool, float)) and str(actual) == _descriptor_text(expected)
+
+
+# The top-level descriptor keys that belong to a rebuild. ``creator`` and
+# ``license`` are the two ``read_salmon_datapackage()`` still reads as
+# ``dataset.csv`` cells from a descriptor that predates ``contributors`` and
+# ``licenses``.
+_DESCRIPTOR_REBUILT_KEYS = frozenset(
+    (
+        "profile", "name", "id", "title", "description", "sdp", "resources",
+        "contributors", "licenses", "temporal", "creator", "license",
+    )
+)
+
+
+def _descriptor_is_data_table(resource: dict) -> bool:
+    """A resource that is a data table, which ``tables.csv`` alone declares."""
+    path = _descriptor_text(resource.get("path")) or ""
+    return resource.get("profile") == "tabular-data-resource" and not path.startswith(
+        "metadata/"
+    )
+
+
+def _descriptor_keep_unowned(datapackage: dict, target: Path, dataset_meta) -> dict:
+    """Complete a rebuilt descriptor with what an in-place rewrite leaves standing.
+
+    ``write_salmon_datapackage()`` replaces only the files it owns, so the
+    observation-structure files survive it, and a descriptor that stopped
+    declaring them is one validation refuses. They are declared from what is on
+    disk rather than copied from the previous descriptor, so a descriptor that
+    lost them, or cannot be parsed, is repaired by the same rewrite.
+
+    The rest is the top-level keys a person added, except one that names a
+    ``dataset.csv`` column with a value: the CSV is canonical, so an older copy
+    must not outlive it. They describe one dataset, so a package written over
+    another dataset's does not take them, and the writer says so. An added
+    RESOURCE is not kept. The SDP profile requires every resource to be a table
+    with a schema, so keeping a document there would write a descriptor the
+    profile refuses; the writer says what it left out instead.
+
+    Called before ``_descriptor_apply_dataset_meta()``, which appends its keys, so
+    that a setter's patch and a rebuild put the added keys in one place.
+    """
+    from .observation_structures import (
+        _OBSERVATION_DESCRIPTOR_METADATA,
+        _observation_paths,
+        _observation_resources,
+    )
+
+    if all(path.exists() for path in _observation_paths(target).values()):
+        datapackage["resources"] += _observation_resources()
+        datapackage["sdp"]["metadata"].update(_OBSERVATION_DESCRIPTOR_METADATA)
+
+    previous_path = target / "datapackage.json"
+    if not previous_path.exists():
+        return datapackage
+    previous = _load_descriptor(previous_path)
+    if previous is None:
+        warnings.warn(
+            "The old datapackage.json could not be read as a JSON object, so "
+            "anything added to it by hand is not in the new one.",
+            UserWarning,
+            stacklevel=3,
+        )
+        return datapackage
+
+    written = {resource["path"] for resource in datapackage["resources"]}
+    left_out = [
+        next(
+            (
+                text
+                for text in (
+                    ", ".join(_nonempty_text_values(resource.get(key)))
+                    for key in ("path", "name")
+                )
+                if text
+            ),
+            "(no path)",
+        )
+        for resource in _descriptor_objects(previous.get("resources"))
+        if resource.get("profile") != "tabular-data-resource"
+        and _descriptor_text(resource.get("path")) not in written
+    ]
+    if left_out:
+        one = len(left_out) == 1
+        warnings.warn(
+            f"The new datapackage.json leaves out {len(left_out)} "
+            f"entr{'y' if one else 'ies'} of resources that "
+            f"{'is not a table' if one else 'are not tables'}: "
+            + "; ".join(left_out)
+            + ". The SDP profile accepts only tables there. Describe a document "
+            "under a top-level key of its own, such as sources, which a rewrite "
+            "keeps.",
+            UserWarning,
+            stacklevel=3,
+        )
+
+    stated = {key for key, value in dataset_meta.items() if _meta_scalar_present(value)}
+    added = [
+        key for key in previous if key not in _DESCRIPTOR_REBUILT_KEYS and key not in stated
+    ]
+    if (
+        added
+        and previous.get("id") is not None
+        and not _descriptor_same(previous["id"], datapackage["id"])
+    ):
+        warnings.warn(
+            "The old datapackage.json describes another dataset, so the new one "
+            "leaves out what was added to it by hand: " + ", ".join(added) + ".",
+            UserWarning,
+            stacklevel=3,
+        )
+        return datapackage
+    datapackage.update({key: previous[key] for key in added})
     return datapackage
 
 
@@ -1129,6 +1333,13 @@ def write_salmon_datapackage(
     its own is not recognised, and a rewrite leaves one where it is unless
     ``prune=True`` empties the directory.
 
+    The new ``datapackage.json`` still declares the observation structures under
+    ``metadata/structure/``, and keeps the top-level keys you added to the old one
+    (such as ``sources``), unless ``dataset_meta`` has a value in a column of that
+    name. Keys added to the descriptor of another dataset are left out with a
+    warning. So is a ``resources`` entry you added that is not a table, because
+    the SDP profile accepts only tables there.
+
     ``prune=True`` restores the previous behaviour, deleting every entry in the
     directory first. It requires ``overwrite=True``.
 
@@ -1237,14 +1448,17 @@ def write_salmon_datapackage(
     _check_package_write_dir(target, overwrite=overwrite, prune=prune)
 
     dataset_id = dataset_meta["dataset_id"].iloc[0]
+    # What ``datapackage.json`` repeats, as the CSVs spell it.
+    dataset_written = _metadata_as_written(dataset_meta).iloc[0]
+    tables_written = _metadata_as_written(table_meta)
+    dictionary_written = _metadata_as_written(dict_valid)
 
-    # Keyed by absolute target path. Assigning by key keeps the last rendering
-    # when two resources resolve to one file, matching the last-write-wins
-    # behaviour of the sequential writes it replaced.
+    # Keyed by absolute target path.
     writes: Dict[Path, bytes] = {}
+    written_by: Dict[Path, object] = {}
     resource_entries = []
     for resource_name, resource_df in resources.items():
-        table_info = table_meta[table_meta["table_id"] == resource_name]
+        table_info = tables_written[table_meta["table_id"] == resource_name]
         if table_info.empty:
             warnings.warn(
                 f"No table metadata found for resource {resource_name!r}; "
@@ -1260,10 +1474,21 @@ def write_salmon_datapackage(
         )
         file_name = _force_data_path(file_name, resource_name, format)
         # Rendered to bytes now, installed later by ``_commit_package_write()``.
-        writes[target / file_name] = _resource_csv_bytes(resource_df)
+        data = _resource_csv_bytes(resource_df)
+        first = written_by.setdefault(target / file_name, resource_name)
+        if writes.setdefault(target / file_name, data) != data:
+            raise ValueError(
+                f"Tables {first!r} and {resource_name!r} would both be written to "
+                f"{file_name}, so the data of one would be lost. The writer puts a "
+                "file_name outside data/ into data/ without its folder. Give each "
+                "table its own file_name under data/, such as data/2019/sites.csv. "
+                "No file was changed."
+            )
 
-        table_dict = dict_valid[
-            (dict_valid["dataset_id"] == dataset_id) & (dict_valid["table_id"] == resource_name)
+        table_id = table_info["table_id"].iloc[0]
+        table_dict = dictionary_written[
+            (dictionary_written["dataset_id"] == dataset_written["dataset_id"])
+            & (dictionary_written["table_id"] == table_id)
         ]
         # ``_descriptor_field_entry()`` and ``_descriptor_apply_resource_meta()``
         # are the shared builders the setters also call, so a surgical patch
@@ -1274,7 +1499,7 @@ def write_salmon_datapackage(
 
         resource_entry = _descriptor_apply_resource_meta(
             {
-                "name": resource_name,
+                "name": table_id,
                 "path": file_name,
                 "profile": "tabular-data-resource",
                 "schema": {"fields": fields},
@@ -1316,9 +1541,9 @@ def write_salmon_datapackage(
     datapackage = {
         "profile": sdp_bundle["profile_uri"],
         "name": re.sub(r"[^a-z0-9._-]+", "-", str(dataset_id).lower()).strip("-"),
-        "id": _clean(dataset_id),
-        "title": _clean(dataset_meta.get("title", pd.Series([None])).iloc[0]),
-        "description": _clean(dataset_meta.get("description", pd.Series([None])).iloc[0]),
+        "id": _clean(dataset_written["dataset_id"]),
+        "title": _clean(dataset_written.get("title")),
+        "description": _clean(dataset_written.get("description")),
         "sdp": {
             "specVersion": sdp_bundle["version"],
             "profile": sdp_bundle["profile_uri"],
@@ -1333,10 +1558,10 @@ def write_salmon_datapackage(
         "resources": _metadata_resource_entries(codes is not None) + resource_entries,
     }
 
+    if write_datapackage and not prune:
+        datapackage = _descriptor_keep_unowned(datapackage, target, dataset_written)
     # Optional metadata, through the shared builder the setters also call.
-    datapackage = _descriptor_apply_dataset_meta(
-        datapackage, dataset_meta.iloc[0]
-    )
+    datapackage = _descriptor_apply_dataset_meta(datapackage, dataset_written)
 
     # Render canonical SDP metadata after any file_name defaults were resolved.
     metadata_dir = target / "metadata"
@@ -1416,6 +1641,48 @@ def create_salmon_datapackage(
     )
 
 
+# The shapes a descriptor is read in when a package has no metadata CSVs. It is
+# then the only copy of the metadata, so a part of any other shape is a
+# ``ValueError`` that names the part.
+_JSON_SCALAR = (str, int, float)
+_JSON_VALUE = (str, int, float, list, dict)
+
+
+def _descriptor_object(value, part: str) -> dict:
+    """An array reads as an object with no keys, as R reads one."""
+    if value is None or isinstance(value, list):
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError(f"datapackage.json has {part} that is not a JSON object.")
+    return value
+
+
+def _descriptor_entries(value, part: str) -> list[dict]:
+    if value is None:
+        return []
+    if isinstance(value, dict):
+        value = list(value.values())
+    if not isinstance(value, list):
+        raise ValueError(f"datapackage.json has {part} that is not a JSON array.")
+    return [_descriptor_object(entry, f"an entry of {part}") for entry in value]
+
+
+def _descriptor_cell(*places, allowed=_JSON_VALUE):
+    """The first value among ``(object, key)`` places, for a metadata cell."""
+    for holder, key in places:
+        value = holder.get(key)
+        if value is None:
+            continue
+        if value in ([], {}) or not isinstance(value, allowed):
+            raise ValueError(
+                f"datapackage.json has a {key} that is not text: {json.dumps(value)}."
+            )
+        if isinstance(value, (list, dict)):
+            return ", ".join(_nonempty_text_values(value))
+        return value
+    return None
+
+
 def read_salmon_datapackage(path: str) -> Dict[str, object]:
     """
     Read a Salmon Data Package from canonical CSV metadata when available.
@@ -1441,79 +1708,110 @@ def read_salmon_datapackage(path: str) -> Dict[str, object]:
                 f"No Salmon Data Package metadata found in {target}; expected canonical CSV metadata or datapackage.json."
             )
 
-        with json_path.open("r", encoding="utf-8") as fp:
-            datapackage = json.load(fp)
+        datapackage = _parse_descriptor(json_path)
+        if not isinstance(datapackage, dict):
+            raise ValueError("datapackage.json is not a JSON object.")
 
+        dataset_id = _descriptor_cell(
+            (datapackage, "id"), (datapackage, "name"), allowed=_JSON_SCALAR
+        )
+        people: Dict[str, dict] = {"creator": {}, "contact": {}}
+        for one in _descriptor_entries(datapackage.get("contributors"), "contributors"):
+            role = _descriptor_text(one.get("role"))
+            if not people.get(role, True):
+                people[role] = one
+        creator, contact = people["creator"], people["contact"]
+        rights = datapackage.get("licenses")
+        rights = rights[:1] if isinstance(rights, list) else rights
+        rights = _descriptor_entries(rights, "licenses")[:1]
+        temporal = _descriptor_object(datapackage.get("temporal"), "temporal")
         dataset_meta = normalize_dataset_meta(
             pd.DataFrame(
                 {
-                    "dataset_id": [datapackage.get("id") or datapackage.get("name")],
-                    "title": [datapackage.get("title")],
-                    "description": [datapackage.get("description")],
-                    "creator": [datapackage.get("creator")],
-                    "license": [datapackage.get("license")],
-                    "temporal_start": [datapackage.get("temporal", {}).get("start") if datapackage.get("temporal") else None],
-                    "temporal_end": [datapackage.get("temporal", {}).get("end") if datapackage.get("temporal") else None],
+                    "dataset_id": [dataset_id],
+                    "title": [_descriptor_cell((datapackage, "title"))],
+                    "description": [_descriptor_cell((datapackage, "description"))],
+                    "creator": [
+                        _descriptor_cell(
+                            (creator, "title"), (creator, "name"), (datapackage, "creator")
+                        )
+                    ],
+                    "contact_name": [_descriptor_cell((contact, "title"), (contact, "name"))],
+                    "contact_email": [_descriptor_cell((contact, "email"))],
+                    "license": [
+                        _descriptor_cell(
+                            *((one, key) for one in rights for key in ("name", "title", "path")),
+                            (datapackage, "license"),
+                        )
+                    ],
+                    "temporal_start": [_descriptor_cell((temporal, "start"))],
+                    "temporal_end": [_descriptor_cell((temporal, "end"))],
                 }
             )
         )
 
         table_rows = []
         dict_rows = []
-        for resource in datapackage.get("resources", []):
-            resource_name = resource.get("name")
-            resource_path = str(resource.get("path") or "")
-            if resource_path.startswith("metadata/"):
+        for resource in _descriptor_entries(datapackage.get("resources"), "resources"):
+            resource_path = _descriptor_cell((resource, "path"), allowed=str)
+            if (resource_path or "").startswith("metadata/"):
                 continue
+            resource_name = _descriptor_cell((resource, "name"), allowed=_JSON_SCALAR)
+            schema = _descriptor_object(resource.get("schema"), "schema")
             table_rows.append(
                 {
-                    "dataset_id": datapackage.get("id") or datapackage.get("name"),
+                    "dataset_id": dataset_id,
                     "table_id": resource_name,
-                    "file_name": resource.get("path"),
-                    "table_label": resource.get("title") or resource_name,
-                    "description": resource.get("description"),
+                    "file_name": resource_path,
+                    "table_label": _descriptor_cell((resource, "title"), (resource, "name")),
+                    "description": _descriptor_cell((resource, "description")),
                     "observation_unit": None,
                     "observation_unit_iri": None,
-                    "primary_key": ",".join(resource.get("schema", {}).get("primaryKey", []))
-                    if isinstance(resource.get("schema", {}).get("primaryKey"), list)
-                    else resource.get("schema", {}).get("primaryKey"),
+                    "primary_key": ",".join(_nonempty_text_values(schema.get("primaryKey"))),
                 }
             )
 
-            for field in resource.get("schema", {}).get("fields", []) or []:
-                required = None
-                if isinstance(field.get("constraints"), dict) and "required" in field["constraints"]:
-                    required = bool(field["constraints"]["required"])
+            for field in _descriptor_entries(schema.get("fields"), "fields"):
+                required = _descriptor_object(field.get("constraints"), "constraints").get(
+                    "required"
+                )
                 # Older descriptor-first packages carry the semantic bindings
                 # under per-field ``custom`` keys; current writers emit bare
                 # keys. R coalesces custom-first at every field
                 # (``.ms_read_salmon_datapackage``), so this reader does too.
-                custom = field.get("custom") if isinstance(field.get("custom"), dict) else {}
+                custom = _descriptor_object(field.get("custom"), "custom")
+
+                def text(*keys):
+                    return _descriptor_cell(
+                        *((custom if ":" in key else field, key) for key in keys),
+                        allowed=str,
+                    )
+
+                value_type = text("type")
                 dict_rows.append(
                     {
-                        "dataset_id": datapackage.get("id") or datapackage.get("name"),
+                        "dataset_id": dataset_id,
                         "table_id": resource_name,
-                        "column_name": field.get("name"),
-                        "column_label": field.get("title") or field.get("name"),
-                        "column_description": field.get("description"),
-                        "column_role": custom.get("sdp:columnRole", field.get("column_role")),
-                        "value_type": field.get("type", "string"),
-                        "unit_label": custom.get("sdp:unitLabel", field.get("unit_label")),
-                        "unit_iri": custom.get("sdp:unitIri", field.get("unit_iri")),
-                        "term_iri": custom.get("sdp:termIri", field.get("term_iri")),
-                        "term_type": custom.get("sdp:termType", field.get("term_type")),
-                        "required": required,
-                        "property_iri": custom.get("iAdopt:propertyIri", field.get("property_iri")),
-                        "entity_iri": custom.get("iAdopt:entityIri", field.get("entity_iri")),
-                        "constraint_iri": custom.get("iAdopt:constraintIri", field.get("constraint_iri")),
+                        "column_name": text("name"),
+                        "column_label": text("title", "name"),
+                        "column_description": text("description"),
+                        "column_role": text("sdp:columnRole", "column_role"),
+                        "value_type": "string" if value_type is None else value_type,
+                        "unit_label": text("sdp:unitLabel", "unit_label"),
+                        "unit_iri": text("sdp:unitIri", "unit_iri"),
+                        "term_iri": text("sdp:termIri", "term_iri"),
+                        "term_type": text("sdp:termType", "term_type"),
+                        "required": None if required is None else required is True,
+                        "property_iri": text("iAdopt:propertyIri", "property_iri"),
+                        "entity_iri": text("iAdopt:entityIri", "entity_iri"),
+                        "constraint_iri": text("iAdopt:constraintIri", "constraint_iri"),
                         # The legacy iAdopt:methodIri key is deliberately NOT
                         # read here: migrate_sdp_methods() reads old
                         # descriptors directly, so a descriptor-only sdp-0.2.0
                         # package keeps its method binding until migration
                         # relocates it to tables.csv.
-                        "statistical_modifier_iri": custom.get(
-                            "iAdopt:statisticalModifierIri",
-                            field.get("statistical_modifier_iri"),
+                        "statistical_modifier_iri": text(
+                            "iAdopt:statisticalModifierIri", "statistical_modifier_iri"
                         ),
                     }
                 )
@@ -1532,13 +1830,16 @@ def read_salmon_datapackage(path: str) -> Dict[str, object]:
         file_name = row.get("file_name")
         if not _has_value(resource_name) or not _has_value(file_name):
             continue
-        file_path = target / str(file_name)
-        if not file_path.exists() and not str(file_name).startswith("data/"):
-            file_path = target / "data" / str(file_name)
-        if file_path.exists():
+        # Joined as text, as in R: ``target / "/etc/passwd"`` is ``/etc/passwd``,
+        # and a ``Path`` drops the slash that ends one.
+        file_path = f"{target}/{file_name}"
+        if not os.path.exists(file_path) and not str(file_name).startswith("data/"):
+            file_path = f"{target}/data/{file_name}"
+        # A folder is not a table, and validation reports it as one not loaded.
+        if os.path.isfile(file_path):
             table_dict = dictionary[dictionary["table_id"] == resource_name]
             resources[str(resource_name)] = _read_resource_csv(
-                file_path, table_dict, str(resource_name)
+                Path(file_path), table_dict, str(resource_name)
             )
         else:
             # Mirrors R's read warning; the validator reports the missing
@@ -1583,7 +1884,12 @@ def _read_resource_csv(
     matches metasalmon 0.2.4 onward, and is the one behaviour this reader does
     not share with the 0.2.0 release it mirrors.
     """
-    raw = read_sdp_csv(file_path)
+    try:
+        raw = read_sdp_csv(file_path)
+    except pd.errors.EmptyDataError:
+        # A file with no header is a table with no columns, as in R. Validation
+        # names the columns it lacks.
+        raw = pd.DataFrame()
     declared_types = {}
     if (
         isinstance(table_dict, pd.DataFrame)
@@ -2129,7 +2435,13 @@ def _write_review_readme(package_path: Path, has_suggestions: bool) -> None:
             "Editing metadata/*.csv in a spreadsheet still works and is still",
             "supported. It is the fallback, not the recommended path: a",
             "spreadsheet edit leaves no record of why a term was chosen. If you",
-            "do use one, save the files back as CSV before re-validating.",
+            "do use one, save the files back as CSV, then rewrite the package",
+            "before validating it, so that datapackage.json agrees with them:",
+            "  pkg = read_salmon_datapackage(pkg_path)",
+            '  write_salmon_datapackage(pkg["resources"], pkg["dataset"],',
+            '                           pkg["tables"], pkg["dictionary"],',
+            '                           codes=pkg["codes"], path=pkg_path,',
+            "                           overwrite=True)",
             "",
             "Share the complete package directory or a zip of that directory.",
         ]
@@ -3068,15 +3380,9 @@ def _collect_composite_hint_values(
     collect_from_frame(table_meta, "tables.csv")
 
     if datapackage_path:
-        descriptor_path = Path(datapackage_path)
-        datapackage = None
-        if descriptor_path.exists():
-            try:
-                with descriptor_path.open("r", encoding="utf-8") as fp:
-                    datapackage = json.load(fp)
-            except (OSError, ValueError):
-                datapackage = None
-        if isinstance(datapackage, dict):
+        # A missing file reads as ``None`` too.
+        datapackage = _load_descriptor(Path(datapackage_path))
+        if datapackage is not None:
             for field in all_fields:
                 if datapackage.get(field) is not None:
                     add(
@@ -3084,9 +3390,7 @@ def _collect_composite_hint_values(
                         field,
                         _nonempty_text_values(datapackage[field]),
                     )
-            for resource in datapackage.get("resources") or []:
-                if not isinstance(resource, dict):
-                    continue
+            for resource in _descriptor_objects(datapackage.get("resources")):
                 resource_name = resource.get("name") or "<unnamed_resource>"
                 for field in all_fields:
                     if resource.get(field) is not None:
@@ -3306,6 +3610,13 @@ def _collect_package_validation_issues(
                 "tables.csv: " + ", ".join(extra_code_tables) + ".",
             )
 
+    # The ``sdp.rules.yaml`` rules about the package's files. The checks below
+    # this line are metasalmonpy's own, and skip a table those rules already
+    # refused.
+    issues.extend(
+        _run_sdp_rule_checks("package", {"package": package, "path": path})
+    )
+
     n_table_rows = len(tables) if isinstance(tables, pd.DataFrame) else 0
     for position in range(n_table_rows):
         table_id = (
@@ -3313,21 +3624,7 @@ def _collect_package_validation_issues(
             if "table_id" in tables.columns
             else ""
         )
-        if not table_id:
-            continue
-
-        file_name = (
-            scalar_text(tables["file_name"].iloc[position])
-            if "file_name" in tables.columns
-            else ""
-        )
         if table_id not in resources:
-            add_issue(
-                "resource",
-                f"Table '{table_id}' points to resource '{file_name}', but "
-                "that file could not be loaded.",
-                table_id=table_id,
-            )
             continue
 
         table_dict = (
@@ -3342,11 +3639,6 @@ def _collect_package_validation_issues(
             else []
         )
         if not dict_cols:
-            add_issue(
-                "dictionary",
-                f"No dictionary rows found for table '{table_id}'.",
-                table_id=table_id,
-            )
             continue
 
         data_df = resources[table_id]
@@ -3449,29 +3741,6 @@ def _collect_package_validation_issues(
                 table_id=table_id,
                 column_name=mismatch["column"],
                 value=examples,
-            )
-
-        missing_in_data = [c for c in dict_cols if c not in data_cols]
-        if missing_in_data:
-            add_issue(
-                "columns",
-                f"Table '{table_id}' is missing dictionary columns in data: "
-                + ", ".join(missing_in_data)
-                + ".",
-                table_id=table_id,
-                column_name=", ".join(missing_in_data),
-            )
-
-        extra_in_data = list(
-            dict.fromkeys(c for c in data_cols if c not in dict_cols)
-        )
-        if extra_in_data:
-            add_issue(
-                "columns",
-                f"Table '{table_id}' has data columns not listed in "
-                "column_dictionary.csv: " + ", ".join(extra_in_data) + ".",
-                table_id=table_id,
-                column_name=", ".join(extra_in_data),
             )
 
         # Tidy check 4 (metasalmon #49, hub B-124): a column the dictionary
@@ -3660,16 +3929,25 @@ def _collect_package_validation_issues(
                 value=hint_values_detected,
             )
 
-    return pd.DataFrame(issues, columns=_ISSUE_COLUMNS)
+    from .sdp_rule_checks import _finding_rule_ids
+
+    frame = pd.DataFrame(issues, columns=_ISSUE_COLUMNS)
+    # Beside the frame, whose five columns are R's.
+    frame.attrs["sdp_rule_ids"] = _finding_rule_ids(issues)
+    return frame
 
 
 def _abort_package_validation_issues(issues: pd.DataFrame) -> None:
     """Mirror ``.ms_abort_package_validation_issues()``.
 
-    One abort naming the total, previewing up to ten messages, and — a
-    Python-side affordance R's cli abort cannot offer — carrying the full
-    typed frame on the raised error as ``.issues``.
+    One abort naming the total, previewing up to ten messages, and carrying the
+    ids of the SDP rules behind it as ``.sdp_rule_ids``, as R's condition does,
+    and — a Python-side affordance R's cli abort cannot offer — the full typed
+    frame as ``.issues``.
     """
+    from .sdp_rule_checks import _rule_id_lines
+
+    rule_ids = issues.attrs.get("sdp_rule_ids", [])
     total = len(issues)
     preview_n = min(10, total)
     lines = [
@@ -3680,8 +3958,10 @@ def _abort_package_validation_issues(issues: pd.DataFrame) -> None:
     if total > preview_n:
         remaining = total - preview_n
         lines.append(f"{remaining} more issue{'' if remaining == 1 else 's'} not shown.")
+    lines.extend(_rule_id_lines(rule_ids))
     error = ValueError("\n".join(lines))
     error.issues = issues
+    error.sdp_rule_ids = rule_ids
     raise error
 
 
@@ -3699,7 +3979,9 @@ def validate_salmon_datapackage(
     coded values appear in ``codes.csv`` when present; that the optional
     observation-structure, SSSOM mapping-set and measurement-decomposition
     artifacts validate when present; and then runs :func:`validate_dictionary`
-    plus :func:`~metasalmonpy.validation.validate_semantics`. Under
+    plus :func:`~metasalmonpy.validation.validate_semantics`. It checks every rule
+    the Salmon Data Package specification declares in ``sdp.rules.yaml``, and an
+    error from one carries the rule's id in its ``sdp_rule_ids`` attribute. Under
     ``require_iris=True`` it additionally refuses malformed absolute-IRI
     shapes in the six dictionary semantic fields and table ``*_iri`` fields,
     ``REVIEW:`` markers,
@@ -3715,9 +3997,50 @@ def validate_salmon_datapackage(
     problem (hub backlog #91 / PARITY.md row 41, converged at S10 chunk D).
     The returned ``issues`` frame is therefore empty whenever the call
     returns, exactly as in R.
+
+    **Rules that read a published vocabulary.** A table's ``method_iri``, and the
+    ``term_iri`` of each code in a ``sosa:usedProcedure`` column, must reach a
+    resource typed ``sosa:Procedure`` by zero or more ``skos:broader`` steps in
+    the published ``smn`` or ``gcdfo`` vocabulary. A ``protocol_iri`` in either
+    vocabulary must do the same, and a ``statistical_modifier_iri`` in either must
+    reach an ``iop:StatisticalModifier``. Validation reads those vocabularies from
+    w3id.org, once per session and only when a package names such a term. If one
+    cannot be read, the next validation tries again; if a search already
+    downloaded ``gcdfo`` in the session, validation uses that copy, with a warning.
+    A connection that gets no answer is given up after ten seconds, but a host is
+    tried at each of its IP addresses, so a network that drops packets can hold a
+    validation up for a minute or more.
+
+    An IRI its vocabulary does not declare, and one that reaches nothing of the
+    right type, are errors. An IRI that could not be checked, because its
+    vocabulary could not be read or is neither of the two, is a warning, and an
+    error under ``require_iris=True``. The exception is a ``protocol_iri`` or a
+    ``statistical_modifier_iri`` outside the two: it is reported as not checked
+    and accepted in both modes.
+
+    A ``method_iri`` value in ``column_dictionary.csv``, where sdp-0.2.0 recorded
+    a method, is an error: nothing reads it there. ``migrate_sdp_methods()`` moves
+    it.
+
+    **Editing the metadata CSVs by hand.** ``datapackage.json`` repeats part of
+    the CSV metadata. When the two disagree, validation warns, and
+    ``require_iris=True`` refuses the package. The CSVs are canonical: read the
+    package with :func:`read_salmon_datapackage` and write it back to the same
+    path with :func:`write_salmon_datapackage` and ``overwrite=True``. That keeps
+    the declared observation structures and every file the writer does not own.
     """
+    from .sdp_rule_checks import (
+        _finding_rule_ids,
+        _report_sdp_rule_findings,
+        _report_unchecked_sdp_rules,
+        _rule_hint_lines,
+        _rule_id_lines,
+    )
+    from .vocabulary_graph import _VocabularyReader
+
     target = Path(path)
     package = read_salmon_datapackage(target)
+    _report_unchecked_sdp_rules(require_iris)
     dataset = package["dataset"]
     tables = package["tables"]
     dictionary = package["dictionary"]
@@ -3800,19 +4123,17 @@ def validate_salmon_datapackage(
         + _collect_review_iri_issues(tables, source_name="metadata/tables.csv")
         + _collect_review_iri_issues(codes, source_name="metadata/codes.csv")
     )
+    rule_findings = _run_sdp_rule_checks(
+        "metadata",
+        {"package": package, "path": target, "reader": _VocabularyReader()},
+    )
     # Unconditional: a method or protocol placement that is not an absolute
     # IRI is malformed in every validation mode, not only under
-    # ``require_iris`` — exactly as in ``.ms_validate_salmon_datapackage()``.
-    placement_issues = _collect_placement_iri_issues(
-        tables,
-        source_name="metadata/tables.csv",
-        id_fields=("table_id", "file_name"),
-    ) + _collect_placement_iri_issues(
-        dataset,
-        source_name="metadata/dataset.csv",
-        id_fields=("dataset_id",),
-        fields=("protocol_iri",),
-    )
+    # ``require_iris``. It is reported with the semantic issues, which the
+    # result returns.
+    malformed = [one for one in rule_findings if one["outcome"] == "malformed"]
+    rule_findings = [one for one in rule_findings if one["outcome"] != "malformed"]
+    placement_issues = [one["message"] for one in malformed]
     appended_semantic_issues = metadata_review_issues + placement_issues
     if appended_semantic_issues:
         issue_frame = pd.DataFrame({"message": appended_semantic_issues})
@@ -3840,7 +4161,12 @@ def validate_salmon_datapackage(
             )
             + _collect_absolute_iri_issues(codes, "metadata/codes.csv")
         )
+        refused = [one for one in rule_findings if one["level"] != "warning"]
+        final_review_issues += [one["message"] for one in refused]
+    _report_sdp_rule_findings(rule_findings, require_iris)
+    if require_iris:
         if final_review_issues:
+            rule_ids = _finding_rule_ids(malformed + refused)
             total = len(final_review_issues)
             preview = list(dict.fromkeys(final_review_issues))[:10]
             lines = [
@@ -3850,8 +4176,9 @@ def validate_salmon_datapackage(
             lines.extend(preview)
             lines.append(
                 "Resolve placeholder metadata, blank schema-required fields, "
-                "blank table observation-unit IRIs, malformed metadata IRIs, and any REVIEW-prefixed "
-                "IRIs before strict validation."
+                "blank table observation-unit IRIs, malformed metadata IRIs, any "
+                "REVIEW-prefixed IRIs, and every SDP rule finding before strict "
+                "validation."
             )
             if total > len(preview):
                 remaining = total - len(preview)
@@ -3859,7 +4186,10 @@ def validate_salmon_datapackage(
                     f"{remaining} more unresolved review "
                     f"issue{'' if remaining == 1 else 's'} not shown."
                 )
-            raise ValueError("\n".join(lines))
+            lines.extend(_rule_hint_lines(rule_ids) + _rule_id_lines(rule_ids))
+            error = ValueError("\n".join(lines))
+            error.sdp_rule_ids = rule_ids
+            raise error
 
     sem_issues = semantic_validation.get("issues")
     if isinstance(sem_issues, pd.DataFrame) and len(sem_issues) > 0:

@@ -7,10 +7,10 @@ language: eng
 publication_date: '2026-01-01'
 semantic_vocabulary:
   path: metadata/semantic_vocabulary.csv
-  sha256: e075d299a1e104f779da652798bc033e78473f3a4638ae125278066d38cfb035
+  sha256: 5754b3bbf1f1e1968ca57f899e2576584ef7c0ff3351252386d6f2eb96cc90e0
 semantic_review:
   path: reproducibility/reviewed_semantic_selections.csv
-  sha256: f44ff5c64cf0d16d2e84fa86c2790de1b78b2f216a84aadccfbbe7544e293e4f
+  sha256: de49d13bb41d9e3249c0cc3309946323bcbf165f0b5d22186c6f3674e4138cc9
 publication:
   public: yes
 rights_authorization:

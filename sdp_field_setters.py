@@ -61,6 +61,7 @@ from .dictionary import _DICTIONARY_IRI_FIELDS, _dictionary_iri_components
 from .metadata import (
     align_columns,
     is_review_placeholder,
+    parse_logical,
     read_sdp_csv,
 )
 from .review_console import (
@@ -1036,9 +1037,7 @@ def _set_sdp_metadata(
     One logical edit changes a metadata CSV AND the descriptor keys that
     duplicate it, so both are rendered to bytes first and installed as ONE
     transactional set -- per-file atomicity would still leave a window where the
-    CSV is new and the descriptor is old, and
-    ``datapackage_consistent_with_csv_metadata`` is one of the dead rules in
-    ``sdp.rules.yaml``, so nothing would ever detect it.
+    CSV is new and the descriptor is old, a package strict validation refuses.
     """
     from .package_io import (
         _assert_managed_paths_contained,
@@ -1106,6 +1105,10 @@ def _set_sdp_metadata(
 
     for field, raw in values.items():
         value = _assert_metadata_value(raw, field)
+        if field == "required" and value is not pd.NA:
+            # Every reader takes any other text as "not required".
+            if parse_logical(pd.Series([value])).isna().any():
+                raise ValueError(f"required must be True or False, and not {value}.")
         if field not in frame.columns:
             frame[field] = pd.NA
         frame.at[index, field] = value
