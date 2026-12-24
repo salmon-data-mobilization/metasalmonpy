@@ -603,7 +603,7 @@ def _undeclared_tables(resources: List[dict], tables: pd.DataFrame) -> List[str]
     A reader of the descriptor alone, which is what a Frictionless tool is, still
     sees it.
     """
-    declared = {scalar_text(value) for value in tables["file_name"]}
+    declared = [scalar_text(value) for value in tables["file_name"]]
     listed = [
         _descriptor_text(resource.get("path"))
         for resource in resources
@@ -614,4 +614,10 @@ def _undeclared_tables(resources: List[dict], tables: pd.DataFrame) -> List[str]
         "does not declare."
         for path in listed
         if path is not None and path not in declared
+    ] + [
+        # Two tables can share a file, so the entries at a declared path are counted.
+        f"datapackage.json lists more tables at '{path}' than metadata/tables.csv "
+        "declares there."
+        for path in dict.fromkeys(listed)
+        if path in declared and listed.count(path) > declared.count(path)
     ]

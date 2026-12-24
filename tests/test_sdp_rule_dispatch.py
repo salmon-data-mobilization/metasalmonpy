@@ -718,8 +718,15 @@ def test_two_tables_are_not_written_to_one_file(tmp_path):
     package["resources"]["y2020"] = package["resources"]["y2019"]
     rewrite(package)
     assert (root / "data" / "sites.csv").read_text() == "fish\n1\n"
-    assert "datapackage.json resource" not in warned(root)
-    package["tables"]["file_name"] = ["data/2019/sites.csv", "data/2020/sites.csv"]
+    assert "datapackage.json" not in warned(root)
+    # So the entry of a table that is gone from the CSVs has to be counted.
+    for name in ("tables", "column_dictionary"):
+        edit_csv(
+            root, f"metadata/{name}.csv",
+            lambda rows: [row for row in rows if row["table_id"] != "y2019"],
+        )
+    assert "lists more tables at 'data/sites.csv' than" in warned(root)
+    package["tables"]["file_name"] = ["data/2019/sites.csv", "./data/2020/sites.csv"]
     package["resources"]["y2020"] = tables["y2020"]
     rewrite(package)
     assert (root / "data" / "2020" / "sites.csv").read_text() == "fish\n2\n"

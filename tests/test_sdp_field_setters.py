@@ -1469,7 +1469,8 @@ def _two_table_package(tmp_path) -> Path:
 
 
 @pytest.mark.parametrize(
-    "value,required", [(True, True), ("true", True), (False, False), (1, None), ("yes", None)]
+    "value,required",
+    [(True, True), ("tRuE", True), (False, False), (1, None), ("T", None), ("yes", None)],
 )
 def test_required_takes_true_or_false(value, required, tmp_path):
     # Any other text was written, and the next read took it for "not required".

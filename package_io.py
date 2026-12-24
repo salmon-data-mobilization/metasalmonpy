@@ -730,7 +730,7 @@ def _commit_package_write(
 def _force_data_path(file_name, resource_name: str, format: str) -> str:
     if not _has_value(file_name):
         file_name = f"{resource_name}.{format}"
-    normalized = str(file_name).replace("\\", "/").strip()
+    normalized = re.sub(r"^(?:\./)+", "", str(file_name).replace("\\", "/").strip())
     if re.match(r"^(?:[A-Za-z]:)?/", normalized):
         raise ValueError("Resource file_name must be a relative package path.")
     if ".." in normalized.split("/"):
@@ -1482,7 +1482,7 @@ def write_salmon_datapackage(
                 f"{file_name}, so the data of one would be lost. The writer puts a "
                 "file_name outside data/ into data/ without its folder. Give each "
                 "table its own file_name under data/, such as data/2019/sites.csv. "
-                "Nothing was written."
+                "No file was changed."
             )
 
         table_id = table_info["table_id"].iloc[0]
