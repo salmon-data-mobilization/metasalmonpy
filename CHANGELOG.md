@@ -45,6 +45,10 @@
 
 * **`write_salmon_datapackage(prune=True)` no longer empties the package when a `file_name` is `data/.`** (hub item B-489). It already refused `data/s1/`, and now refuses each `file_name` that ends in `/.` too.
 
+* **`write_salmon_datapackage()` and `create_sdp()` write a package into the current folder** (hub item B-491). With `path="."`, which is the default of `write_salmon_datapackage()`, the writer stopped with "Atomic SDP metadata directory  does not exist." With `prune=True` it stopped only after it had deleted every file in the folder. metasalmon did not do this.
+
+* **`write_salmon_datapackage(overwrite=True)` no longer deletes the data file of a table that you list but give no data for** (hub item B-493, the metasalmonpy half of metasalmon's B-492). After you read a package of two tables, a call with the data of one and the unchanged `tables` deleted the file of the other, and the message said that it was no longer declared. A space in a `table_id`, or in the name of a resource, had the same effect. The file now stays. The writer also stops where another table would be written to that file, unless both hold the same data. To remove a table, take it out of `tables`, or use `prune=True`.
+
 * A table whose `table_id` has a slash and that has no `file_name` keeps the folder of its id, as in metasalmon (hub item B-489). `raw/x` was written to `data/x.csv`, and now goes to `data/raw/x.csv`. Two ids that differ only in the folder, such as `2019/sites` and `2020/sites`, no longer get one path.
 
 * A space before or after a `table_id` or `dataset_id` in a dictionary that you build in memory no longer leaves the columns of the table out of `datapackage.json` (hub item B-489). `write_salmon_datapackage()` dropped them without a message, although a read and a rewrite of the same package listed them.

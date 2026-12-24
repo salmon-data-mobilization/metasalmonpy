@@ -25,6 +25,7 @@ import re
 import shutil
 import warnings
 from decimal import Decimal
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -739,8 +740,11 @@ def two_table_package(root):
     quietly(create_sdp, tables, path=str(root), dataset_id="d", seed_semantics=False)
     package = read_salmon_datapackage(root)
 
-    def rewrite(file_names, resources=package["resources"], path=root, prune=False):
+    def rewrite(
+        file_names, resources=package["resources"], path=root, prune=False, table_ids=("a", "b")
+    ):
         package["tables"]["file_name"] = file_names
+        package["tables"]["table_id"] = table_ids
         with warnings.catch_warnings(record=True) as said:
             warnings.simplefilter("always")
             write_salmon_datapackage(
@@ -781,14 +785,16 @@ def test_two_paths_are_one_file_where_the_file_system_says_so(tmp_path, monkeypa
         assert one_file("data/a.csv", "data/A.csv")
         assert one_file("data/X/a.csv", "data/x/a.csv")
         assert one_file("A.csv", "a.csv")
-        # It is asked inside the package, and leaves nothing there.
-        assert len(asked) == 3
+        # It is asked inside the package, and leaves nothing there. On Windows nothing
+        # is asked: two paths that differ only in case are equal there.
+        expected = 0 if Path("A") == Path("a") else 3
+        assert len(asked) == expected
         assert all(path.is_relative_to(tmp_path) for path in asked)
         assert not os.listdir(tmp_path)
         # It is asked only where it can matter. One accent can be stored in two ways.
         assert one_file("data//a.csv", "./data/a.csv")
         assert not one_file("data/a.csv", "data/b.csv")
-        assert len(asked) == 3
+        assert len(asked) == expected
         patched.setattr(package_io.Path, "exists", lambda path: True)
         assert one_file("data/\u00e9.csv", "data/e\u0301.csv")
     # With no answer, nothing is lost on a guess.
@@ -985,6 +991,59 @@ def test_a_space_around_an_id_of_the_dictionary_does_not_lose_the_columns(tmp_pa
         for everywhere in (False, True):
             assert fields(everywhere, table_id=space % "t") == expected
             assert fields(everywhere, dataset_id=space % "d") == expected
+
+
+def test_a_package_is_written_in_the_current_folder(tmp_path, monkeypatch):
+    # Hub item B-491. ``two_table_package()`` writes it with ``create_sdp(path=".")``.
+    monkeypatch.chdir(tmp_path)
+    rewrite = two_table_package(Path("."))
+    for prune in (False, True):
+        rewrite(["data/a.csv", "data/b.csv"])
+        rewrite(["data/c.csv", "data/b.csv"], prune=prune)
+        assert sorted(os.listdir("data")) == ["b.csv", "c.csv"]
+        assert (tmp_path / "data" / "c.csv").read_text() == "n\n1\n"
+        assert (tmp_path / "metadata" / "tables.csv").exists()
+        assert (tmp_path / "datapackage.json").exists()
+
+
+def test_a_table_that_the_call_has_no_data_for_keeps_its_file(tmp_path):
+    # Hub item B-493.
+    root = tmp_path / "package"
+    rewrite = two_table_package(root)
+    paths = ["data/a.csv", "data/b.csv"]
+    a = pd.DataFrame({"n": [3]})
+
+    def b_is_kept(said):
+        assert "Removed" not in said
+        assert (root / "data" / "a.csv").read_text() == "n\n3\n"
+        assert (root / "data" / "b.csv").read_text() == "n\n2\n"
+
+    b_is_kept(rewrite(paths, {"a": a}))
+    # A space in the name of the resource, or in the id of the table, is why the two
+    # do not match.
+    said = rewrite(paths, {"a": a, "b ": pd.DataFrame({"n": [4]})})
+    assert "No table metadata found" in said
+    b_is_kept(said)
+    b_is_kept(rewrite(paths, {"a": a}, table_ids=["a", "b "]))
+
+    # Another table is not written over it, by the path on disk or the one given now.
+    (root / "data" / "c.csv").write_text("the data of b")
+    before = files_of(root)
+    for given in (["data/b.csv", None], ["raw/b.csv", None], ["data/c.csv", "data/c.csv"]):
+        with pytest.raises(ValueError, match="is the file of table 'b'"):
+            rewrite(given, {"a": a})
+    assert files_of(root) == before
+    # The same data is no loss.
+    rewrite(["data/b.csv", "data/b.csv"], {"a": pd.DataFrame({"n": [2]})})
+
+    # A new path for a table with no data does not delete the file at the old one.
+    rewrite(paths)
+    b_is_kept(rewrite(["data/a.csv", "data/moved.csv"], {"a": a}))
+    # A table that is no longer listed loses its file, and so does each with ``prune``.
+    rewrite(paths)
+    assert "tables.csv: data/b.csv" in rewrite(["data/a.csv", "data/c.csv"])
+    rewrite(paths, {"a": a}, prune=True)
+    assert os.listdir(root / "data") == ["a.csv"]
 
 
 def test_a_table_id_with_a_slash_and_no_path_keeps_its_folder(tmp_path):

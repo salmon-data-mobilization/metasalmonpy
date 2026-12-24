@@ -277,7 +277,8 @@ def _atomic_write_set(
                 raise SdpExtensionError(
                     f"Atomic SDP metadata content for {path} must be raw bytes."
                 )
-            directory = os.path.dirname(path)
+            # A path with no folder is in the current one (B-491).
+            directory = os.path.dirname(path) or "."
             if not os.path.isdir(directory):
                 raise SdpExtensionError(
                     f"Atomic SDP metadata directory {directory} does not exist."
@@ -310,7 +311,7 @@ def _atomic_write_set(
                 if original_exists[index]:
                     handle, backup = tempfile.mkstemp(
                         prefix=f".{os.path.basename(path)}-backup-",
-                        dir=os.path.dirname(path),
+                        dir=os.path.dirname(path) or ".",
                     )
                     os.close(handle)
                     os.unlink(backup)

@@ -47,7 +47,7 @@ This replaces only the files the writer owns: the metadata CSVs, `datapackage.js
 
 The rewrite also changes two things that you may not expect:
 
-- A data file outside `data/` moves into `data/` without its folder, so `2019/sites.csv` becomes `data/sites.csv`. If two tables with different data would get the same path, the writer stops and changes nothing. It also stops where that path holds a file that `tables.csv` does not list, unless you use `prune=True`. On macOS and Windows, two paths that differ only in case are usually the same path. Move each file under `data/`, for example to `data/2019/sites.csv`, and change its `file_name` in `tables.csv` to match.
+- A data file outside `data/` moves into `data/` without its folder, so `2019/sites.csv` becomes `data/sites.csv`. If two tables with different data would get the same path, the writer stops and changes nothing. It also stops where that path holds a file that `tables.csv` does not list, or the file of a table that you give no data for, unless you use `prune=True`. On macOS and Windows, two paths that differ only in case are usually the same path. Move each file under `data/`, for example to `data/2019/sites.csv`, and change its `file_name` in `tables.csv` to match.
 - An empty description or `observation_unit` gets a `MISSING` note, which strict validation refuses until you replace it. An empty title or `table_label` gets a text made from the id, which passes, so fill it yourself first.
 
 Validation does not report a table's label or description, a date of the temporal coverage or a semantic IRI that `datapackage.json` lacks altogether, so rewrite after you add one.
