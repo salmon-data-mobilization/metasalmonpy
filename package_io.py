@@ -717,6 +717,7 @@ def _commit_package_write(
     _atomic_write_set({str(path): payload for path, payload in writes.items()})
 
     if not prune:
+        left = []
         for candidate in managed_paths:
             if candidate in writes:
                 continue
@@ -730,7 +731,17 @@ def _commit_package_write(
             # No recursive removal: if a managed path ever resolves to a
             # directory this is a no-op rather than a recursive wipe.
             if candidate.is_symlink() or (candidate.exists() and candidate.is_file()):
-                candidate.unlink()
+                try:
+                    candidate.unlink()
+                except OSError:
+                    left.append(candidate.relative_to(target).as_posix())
+        if left:
+            warnings.warn(
+                f"The package is written, but {'this old file' if len(left) == 1 else 'these old files'} "
+                f"could not be removed: {', '.join(left)}.",
+                UserWarning,
+                stacklevel=3,
+            )
 
     return target
 
@@ -739,27 +750,34 @@ def _same_file(target: Path, first: Path, second: Path) -> bool:
     """Whether two paths inside the package at ``target`` name one file.
 
     Mirrors ``.ms_same_file()``. macOS and Windows ignore case by default, so
-    ``data/A.csv`` is ``data/a.csv`` there. Only the file system knows, so paths
-    that differ in case alone are tried in a temporary folder, and not with
-    ``os.path.samefile()``: some mounts give the two spellings two inode numbers.
-    If that fails, the answer is True, so that nothing is lost on a guess.
+    ``data/A.csv`` is ``data/a.csv`` there, and macOS also ignores how an accent
+    is stored. Only the file system knows, so two paths that differ in nothing
+    else are tried in a temporary folder, and not with ``os.path.samefile()``:
+    some mounts give the two spellings two inode numbers. If that fails, the
+    answer is True, so that nothing is lost on a guess.
     """
     if first == second:
         return True
 
-    def without_case(path: Path) -> str:
+    def folded(path: Path) -> str:
         return unicodedata.normalize("NFC", str(path)).casefold()
 
-    if without_case(first) != without_case(second):
+    if folded(first) != folded(second):
         return False
     try:
         with tempfile.TemporaryDirectory(prefix=".sdp-same-file-", dir=target) as probe:
             tried = Path(probe) / first.relative_to(target)
-            tried.parent.mkdir(parents=True)
+            tried.parent.mkdir(parents=True, exist_ok=True)
             tried.touch()
             return (Path(probe) / second.relative_to(target)).exists()
     except OSError:
         return True
+
+
+def _would_replace(path: Path, data: bytes) -> bool:
+    return path.is_file() and not (
+        path.stat().st_size == len(data) and path.read_bytes() == data
+    )
 
 
 def _trimmed_id(value):
@@ -769,7 +787,7 @@ def _trimmed_id(value):
 
 def _force_data_path(file_name, resource_name: str, format: str) -> str:
     if not _has_value(file_name):
-        file_name = f"{resource_name}.{format}"
+        file_name = f"data/{resource_name}.{format}"
     normalized = re.sub(r"^(?:\./)+", "", str(file_name).replace("\\", "/").strip())
     if re.match(r"^(?:[A-Za-z]:)?/", normalized):
         raise ValueError("Resource file_name must be a relative package path.")
@@ -1440,7 +1458,8 @@ def write_salmon_datapackage(
         table_meta,
         dict_valid,
     )
-    moved_resources = set()
+    # Whose path the caller did not give: ``file_name`` is blank or outside ``data/``.
+    path_not_given = set()
     for resource_name in resources:
         table_rows = table_meta["table_id"] == resource_name
         if not table_rows.any():
@@ -1448,8 +1467,8 @@ def write_salmon_datapackage(
         given = table_meta.loc[table_rows, "file_name"].iloc[0]
         file_name = _force_data_path(given, resource_name, format)
         table_meta.loc[table_rows, "file_name"] = file_name
-        if _has_value(given) and Path(str(given).replace("\\", "/").strip()) != Path(file_name):
-            moved_resources.add(resource_name)
+        if not _has_value(given) or Path(str(given).replace("\\", "/").strip()) != Path(file_name):
+            path_not_given.add(resource_name)
 
     target = Path(path)
 
@@ -1472,11 +1491,6 @@ def write_salmon_datapackage(
     ]
     managed_paths = _package_managed_paths(target, resolved_file_names)
     previous = _previous_declared_data_paths(target)
-    orphaned = [
-        name
-        for name in previous
-        if name not in resolved_file_names and (target / name).exists()
-    ]
     # The files that ``tables.csv`` lists. The reader also looks for ``sites.csv``
     # at ``data/sites.csv``, so a listed path with no file stands for the one there.
     listed = [
@@ -1493,6 +1507,18 @@ def write_salmon_datapackage(
     # every deletion and replacement happens in one place,
     # ``_commit_package_write()``, at the end.
     _check_package_write_dir(target, overwrite=overwrite, prune=prune)
+    # Before a data file is read below, as ``_commit_package_write()`` does before
+    # it writes one: never through a link that leads outside the package.
+    _assert_managed_paths_contained(target, managed_paths)
+
+    orphaned = [
+        name
+        for name in previous
+        if (target / name).exists()
+        and not any(
+            _same_file(target, target / new, target / name) for new in resolved_file_names
+        )
+    ]
 
     dataset_id = dataset_meta["dataset_id"].iloc[0]
     # What ``datapackage.json`` repeats, as the CSVs spell it.
@@ -1529,10 +1555,12 @@ def write_salmon_datapackage(
         first = written_by.setdefault(first_path, resource_name)
         writes.setdefault(file_path, data)
         if writes[first_path] != data:
-            one_file = "" if first_path == file_path else (
-                f"This file system takes {first_path.relative_to(target).as_posix()} and "
-                f"{file_path.relative_to(target).as_posix()} for one file, because it "
-                "ignores case. "
+            # As text: on Windows two paths that differ only in case are equal.
+            first_name = first_path.relative_to(target).as_posix()
+            second_name = file_path.relative_to(target).as_posix()
+            one_file = "" if first_name == second_name else (
+                f"This file system takes {first_name} and {second_name} for one file, or "
+                f"the writer could not test that in {target}. "
             )
             raise ValueError(
                 f"Tables {first!r} and {resource_name!r} would both be written to "
@@ -1541,20 +1569,20 @@ def write_salmon_datapackage(
                 "table its own file_name under data/, such as data/2019/sites.csv. "
                 "No file was changed."
             )
-        # A file that the person put there is not this package's to replace. The
-        # caller named another path, and ``prune=True`` asks for the deletion.
+        # A file that the person put there is not this package's to replace, unless
+        # the caller names it, or asks with ``prune=True`` to delete what is there.
         if (
-            resource_name in moved_resources
+            resource_name in path_not_given
             and not prune
-            and file_path.is_file()
+            and _would_replace(file_path, data)
             and not any(_same_file(target, listed_path, file_path) for listed_path in listed)
         ):
             raise ValueError(
                 f"Table {resource_name!r} would be written to {file_name}, and that would "
-                "replace a file that tables.csv does not list. The writer puts a "
-                "file_name outside data/ into data/ without its folder. Give the table a "
-                "file_name under data/ that is free, or move the other file. No file was "
-                "changed."
+                "replace a file there. The tables.csv on disk does not list that file, or "
+                "cannot be read. The writer chose this path, because the file_name of the "
+                "table is blank or outside data/. Give the table a file_name under data/ "
+                "that is free, or move the other file. No file was changed."
             )
 
         table_id = table_info["table_id"].iloc[0]
@@ -1677,7 +1705,7 @@ def write_salmon_datapackage(
 
     # Reported only once the replacement is actually installed: before the fix
     # this warned about deletions the caller might never receive a package for.
-    # One that is still there is a file of this write under another spelling.
+    # ``_commit_package_write()`` names one that it could not remove.
     orphaned = [name for name in orphaned if not (target / name).exists()]
     if not prune and orphaned:
         warnings.warn(

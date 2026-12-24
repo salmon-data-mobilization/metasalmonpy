@@ -752,9 +752,48 @@ def two_table_package(root):
     return rewrite
 
 
+def relist(root, old, new):
+    tables = root / "metadata" / "tables.csv"
+    text = tables.read_text()
+    assert old in text
+    tables.write_text(text.replace(old, new))
+
+
 def ignores_case(directory):
     (directory / "case").touch()
     return (directory / "CASE").exists()
+
+
+def test_two_paths_are_one_file_where_the_file_system_says_so(tmp_path, monkeypatch):
+    # Hub item B-484.
+    asked = []
+
+    def ignoring(path):
+        """The answer of a file system that ignores case, whatever this one does."""
+        asked.append(path)
+        return str(path).lower() in {str(there).lower() for there in tmp_path.rglob("*")}
+
+    def one_file(first, second, target=tmp_path):
+        return package_io._same_file(target, target / first, target / second)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(package_io.Path, "exists", ignoring)
+        assert one_file("data/a.csv", "data/A.csv")
+        assert one_file("data/X/a.csv", "data/x/a.csv")
+        assert one_file("A.csv", "a.csv")
+        # It is asked inside the package, and leaves nothing there.
+        assert len(asked) == 3
+        assert all(path.is_relative_to(tmp_path) for path in asked)
+        assert not os.listdir(tmp_path)
+        # It is asked only where it can matter. One accent can be stored in two ways.
+        assert one_file("data//a.csv", "./data/a.csv")
+        assert not one_file("data/a.csv", "data/b.csv")
+        assert len(asked) == 3
+        patched.setattr(package_io.Path, "exists", lambda path: True)
+        assert one_file("data/\u00e9.csv", "data/e\u0301.csv")
+    # With no answer, nothing is lost on a guess.
+    (tmp_path / "file").touch()
+    assert one_file("a.csv", "A.csv", target=tmp_path / "file")
 
 
 def test_a_file_system_that_ignores_case_does_not_lose_a_table(tmp_path, monkeypatch):
@@ -802,6 +841,9 @@ def test_a_file_system_that_respects_case_keeps_two_spellings_apart(tmp_path):
     rewrite(["data/x.csv", "data/X.csv"])
     assert (root / "data" / "x.csv").read_text() == "n\n1\n"
     assert (root / "data" / "X.csv").read_text() == "n\n2\n"
+    rewrite(["data/x/s.csv", "data/X/s.csv"])
+    assert (root / "data" / "x" / "s.csv").read_text() == "n\n1\n"
+    assert (root / "data" / "X" / "s.csv").read_text() == "n\n2\n"
     # The question leaves nothing behind.
     assert sorted(os.listdir(root)) == [
         ".sdp-package", "README-review.txt", "data", "datapackage.json", "metadata"
@@ -826,8 +868,8 @@ def test_a_table_that_moves_into_data_does_not_replace_an_unlisted_file(tmp_path
     assert files_of(root) == before
 
     # Nor is it a loss where tables.csv gives the table's file without ``data/``.
-    set_cell(root, "metadata/tables.csv", "file_name", "a.csv")
-    rewrite(["a.csv", "data/b.csv"])
+    relist(root, "data/a.csv", "a.csv")
+    rewrite(["a.csv", "data/b.csv"], {"a": pd.DataFrame({"n": [3]}), "b": pd.DataFrame({"n": [2]})})
     # A free path, the table's own file, and the file of another table are no loss.
     rewrite(["raw/a.csv", "data/b.csv"])
     rewrite(["raw/b.csv", "raw/a.csv"])
@@ -835,11 +877,61 @@ def test_a_table_that_moves_into_data_does_not_replace_an_unlisted_file(tmp_path
     assert (root / "data" / "a.csv").read_text() == "n\n2\n"
     assert own.read_text() == "the person's own file"
     # The caller names the file, or asks for the deletion.
-    rewrite(["data/own.csv", "data/b.csv"])
-    assert own.read_text() == "n\n1\n"
+    for given in ("data/own.csv", "./data/own.csv", "data\\own.csv"):
+        rewrite(["data/a.csv", "data/b.csv"])
+        own.write_text("the person's own file")
+        rewrite([given, "data/b.csv"])
+        assert own.read_text() == "n\n1\n"
     (root / "data" / "more.csv").write_text("the person's own file")
     rewrite(["raw/more.csv", "data/b.csv"], prune=True)
     assert (root / "data" / "more.csv").read_text() == "n\n1\n"
+
+
+@pytest.mark.parametrize("folder", ["raw/", ""], ids=["raw", "root"])
+def test_a_table_read_from_outside_data_does_not_replace_the_persons_file(folder, tmp_path):
+    # Hub item B-485. ``folder`` is where tables.csv on disk says that the table is.
+    root = tmp_path / "package"
+    rewrite = two_table_package(root)
+    listed = root / folder / "a.csv"
+    listed.parent.mkdir(exist_ok=True)
+    own = root / "data" / "a.csv"
+    own.rename(listed)
+    relist(root, "data/a.csv", f"{folder}a.csv")
+    own.write_text("the person's own file")
+
+    # Read and written back, and with no path at all.
+    for write in (lambda: write_back(root), lambda: rewrite([None, "data/b.csv"])):
+        with pytest.raises(ValueError, match="would replace a file there"):
+            write()
+    assert own.read_text() == "the person's own file"
+    assert listed.read_text() == "n\n1\n"
+    # A copy that already holds the same bytes is no loss.
+    shutil.copy(listed, own)
+    write_back(root)
+    assert own.read_text() == "n\n1\n"
+
+    # A tables.csv saved with semicolons lists nothing, and the message allows for it.
+    relist(root, ",", ";")
+    changed = {"a": pd.DataFrame({"n": [9]}), "b": pd.DataFrame({"n": [2]})}
+    with pytest.raises(ValueError, match="or cannot be read"):
+        rewrite(["raw/a.csv", "data/b.csv"], changed)
+
+
+def test_an_old_file_that_cannot_be_removed_is_named_and_not_called_removed(tmp_path):
+    root = tmp_path / "package"
+    rewrite = two_table_package(root)
+    rewrite(["data/old/a.csv", "data/b.csv"])
+    old = root / "data" / "old"
+    old.chmod(0o555)
+    try:
+        if os.access(old, os.W_OK):
+            pytest.skip("this user can write to every folder")
+        said = rewrite(["data/a.csv", "data/b.csv"])
+    finally:
+        old.chmod(0o755)
+    assert "could not be removed: data/old/a.csv" in said
+    assert "Removed" not in said
+    assert (root / "data" / "a.csv").read_text() == "n\n1\n"
 
 
 def test_a_file_name_that_names_a_folder_is_refused_before_anything_changes(tmp_path):
@@ -854,10 +946,11 @@ def test_a_file_name_that_names_a_folder_is_refused_before_anything_changes(tmp_
                 rewrite([given, "data/b.csv"], prune=prune)
     assert files_of(root) == before
 
-    # One such path in the package on disk does not hide the other tables.
-    tables = root / "metadata" / "tables.csv"
-    tables.write_text(tables.read_text().replace("data/a.csv", "data/a/"))
-    assert "tables.csv: data/b.csv" in rewrite(["data/a.csv", "data/c.csv"])
+    # A path that is refused, in the package on disk, does not hide the other tables.
+    for refused in ("data/a/", "../a.csv", "/a.csv"):
+        rewrite(["data/a.csv", "data/b.csv"])
+        relist(root, "data/a.csv", refused)
+        assert "tables.csv: data/b.csv" in rewrite(["data/a.csv", "data/c.csv"])
 
 
 def test_a_space_around_an_id_of_the_dictionary_does_not_lose_the_columns(tmp_path):
@@ -869,19 +962,47 @@ def test_a_space_around_an_id_of_the_dictionary_does_not_lose_the_columns(tmp_pa
     )
     package = read_salmon_datapackage(root)
 
-    def fields(**ids):
+    def fields(everywhere=False, **ids):
+        frames = dict(package, dictionary=package["dictionary"].assign(**ids))
+        if everywhere:
+            for frame in ("dataset", "tables"):
+                known = {name: ids[name] for name in ids if name in package[frame]}
+                frames[frame] = package[frame].assign(**known)
+            if "table_id" in ids:
+                frames["resources"] = {ids["table_id"]: package["resources"]["t"]}
         write_salmon_datapackage(
-            package["resources"], package["dataset"], package["tables"],
-            package["dictionary"].assign(**ids), path=str(root), overwrite=True,
+            frames["resources"], frames["dataset"], frames["tables"], frames["dictionary"],
+            path=str(root), overwrite=True,
         )
         resources = json.loads((root / "datapackage.json").read_text())["resources"]
-        return next(entry for entry in resources if entry["name"] == "t")["schema"]["fields"]
+        return next(
+            entry for entry in resources if entry["name"].strip() == "t"
+        )["schema"]["fields"]
 
     expected = fields()
     assert len(expected) == 1
-    for space in ("%s ", " %s", "\t%s\n"):
-        assert fields(table_id=space % "t") == expected
-        assert fields(dataset_id=space % "d") == expected
+    for space in ("%s ", " %s", "\t%s "):
+        for everywhere in (False, True):
+            assert fields(everywhere, table_id=space % "t") == expected
+            assert fields(everywhere, dataset_id=space % "d") == expected
+
+
+def test_a_table_id_with_a_slash_and_no_path_keeps_its_folder(tmp_path):
+    # As in metasalmon. Two ids that differ only in the folder were one file.
+    root = tmp_path / "package"
+    two_table_package(root)
+    package = read_salmon_datapackage(root)
+    rename = {"a": "x/t", "b": "y/t"}
+    for frame in ("tables", "dictionary"):
+        package[frame]["table_id"] = package[frame]["table_id"].replace(rename)
+    package["tables"]["file_name"] = None
+    write_salmon_datapackage(
+        {rename[name]: data for name, data in package["resources"].items()},
+        package["dataset"], package["tables"], package["dictionary"],
+        path=str(root), overwrite=True,
+    )
+    assert (root / "data" / "x" / "t.csv").read_text() == "n\n1\n"
+    assert (root / "data" / "y" / "t.csv").read_text() == "n\n2\n"
 
 
 def write_one_column(root, column, **table):
