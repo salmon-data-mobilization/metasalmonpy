@@ -12,9 +12,8 @@ ATOMICITY IS CROSS-FILE, NOT PER-FILE. One :func:`apply_sdp_semantics` call can
 change ``metadata/column_dictionary.csv``, ``metadata/codes.csv``,
 ``metadata/tables.csv``, ``semantic_suggestions.csv`` AND the field entries
 ``datapackage.json`` duplicates. Replacing each atomically still leaves a window
-where the CSV is new and the descriptor is old, and the rule that would catch
-that drift (``datapackage_consistent_with_csv_metadata``) is one of the dead
-rules in ``sdp.rules.yaml`` -- nothing would detect it. So every affected file
+where the CSV is new and the descriptor is old, which strict validation refuses
+(``datapackage_consistent_with_csv_metadata``). So every affected file
 is rendered to bytes first and installed as one set by
 ``_commit_package_write()``, which stages every replacement before moving any
 current file and restores the originals on failure.

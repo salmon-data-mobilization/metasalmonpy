@@ -69,6 +69,8 @@ package_path = create_sdp(
 validate_salmon_datapackage(package_path, require_iris=True)
 ```
 
+If you edited the metadata CSVs in a spreadsheet, [rewrite the package](guides/edh-validation.qmd#rewrite-the-package) before strict validation, so that `datapackage.json` agrees with them.
+
 `create_sdp()` writes data under `data/`, metadata under `metadata/`, a
 Frictionless `datapackage.json`, and a review checklist. Use
 `write_salmon_datapackage()` when the metadata tables are already prepared.

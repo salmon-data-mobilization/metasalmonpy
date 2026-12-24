@@ -12,8 +12,8 @@
       "path": "reproducibility/reviewed_semantic_selections.csv",
       "role": "reviewed_semantic_selections",
       "media_type": "text/csv",
-      "sha256": "f44ff5c64cf0d16d2e84fa86c2790de1b78b2f216a84aadccfbbe7544e293e4f",
-      "size_bytes": 1005
+      "sha256": "de49d13bb41d9e3249c0cc3309946323bcbf165f0b5d22186c6f3674e4138cc9",
+      "size_bytes": 1011
     },
     {
       "path": "reproducibility/source/source-manifest.csv",

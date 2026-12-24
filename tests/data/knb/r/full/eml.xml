@@ -71,7 +71,7 @@
       <methodStep>
         <description>
           <para>Method and protocol for table 'counts'.</para>
-          <para>Method IRI: https://example.org/methods/count-compilation</para>
+          <para>Method IRI: https://w3id.org/gcdfo/salmon#FixedSiteCensusManual</para>
           <para>Protocol IRI: https://example.org/protocols/count-compilation</para>
           <para>Protocol citation: Example Salmon Program. 2026. Count compilation.</para>
         </description>
@@ -296,14 +296,14 @@
       </physical>
       <entityType>Salmon Data Package artifact</entityType>
     </otherEntity>
-    <otherEntity id="other-entity-3a3e96efe09d51c99d80ed10554f4f2d">
-      <alternateIdentifier system="DataONE">urn:uuid:da29d494-ca13-53ad-93bc-f83caf2346e9</alternateIdentifier>
+    <otherEntity id="other-entity-664e3c72adaa5d84a510a1a6511efcfb">
+      <alternateIdentifier system="DataONE">urn:uuid:bcac0852-f04e-5904-acb1-836dbd7064a3</alternateIdentifier>
       <entityName>Salmon Data Package artifact: metadata/semantic_vocabulary.csv</entityName>
       <entityDescription>Canonical file from the expanded Salmon Data Package at 'metadata/semantic_vocabulary.csv'.</entityDescription>
-      <physical id="physical-d7476fe1f9ed543e8fa6addfff18b0b8">
+      <physical id="physical-99f27fef9e335c4f82675de5f6417c4e">
         <objectName>metadata/semantic_vocabulary.csv</objectName>
-        <size unit="byte">1509</size>
-        <authentication method="SHA-256">e075d299a1e104f779da652798bc033e78473f3a4638ae125278066d38cfb035</authentication>
+        <size unit="byte">1524</size>
+        <authentication method="SHA-256">5754b3bbf1f1e1968ca57f899e2576584ef7c0ff3351252386d6f2eb96cc90e0</authentication>
         <dataFormat>
           <externallyDefinedFormat>
             <formatName>text/csv</formatName>
@@ -312,7 +312,7 @@
         <distribution>
           <online>
             <onlineDescription>Download Salmon Data Package artifact: metadata/semantic_vocabulary.csv</onlineDescription>
-            <url>https://knb.ecoinformatics.org/knb/d1/mn/v2/object/urn:uuid:da29d494-ca13-53ad-93bc-f83caf2346e9</url>
+            <url>https://knb.ecoinformatics.org/knb/d1/mn/v2/object/urn:uuid:bcac0852-f04e-5904-acb1-836dbd7064a3</url>
           </online>
         </distribution>
       </physical>
@@ -362,14 +362,14 @@
       </physical>
       <entityType>Salmon Data Package artifact</entityType>
     </otherEntity>
-    <otherEntity id="other-entity-8d7e64d60fe754328734ec0481ba33e1">
-      <alternateIdentifier system="DataONE">urn:uuid:abf3530b-a30d-5cb5-8049-a1fd8d51723a</alternateIdentifier>
+    <otherEntity id="other-entity-d5c5c415810d52fe865db781b4cea883">
+      <alternateIdentifier system="DataONE">urn:uuid:3d4a1aec-4926-5337-9303-b33028cb147a</alternateIdentifier>
       <entityName>Salmon Data Package artifact: metadata/tables.csv</entityName>
       <entityDescription>Canonical file from the expanded Salmon Data Package at 'metadata/tables.csv'.</entityDescription>
-      <physical id="physical-c3b69632b566552d96dcc9e84b2d9dc0">
+      <physical id="physical-98b80a10adbe56448b42abe319b2684d">
         <objectName>metadata/tables.csv</objectName>
-        <size unit="byte">465</size>
-        <authentication method="SHA-256">4087f114da842dc560d118eb8923b31188bf83dbb06263f1af3d7e31733650e8</authentication>
+        <size unit="byte">471</size>
+        <authentication method="SHA-256">5077f23d9aa46b305e19a0dcdc5ebb2d1648d696aacbd01800c0ee7d860eb55d</authentication>
         <dataFormat>
           <externallyDefinedFormat>
             <formatName>text/csv</formatName>
@@ -378,20 +378,20 @@
         <distribution>
           <online>
             <onlineDescription>Download Salmon Data Package artifact: metadata/tables.csv</onlineDescription>
-            <url>https://knb.ecoinformatics.org/knb/d1/mn/v2/object/urn:uuid:abf3530b-a30d-5cb5-8049-a1fd8d51723a</url>
+            <url>https://knb.ecoinformatics.org/knb/d1/mn/v2/object/urn:uuid:3d4a1aec-4926-5337-9303-b33028cb147a</url>
           </online>
         </distribution>
       </physical>
       <entityType>Salmon Data Package artifact</entityType>
     </otherEntity>
-    <otherEntity id="other-entity-1520637b2f4359acb96c1c8b07d6f9e9">
-      <alternateIdentifier system="DataONE">urn:uuid:a28d078e-0e8b-5d98-857f-b89c2526c37c</alternateIdentifier>
+    <otherEntity id="other-entity-a76663edaea654baaa4051bb395648b1">
+      <alternateIdentifier system="DataONE">urn:uuid:2ddb340f-790b-5ad2-a6f1-bbd1b393fa80</alternateIdentifier>
       <entityName>Salmon Data Package artifact: reproducibility/manifest.json</entityName>
       <entityDescription>Canonical file from the expanded Salmon Data Package at 'reproducibility/manifest.json'.</entityDescription>
-      <physical id="physical-c10a27862f7e5a01b5be67f6c3813f82">
+      <physical id="physical-030b6f721b145b298ead889efb0d5654">
         <objectName>reproducibility/manifest.json</objectName>
         <size unit="byte">1678</size>
-        <authentication method="SHA-256">cf6a4ffe393f249a6ae8db0bc49c3e90fe9bf97e2510bdd7cd8f8d2bced289a7</authentication>
+        <authentication method="SHA-256">81d805e7085d7f336048c3bc24cf28fc94f2a4aad237fe32c1a17a9543a3d298</authentication>
         <dataFormat>
           <externallyDefinedFormat>
             <formatName>application/json</formatName>
@@ -400,7 +400,7 @@
         <distribution>
           <online>
             <onlineDescription>Download Salmon Data Package artifact: reproducibility/manifest.json</onlineDescription>
-            <url>https://knb.ecoinformatics.org/knb/d1/mn/v2/object/urn:uuid:a28d078e-0e8b-5d98-857f-b89c2526c37c</url>
+            <url>https://knb.ecoinformatics.org/knb/d1/mn/v2/object/urn:uuid:2ddb340f-790b-5ad2-a6f1-bbd1b393fa80</url>
           </online>
         </distribution>
       </physical>
@@ -428,14 +428,14 @@
       </physical>
       <entityType>Salmon Data Package artifact</entityType>
     </otherEntity>
-    <otherEntity id="other-entity-a8d1cb3deff652f1926bc1e48f1db0eb">
-      <alternateIdentifier system="DataONE">urn:uuid:f208acdf-1259-59bd-bd60-cb3a2dc505d3</alternateIdentifier>
+    <otherEntity id="other-entity-630cc87e7c5c5fefa0f2e10fb0a06fff">
+      <alternateIdentifier system="DataONE">urn:uuid:f4bc1584-5330-53d3-a89f-90ea23183582</alternateIdentifier>
       <entityName>Salmon Data Package artifact: reproducibility/reviewed_semantic_selections.csv</entityName>
       <entityDescription>Canonical file from the expanded Salmon Data Package at 'reproducibility/reviewed_semantic_selections.csv'.</entityDescription>
-      <physical id="physical-75f5c5448b5455c7922ed55dbbc9fb54">
+      <physical id="physical-44814802ba4952e39e03cf61cc163944">
         <objectName>reproducibility/reviewed_semantic_selections.csv</objectName>
-        <size unit="byte">1005</size>
-        <authentication method="SHA-256">f44ff5c64cf0d16d2e84fa86c2790de1b78b2f216a84aadccfbbe7544e293e4f</authentication>
+        <size unit="byte">1011</size>
+        <authentication method="SHA-256">de49d13bb41d9e3249c0cc3309946323bcbf165f0b5d22186c6f3674e4138cc9</authentication>
         <dataFormat>
           <externallyDefinedFormat>
             <formatName>text/csv</formatName>
@@ -444,7 +444,7 @@
         <distribution>
           <online>
             <onlineDescription>Download Salmon Data Package artifact: reproducibility/reviewed_semantic_selections.csv</onlineDescription>
-            <url>https://knb.ecoinformatics.org/knb/d1/mn/v2/object/urn:uuid:f208acdf-1259-59bd-bd60-cb3a2dc505d3</url>
+            <url>https://knb.ecoinformatics.org/knb/d1/mn/v2/object/urn:uuid:f4bc1584-5330-53d3-a89f-90ea23183582</url>
           </online>
         </distribution>
       </physical>

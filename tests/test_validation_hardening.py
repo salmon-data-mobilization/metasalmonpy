@@ -42,6 +42,7 @@ from metasalmonpy.package_io import (
     _detect_wide_columns,
     read_salmon_datapackage,
 )
+from sdp_rule_packages import write_back
 
 DATA = Path(metasalmonpy.__file__).parent / "data"
 TABLE = "nuseds_fraser_coho"
@@ -545,15 +546,7 @@ def test_the_collector_accumulates_before_the_single_abort(tmp_path):
 
     expected = [
         _row("dataset", "dataset.csv should contain exactly one row; found 2."),
-        _row(
-            "columns",
-            f"Table '{TABLE}' column 'START_DTT' declares value_type 'date' "
-            "but 1 value did not satisfy it (unparseable as that type): "
-            "06-NOV-01.",
-            table_id=TABLE,
-            column_name="START_DTT",
-            value="06-NOV-01",
-        ),
+        # The rules sdp.rules.yaml declares come first (hub item B-463).
         _row(
             "columns",
             f"Table '{TABLE}' is missing dictionary columns in data: GHOST_COL.",
@@ -566,6 +559,15 @@ def test_the_collector_accumulates_before_the_single_abort(tmp_path):
             "column_dictionary.csv: WATERSHED_CDE.",
             table_id=TABLE,
             column_name="WATERSHED_CDE",
+        ),
+        _row(
+            "columns",
+            f"Table '{TABLE}' column 'START_DTT' declares value_type 'date' "
+            "but 1 value did not satisfy it (unparseable as that type): "
+            "06-NOV-01.",
+            table_id=TABLE,
+            column_name="START_DTT",
+            value="06-NOV-01",
         ),
         _row(
             "primary_key",
@@ -657,6 +659,7 @@ def test_wide_columns_warn_and_point_at_melt(tmp_path):
         return df
 
     _edit_csv(root / "metadata" / "column_dictionary.csv", dict_editor)
+    write_back(root)
 
     # A warning, never an error: validation passes in BOTH modes. R points at
     # tidyr::pivot_longer(); the pandas counterpart is melt() (PARITY.md
@@ -693,6 +696,7 @@ def test_unresolved_placeholders_warn_in_default_mode(tmp_path):
         return df
 
     _edit_csv(root / "metadata" / "codes.csv", codes_editor)
+    write_back(root)
 
     # Default mode: a warning naming file$column, C-collation sorted, and the
     # validation still passes — R warns and returns.

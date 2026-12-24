@@ -124,16 +124,17 @@ class SdpSchemaError(RuntimeError):
 
 # --- the rules document ----------------------------------------------------
 
-# ``version:`` and ``profile:`` are the only two fields of ``sdp.rules.yaml``
-# this package reads, and both are plain top-level scalars in every published
-# version of that machine-generated document. metasalmon parses the whole file
-# with ``yaml::read_yaml``; core dependencies here are pandas + requests, and
-# PyYAML lives in the ``[eml]`` extra (PARITY.md row 14). Pulling it into the
-# core would make the pure-stdlib SDP writer require the extra — exactly the
-# regression PARITY.md row 34 records. So the scan stays, generalised from one
-# key to any top-level scalar, and **raises rather than guessing** when a key
-# it needs is absent, so a format change surfaces as an error instead of a
-# silently stale version.
+# This package reads three things from ``sdp.rules.yaml``: the top-level scalars
+# ``version:`` and ``profile:``, and the ``id`` of each item under ``rules:``.
+# metasalmon parses the whole file with ``yaml::read_yaml``; core dependencies
+# here are pandas + requests, and PyYAML lives in the ``[eml]`` extra (PARITY.md
+# row 14). Pulling it into the core would make the pure-stdlib SDP writer
+# require the extra — exactly the regression PARITY.md row 34 records. So the
+# file is scanned line by line, and the scan **raises rather than guessing**
+# when it meets a layout it cannot read, so a format change surfaces as an error
+# instead of a silently stale version or a rule nobody checks.
+# ``tests/test_sdp_rule_dispatch.py`` holds the scanned ids to what PyYAML reads
+# wherever PyYAML is installed.
 _TOP_LEVEL_SCALAR_RE = re.compile(
     r"^(?P<key>[A-Za-z0-9_-]+):[ \t]*(?:\"(?P<dq>[^\"]*)\"|'(?P<sq>[^']*)'|(?P<bare>\S.*?))[ \t]*$"
 )
@@ -156,6 +157,69 @@ def _rules_scalars(text: str) -> Dict[str, str]:
             value = match.group("bare")
         found[key] = value
     return found
+
+
+_RULE_KEY_RE = re.compile(
+    r"^(?P<key>[A-Za-z0-9_-]+):(?:[ \t]+(?P<value>.*?))?[ \t]*$"
+)
+_RULE_ID_RE = re.compile(
+    r"""^(?:"(?P<dq>[^"\\]*)"|'(?P<sq>[^']*)'|(?P<bare>[A-Za-z0-9_.-]+))(?:[ \t]+\#.*)?$"""
+)
+
+
+def _scan_rule_ids(text: str) -> List[str]:
+    """The ``id`` of every item under ``rules:``, in file order.
+
+    ``""`` stands for an item that has none, as in metasalmon, so an item is
+    never passed over. Only a line at the depth of an item's own keys can carry
+    an id: a longer value is always indented further.
+    """
+    ids: List[str] = []
+    item_depth: Optional[int] = None
+    inside = False
+
+    def refuse(line: str) -> None:
+        raise SdpSchemaError(
+            f"Invalid SDP schema: the rules document has a line under rules: "
+            f"that cannot be read: {line.strip()!r}."
+        )
+
+    for line in text.splitlines():
+        content = line.lstrip(" ")
+        if not content.strip() or content.startswith("#"):
+            continue
+        depth = len(line) - len(content)
+        is_item = re.match(r"-(?:[ \t]|$)", content) is not None
+        if depth == 0 and not is_item:
+            inside = line.startswith("rules:")
+            value = re.sub(r"[ \t]#.*$", "", line[len("rules:"):]).strip()
+            if inside and value not in ("", "[]"):
+                refuse(line)
+            continue
+        if not inside:
+            continue
+        if item_depth is None:
+            if not is_item:
+                refuse(line)
+            item_depth = depth
+        if is_item and depth == item_depth:
+            ids.append("")
+            content = content[1:].lstrip(" ")
+            depth = len(line) - len(content)
+            key_depth = depth
+        elif is_item or depth != key_depth:
+            # An item at the depth of the keys belongs to the key above it.
+            continue
+        pair = _RULE_KEY_RE.match(content)
+        if pair is None:
+            refuse(line)
+        if pair.group("key") != "id":
+            continue
+        value = _RULE_ID_RE.match(pair.group("value") or "")
+        if value is None:
+            refuse(line)
+        ids[-1] = next(part for part in value.groups() if part is not None).strip()
+    return ids
 
 
 # --- identifier normalisation ---------------------------------------------
@@ -422,11 +486,15 @@ def _load_vendored_sdp_schema() -> Dict[str, Any]:
 
     with profile_path.open("r", encoding="utf-8") as stream:
         profile = json.load(stream)
-    with rules_path.open("r", encoding="utf-8") as stream:
-        rules = _rules_scalars(stream.read())
+    rules_text = rules_path.read_text(encoding="utf-8")
 
     return _validate_sdp_schema(
-        {"metadata_schemas": metadata_schemas, "profile": profile, "rules": rules}
+        {
+            "metadata_schemas": metadata_schemas,
+            "profile": profile,
+            "rules": _rules_scalars(rules_text),
+            "rule_ids": _scan_rule_ids(rules_text),
+        }
     )
 
 
@@ -445,9 +513,14 @@ def _fetch_remote_sdp_schema(base_url: str, timeout: float = 2.0) -> Dict[str, A
         for name, path in SDP_METADATA_SCHEMA_PATHS.items()
     }
     profile = json.loads(_fetch_text(base_url, SDP_PROFILE_PATH, timeout))
-    rules = _rules_scalars(_fetch_text(base_url, SDP_RULES_PATH, timeout))
+    rules_text = _fetch_text(base_url, SDP_RULES_PATH, timeout)
     return _validate_sdp_schema(
-        {"metadata_schemas": metadata_schemas, "profile": profile, "rules": rules}
+        {
+            "metadata_schemas": metadata_schemas,
+            "profile": profile,
+            "rules": _rules_scalars(rules_text),
+            "rule_ids": _scan_rule_ids(rules_text),
+        }
     )
 
 
@@ -477,6 +550,7 @@ def load_sdp_schema(
         if not refresh and _CACHE["key"] == cache_key and _CACHE["schema"] is not None:
             return _CACHE["schema"]
 
+    unread = None
     if resolved in ("auto", "remote"):
         fetcher = fetch_fn or _fetch_remote_sdp_schema
         try:
@@ -484,6 +558,9 @@ def load_sdp_schema(
         except Exception as error:  # noqa: BLE001 - any failure falls back
             remote = None
             failure = redact_secrets(error)
+            # Every failure of ``requests`` to fetch a file is an ``OSError``.
+            if not isinstance(error, OSError):
+                unread = failure
         if remote is not None:
             remote = dict(remote)
             remote["source"] = "remote"
@@ -514,10 +591,144 @@ def load_sdp_schema(
     # carries the same profile URI, even if the network recovers mid-script.
     schema = dict(_load_vendored_sdp_schema())
     schema["source"] = "vendored"
+    schema["unread"] = unread
     with _CACHE_LOCK:
         _CACHE["key"] = cache_key
         _CACHE["schema"] = schema
     return schema
+
+
+# --- the rule dispatch -----------------------------------------------------
+#
+# ``sdp.rules.yaml`` declares what a package must meet. Validation walks the ids
+# it declares and runs the check registered under each, so a rule cannot be
+# loaded and never executed (hub item B-463, the port of metasalmon's B-48).
+# ``tests/test_sdp_rule_dispatch.py`` fails when a declared id has no check, or
+# has one that lets a violating package through.
+
+
+def _sdp_rule_ids() -> List[str]:
+    """The rules a local check is held to, in the order they are declared.
+
+    From the bundled file under the default settings, and from the schema the
+    settings select under any other. :func:`sdp_schema_fields` records why.
+    """
+    if _sdp_schema_options_are_default():
+        ids = _scan_rule_ids(vendored_path(SDP_RULES_PATH).read_text(encoding="utf-8"))
+    else:
+        ids = load_sdp_schema(quiet=True).get("rule_ids") or []
+    return list(dict.fromkeys(ids))
+
+
+def _sdp_rule_checks() -> Dict[str, Dict[str, Callable[[Dict[str, Any]], Any]]]:
+    """The checks behind each rule id, by the stage of validation that runs them.
+
+    The stages exist because validation reports through several channels, and a
+    rule can need more than one:
+
+    ``package``
+        the loaded frames and files. Returns issue rows; each is a structural
+        error in every mode.
+    ``dictionary``
+        ``validate_dictionary()``, which also runs on its own. Reports for
+        itself.
+    ``structure_files``
+        the presence of the optional structure files. Raises.
+    ``structure``
+        the bindings those files declare. Raises.
+    ``metadata``
+        what the metadata says against its descriptor and against the shared
+        vocabularies. Returns findings (``sdp_rule_checks._rule_finding()``).
+    """
+    from . import dictionary, observation_structures, sdp_rule_checks, vocabulary_graph
+
+    return {
+        "codes_required_for_categorical_columns": {
+            "package": sdp_rule_checks._check_codes_file_present,
+        },
+        "code_value_required_without_vocabulary_iri": {
+            "package": sdp_rule_checks._check_code_values_present,
+        },
+        "measurement_columns_require_iadopt_fields": {
+            "dictionary": dictionary._check_measurement_iris,
+        },
+        "table_file_paths_exist": {
+            "package": sdp_rule_checks._check_table_file_paths,
+        },
+        "column_dictionary_matches_data_headers": {
+            "package": sdp_rule_checks._check_dictionary_headers,
+        },
+        "datapackage_consistent_with_csv_metadata": {
+            "metadata": sdp_rule_checks._check_descriptor_agreement,
+        },
+        "observation_structure_files_are_paired": {
+            "structure_files": observation_structures._check_structure_files_paired,
+        },
+        "one_measure_per_observation_structure": {
+            "structure": observation_structures._check_structure_measures,
+        },
+        "observation_components_reference_columns": {
+            "structure": observation_structures._check_component_columns,
+        },
+        "observation_component_order": {
+            "structure": observation_structures._check_component_order,
+        },
+        "dimensions_define_measure_grain": {
+            "structure": observation_structures._check_measure_grain,
+        },
+        "methods_are_sosa_procedures": {
+            "structure": observation_structures._check_table_method_shape,
+            "metadata": vocabulary_graph._check_method_placements,
+        },
+        "statistical_modifier_is_variable_identity": {
+            "dictionary": dictionary._check_modifier_shape,
+            "metadata": vocabulary_graph._check_modifier_concepts,
+        },
+        "row_varying_procedures_use_codes": {
+            "structure": observation_structures._check_procedure_codes,
+            "metadata": vocabulary_graph._check_procedure_code_terms,
+        },
+    }
+
+
+def _sdp_schema_not_understood() -> Optional[str]:
+    """Why the bundled schema stands in for a selected one that was fetched.
+
+    ``None`` when it does not, and when the selected one could not be fetched.
+    """
+    if _sdp_schema_options_are_default():
+        return None
+    return load_sdp_schema(quiet=True).get("unread")
+
+
+def _sdp_unchecked_rule_ids() -> List[str]:
+    """Declared by the schema and answered by no check here.
+
+    What an SDP release that adds a rule looks like to an older metasalmonpy.
+    """
+    checks = _sdp_rule_checks()
+    return [rule_id for rule_id in _sdp_rule_ids() if rule_id not in checks]
+
+
+def _run_sdp_rule_checks(stage: str, context: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Run one stage's checks in the order the schema declares the rules.
+
+    Every failure names its rule: a raised exception carries ``sdp_rule_ids``, a
+    returned row ``sdp_rule_id``.
+    """
+    checks = _sdp_rule_checks()
+    found: List[Dict[str, Any]] = []
+    for rule_id in _sdp_rule_ids():
+        check = checks.get(rule_id, {}).get(stage)
+        if check is None:
+            continue
+        try:
+            rows = check(context)
+        except Exception as error:
+            error.sdp_rule_ids = [rule_id]
+            raise
+        found.extend({**row, "sdp_rule_id": rule_id} for row in rows or ())
+    return found
 
 
 # --- derived accessors -----------------------------------------------------

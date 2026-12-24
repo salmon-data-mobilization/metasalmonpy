@@ -41,6 +41,7 @@ import pandas as pd
 import pytest
 
 from metasalmonpy import (
+    create_sdp,
     infer_value_type,
     read_salmon_datapackage,
     validate_salmon_datapackage,
@@ -105,6 +106,17 @@ def test_a_literal_NA_in_a_string_column_survives_the_round_trip(tmp_path):
     """
     package, _ = _roundtrip(tmp_path)
     assert list(package["resources"]["obs"]["site_id"]) == ["A", "B", "C", "NA"]
+
+
+def test_a_missing_value_in_a_categorical_true_false_column_stays_missing(tmp_path):
+    # ``bool(nan)`` is true, so a gap here was written as TRUE.
+    tagged = pd.Categorical([True, None, False])
+    create_sdp(
+        pd.DataFrame({"fish": ["a", "b", "c"], "tagged": tagged}),
+        path=str(tmp_path / "package"), dataset_id="d", table_id="t", seed_semantics=False,
+    )
+    written = (tmp_path / "package" / "data" / "t.csv").read_text()
+    assert written == "fish,tagged\na,TRUE\nb,\nc,FALSE\n"
 
 
 def test_a_value_that_fails_its_declared_type_keeps_its_token_and_is_reported(tmp_path):
