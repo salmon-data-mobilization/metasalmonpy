@@ -201,7 +201,7 @@ set_sdp_column(
     "spawner_count",
     table="spawners",
     column_description="Count of mature spawners observed in the stream.",
-    unit_iri="https://qudt.org/vocab/unit/INDIV",
+    unit_iri="http://qudt.org/vocab/unit/INDIV",
 )
 set_sdp_code(
     package_path,
@@ -632,7 +632,7 @@ judgements = pd.DataFrame([
 
 # A QUDT row is hand-authored end to end: the search cannot reach QUDT.
 qudt = pd.DataFrame([{
-    "iri": "https://qudt.org/vocab/unit/INDIV",
+    "iri": "http://qudt.org/vocab/unit/INDIV",
     "label": "Individual",
     "definition": "A counting unit denoting one organism.",
     "source": "qudt",

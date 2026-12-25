@@ -1203,7 +1203,7 @@ def write_sdp_semantic_closure(
     >>> closure = write_sdp_semantic_closure(  # doctest: +SKIP
     ...     "path/to/sdp",
     ...     evidence=pd.DataFrame([{
-    ...         "iri": "https://qudt.org/vocab/unit/INDIV",
+    ...         "iri": "http://qudt.org/vocab/unit/INDIV",
     ...         "label": "Individual",
     ...         "definition": "A counting unit denoting one organism.",
     ...         "source": "qudt",
