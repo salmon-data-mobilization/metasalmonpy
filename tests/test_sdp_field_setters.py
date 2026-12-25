@@ -50,7 +50,17 @@ from metasalmonpy.sdp_field_setters import (
 )
 from metasalmonpy.sdp_schema import sdp_schema_required_field_names
 
-SPAWNER_IRI = "https://w3id.org/smn/SpawnerAbundance"
+SPAWNER_IRI = "https://w3id.org/gcdfo/salmon#SpawnerAbundance"
+
+#: What a reviewer would have written in each IRI field: terms that exist, because
+#: strict validation refuses an smn or gcdfo IRI that names none (hub item B-462).
+REVIEWED_IRIS = {
+    "term_iri": SPAWNER_IRI,
+    "property_iri": "https://w3id.org/smn/Abundance",
+    "entity_iri": "https://w3id.org/smn/Population",
+    "unit_iri": "http://qudt.org/vocab/unit/NUM",
+    "observation_unit_iri": "https://w3id.org/smn/EscapementEstimate",
+}
 
 
 def _stub_search(query, role=None, sources=None):
@@ -58,8 +68,8 @@ def _stub_search(query, role=None, sources=None):
         {
             "label": ["Spawner Abundance"],
             "iri": [SPAWNER_IRI],
-            "source": ["smn"],
-            "ontology": ["smn"],
+            "source": ["gcdfo"],
+            "ontology": ["gcdfo"],
             "role": [role],
             "match_type": ["label"],
             "definition": ["Mature salmon returning to spawn."],
@@ -727,6 +737,42 @@ def test_the_offline_path_opens_no_socket_at_all(raw_package, monkeypatch):
         sdp_schema.reset_schema_cache()
 
 
+def test_a_term_is_judged_without_a_network_request(filled_package, monkeypatch):
+    """The scan says whether an smn or gcdfo IRI names a term (hub item B-462).
+
+    It asks the list that ships with the package. The other way to know, the
+    published vocabulary at w3id.org, would break the promise the two tests above
+    pin.
+    """
+    import socket
+
+    from metasalmonpy import shared_vocabulary_terms, vocabulary_graph
+
+    def explode(*args, **kwargs):  # pragma: no cover - must never run
+        raise _NetworkReached("the scan reached for the network")
+
+    invented = "https://w3id.org/smn/SpawnerAbundance"
+    set_sdp_column(filled_package, "spawner_count", table="spawners", term_iri=invented, quiet=True)
+    _use_shipped_schema_defaults(monkeypatch)
+    monkeypatch.setattr(socket.socket, "connect", explode)
+    monkeypatch.setattr(socket.socket, "connect_ex", explode)
+    monkeypatch.setattr(socket, "create_connection", explode)
+    monkeypatch.setattr(vocabulary_graph, "_vocabulary_graph", explode)
+    # A cold read of the list, as in a new session.
+    shared_vocabulary_terms._shared_term_list.cache_clear()
+    try:
+        review = review_metadata(filled_package)
+        assert str(review)
+        # The silence is from a scan that judged the terms: the invented one is
+        # listed, and the real ones beside it are not.
+        assert list(review.rows["field"]) == ["term_iri"]
+        assert list(review.rows["reason"]) == ["unlisted"]
+        assert list(review.rows["current_value"]) == [invented]
+        assert shared_vocabulary_terms._shared_term_list.cache_info().currsize == 1
+    finally:
+        sdp_schema.reset_schema_cache()
+
+
 # ---------------------------------------------------------------------------
 # A schema the settings select (hub B-215, the port of metasalmon's B-175)
 # ---------------------------------------------------------------------------
@@ -1199,7 +1245,7 @@ def _replacement_for(call: str):
         before = call[: match.start()]
         field = before.rstrip().rsplit(" ", 1)[-1].rstrip("=")
         if field.endswith("_iri"):
-            return '"https://w3id.org/smn/Placeholder"'
+            return f'"{REVIEWED_IRIS[field]}"'
         if field == "license":
             return '"CC-BY-4.0"'
         if field == "contact_email":
@@ -1765,3 +1811,190 @@ def test_b345_q63_metadata_shape_owner_keeps_existing_paths(
                 for p in filled_package.rglob("*") if p.is_file()} == before
     finally:
         csv.write_bytes(original)
+
+
+# ---------------------------------------------------------------------------
+# An smn or gcdfo IRI that names no term (hub item B-462)
+# ---------------------------------------------------------------------------
+#
+# Strict validation refuses one, from a list of terms that ships with the package.
+# So review_metadata() must list it, or it would report "No outstanding metadata."
+# for a package that strict validation refuses.
+
+
+def _put(package: Path, file_name: str, field: str, value, row: int = 0) -> bytes:
+    """Write one metadata cell by hand. Returns the bytes the file had."""
+    csv = package / "metadata" / file_name
+    original = csv.read_bytes()
+    frame = pd.read_csv(csv, dtype=str)
+    if field not in frame.columns:
+        frame[field] = None
+    frame[field] = frame[field].astype(object)
+    frame.loc[row, field] = value
+    frame.to_csv(csv, index=False)
+    return original
+
+
+def _strict_refusal(package: Path) -> str:
+    """The text of strict validation's refusal, or ``""``."""
+    with _no_warnings():
+        try:
+            validate_salmon_datapackage(package, require_iris=True)
+        except ValueError as refused:
+            return str(refused)
+    return ""
+
+
+#: Every ``*_iri`` field the schema declares, written out: comparing the scan with a
+#: list it is built from passes for any value of that list.
+_DECLARED_IRI_FIELDS = [
+    ("dataset.csv", "protocol_iri"),
+    ("tables.csv", "observation_unit_iri"), ("tables.csv", "protocol_iri"),
+    ("tables.csv", "method_iri"),
+    ("column_dictionary.csv", "unit_iri"), ("column_dictionary.csv", "term_iri"),
+    ("column_dictionary.csv", "property_iri"), ("column_dictionary.csv", "entity_iri"),
+    ("column_dictionary.csv", "constraint_iri"),
+    ("column_dictionary.csv", "statistical_modifier_iri"),
+    ("codes.csv", "term_iri"), ("codes.csv", "vocabulary_iri"),
+]
+
+
+@pytest.mark.parametrize("iri,says,note", [
+    ("https://w3id.org/smn/NoSuchTerm", "is not in the list of smn terms",
+     "It is not in the list of smn terms that metasalmonpy ships"),
+    # Another spelling of a real term: the note is where the reader learns which IRI
+    # to write.
+    ("http://w3id.org/gcdfo/salmon#conservationunit", "is not the exact IRI of a term",
+     "Write it as https://w3id.org/gcdfo/salmon#ConservationUnit."),
+    # Another spelling of a RETIRED term. The note does not send the reader to the
+    # retired IRI: it says where the term is now.
+    ("http://w3id.org/gcdfo/salmon#stock",
+     "is another spelling of https://w3id.org/gcdfo/salmon#Stock, which is a retired term",
+     "smn has a term of that name: https://w3id.org/smn/Stock."),
+], ids=["invented", "respelled", "respelled-retired"])
+def test_an_iri_that_names_no_term_is_listed_exactly_where_strict_validation_refuses_it(
+    filled_package, monkeypatch, iri, says, note
+):
+    from metasalmonpy import vocabulary_graph
+    from metasalmonpy.sdp_field_setters import METADATA_SCHEMA_TABLES
+    from metasalmonpy.sdp_schema import sdp_schema_field_names
+
+    # A method, a protocol and a statistical modifier are also asked of the published
+    # vocabulary. This test is about the list, so that vocabulary is out of reach.
+    def no_route(vocabulary):
+        raise RuntimeError("no route to host")
+
+    monkeypatch.setattr(vocabulary_graph, "_vocabulary_graph", no_route)
+    assert sorted(_DECLARED_IRI_FIELDS) == sorted(
+        (file_name, field)
+        for file_name, table in METADATA_SCHEMA_TABLES.items()
+        for field in sdp_schema_field_names(table) if field.endswith("_iri")
+    )
+
+    for file_name, field in _DECLARED_IRI_FIELDS:
+        original = _put(filled_package, file_name, field, iri)
+        refusal = _strict_refusal(filled_package)
+        rows = review_metadata(filled_package).rows
+        (filled_package / "metadata" / file_name).write_bytes(original)
+
+        assert f"field {field}: {iri} {says}" in refusal, (file_name, field)
+        # Nothing else is reported: the IRI is the package's only gap.
+        assert rows[["file", "field", "reason", "current_value"]].values.tolist() == [
+            [file_name, field, "unlisted", iri]
+        ]
+        assert note in rows["note"].iloc[0], (file_name, field)
+    # POSITIVE CONTROL: the package is clean again, so each refusal above was for the
+    # one IRI that was written.
+    assert review_metadata(filled_package).empty
+    assert _strict_refusal(filled_package) == ""
+
+
+def test_the_printed_call_replaces_an_invented_term_and_the_package_then_passes(filled_package):
+    # The term that the semantic review guide showed until this item. No release of
+    # smn has it.
+    invented = "https://w3id.org/smn/SpawnerAbundance"
+    set_sdp_column(filled_package, "spawner_count", table="spawners", term_iri=invented, quiet=True)
+    assert "is not in the list of smn terms" in _strict_refusal(filled_package)
+
+    review = review_metadata(filled_package)
+    shown = " ".join(line.strip() for line in review.render_lines())
+    assert "term_iri: not the IRI of an smn or gcdfo term, refused by strict validation" in shown
+    assert invented in shown
+    # The reader is told where the name is a term.
+    assert f"gcdfo has a term of that name: {SPAWNER_IRI}." in shown
+    assert "No outstanding metadata." not in shown
+
+    # The printed call is executed, as this file's header demands.
+    assert _run_printed_calls(filled_package, _setter_namespace(filled_package)) == 1
+    dictionary = pd.read_csv(filled_package / "metadata" / "column_dictionary.csv", dtype=str)
+    assert SPAWNER_IRI in list(dictionary["term_iri"])
+    assert review_metadata(filled_package).empty
+    assert _strict_refusal(filled_package) == ""
+
+
+def test_a_cell_with_more_than_one_iri_is_listed_once_and_its_note_names_the_one_refused(
+    filled_package,
+):
+    bad = "https://w3id.org/smn/NoSuchConstraint"
+    _put(filled_package, "column_dictionary.csv", "constraint_iri",
+         f"https://w3id.org/smn/Stock; {bad}")
+    assert f"{bad} is not in the list of smn terms" in _strict_refusal(filled_package)
+    rows = review_metadata(filled_package).rows
+    assert rows[["field", "reason"]].values.tolist() == [["constraint_iri", "unlisted"]]
+    # The real term beside it is not named: nothing is wrong with it.
+    assert rows["note"].iloc[0].startswith(f"{bad} is not in the list of smn terms")
+
+    # Two bad ones are two sentences of one note.
+    worse = "smn:Population"
+    _put(filled_package, "column_dictionary.csv", "constraint_iri", f"{bad};{worse}")
+    (note,) = review_metadata(filled_package).rows["note"]
+    assert note.startswith(f"{bad} is not in the list") and f" {worse} is not the exact IRI" in note
+
+
+def test_a_cell_is_one_iri_or_a_list_exactly_as_strict_validation_reads_it(filled_package):
+    # Two real terms joined by a semicolon. In a field that holds ONE IRI they are one
+    # value, which names no term, so both refuse it. In constraint_iri, which the
+    # schema declares a list, they are two real terms and nothing is wrong.
+    two = "https://w3id.org/smn/Stock;https://w3id.org/smn/Population"
+    original = _put(filled_package, "column_dictionary.csv", "entity_iri", two)
+    assert f"{two} is not in the list of smn terms" in _strict_refusal(filled_package)
+    rows = review_metadata(filled_package).rows
+    assert rows[["field", "reason", "current_value"]].values.tolist() == [
+        ["entity_iri", "unlisted", two]
+    ]
+    assert rows["note"].iloc[0].startswith("It is not in the list of smn terms")
+    (filled_package / "metadata" / "column_dictionary.csv").write_bytes(original)
+
+    _put(filled_package, "column_dictionary.csv", "constraint_iri", two)
+    assert _strict_refusal(filled_package) == ""
+    assert review_metadata(filled_package).empty
+
+
+def test_a_retired_term_is_not_listed_because_strict_validation_does_not_refuse_it(filled_package):
+    retired = "https://w3id.org/gcdfo/salmon#NaturalOrigin"
+    _put(filled_package, "column_dictionary.csv", "constraint_iri", retired)
+    with pytest.warns(UserWarning, match="is a retired term"):
+        validate_salmon_datapackage(filled_package, require_iris=True)
+    assert review_metadata(filled_package).empty
+
+
+def test_what_the_list_says_is_kept_where_every_candidate_was_rejected_earlier(filled_package):
+    # reject_suggestion() leaves the field blank and records why. An IRI in the field
+    # now was written after that, and how to correct it is what the reader needs.
+    pd.DataFrame({
+        "target_sdp_file": "column_dictionary.csv", "target_sdp_field": ["term_iri", "unit_iri"],
+        "table_id": "spawners", "column_name": "spawner_count", "code_value": None,
+        "decision": "rejected", "decision_reason": "none of these is a count of spawners",
+    }).to_csv(filled_package / "semantic_suggestions.csv", index=False)
+    dictionary = pd.read_csv(filled_package / "metadata" / "column_dictionary.csv", dtype=str)
+    row = list(dictionary["column_name"]).index("spawner_count")
+    _put(filled_package, "column_dictionary.csv", "term_iri", "https://w3id.org/smn/NoSuchTerm", row)
+    _put(filled_package, "column_dictionary.csv", "unit_iri", None, row)
+
+    rows = review_metadata(filled_package).rows.set_index("field")
+    assert rows.loc["term_iri", "reason"] == "unlisted"
+    assert rows.loc["term_iri", "note"].startswith("It is not in the list of smn terms")
+    # POSITIVE CONTROL: the rejection is still read back for the blank field.
+    assert rows.loc["unit_iri", "note"] == (
+        "you rejected every candidate here: none of these is a count of spawners"
+    )

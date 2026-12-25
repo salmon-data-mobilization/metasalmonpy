@@ -172,6 +172,14 @@ and hands every case across the language boundary both ways wherever a
 metasalmon with the contract is (`METASALMON_SRC`, or the `parity` job's
 install).
 
+**The list of smn and gcdfo terms is metasalmon's too (hub B-462).** Strict
+validation refuses what `data/shared-vocabulary-terms.csv` does not hold. That
+file and its manifest, the `.json` beside it, are byte copies of metasalmon's
+`inst/extdata/`, where `scripts/build-shared-vocabulary-terms.py` builds them.
+**Never edit a copy or build a list here**: a new list lands in metasalmon
+first, then here verbatim. `tests/test_shared_vocabulary_terms_parity.py`
+compares the copies wherever a metasalmon checkout is present.
+
 ## Coordination hub
 
 For ecosystem work, read [metasalmon's HUB.md](https://github.com/salmon-data-mobilization/metasalmon/blob/main/HUB.md).
@@ -339,7 +347,9 @@ serves the vendored bundle byte for byte (B-199), which runs only when
 the vendored review-packet contract with metasalmon's runs where a metasalmon
 checkout is present (`METASALMON_PATH`, or the `parity` job's clone) and whose
 two cross-language sessions run where a metasalmon with the contract can be run
-(`METASALMON_SRC`, or the metasalmon the `parity` job installs). CI's suite jobs also skip a few
+(`METASALMON_SRC`, or the metasalmon the `parity` job installs). The two tests
+of `tests/test_shared_vocabulary_terms_parity.py` (hub B-462) also skip in both
+legs, and run where a metasalmon checkout is present. CI's suite jobs also skip a few
 tests that run elsewhere, so they report a few fewer passes than a local run of
 the same tree: `tests/test_roundtrip.py` needs `Rscript` on `PATH` and an R
 library at `/tmp/metasalmon-lib`, and runs in CI's `parity` job, and the replays
