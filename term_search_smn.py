@@ -312,28 +312,38 @@ def _mark_retired_term(
     definition: str,
     deprecated: Sequence[str],
     replaced_by: Sequence[str] = (),
+    exact_match: Sequence[str] = (),
     see_also: Sequence[str] = (),
 ) -> str:
     """``definition``, with the notice first when the vocabulary has retired the term.
 
-    ``replaced_by`` is what the vocabulary says replaces the term
-    (``dcterms:isReplacedBy``, or OBO's ``IAO_0100001``). ``see_also`` is where
-    smn points when no term has the same meaning (its CONVENTIONS.md, section 9),
-    and only smn and gcdfo terms are read from it, because ``rdfs:seeAlso`` can
-    also name a web page.
+    The notice gives the first of these that the vocabulary has, in its words:
+
+    * ``replaced_by``: what replaces the term (``dcterms:isReplacedBy``, or OBO's
+      ``IAO_0100001``);
+    * ``exact_match``: a term with the same meaning (``skos:exactMatch``);
+    * ``see_also``: a related term or page (``rdfs:seeAlso``).
+
+    Every address is given, whatever its namespace: gcdfo points to W3C terms, and
+    a pointer that is left out makes the notice deny what the vocabulary says. A
+    value that is text, and not an address, is not read. The last sentence is about
+    what was found, because a note can name a term that no property points to.
     """
     if not any(value.strip().lower() in ("true", "1") for value in deprecated):
         return definition
-    replaced_by = _unique_preserving_order(list(replaced_by))
-    see_also = _unique_preserving_order(
-        [iri for iri in see_also if re.search(r"^https?://w3id\.org/(smn/|gcdfo/salmon#).", iri)]
-    )
-    if replaced_by:
-        advice = f"use {' or '.join(replaced_by)} instead."
-    elif see_also:
-        advice = f"no term has the same meaning; see {' and '.join(see_also)}."
+
+    def joined(values: Sequence[str], word: str) -> str:
+        address = re.compile(r'[A-Za-z][A-Za-z0-9+.-]*:[^\s"<>]+')
+        return word.join(_unique_preserving_order([one for one in values if address.fullmatch(one)]))
+
+    if use := joined(replaced_by, " or "):
+        advice = f"use {use} instead."
+    elif same := joined(exact_match, " and "):
+        advice = f"see {same} (exact match)."
+    elif near := joined(see_also, " and "):
+        advice = f"its vocabulary names no term with the same meaning; see {near}."
     else:
-        advice = "its vocabulary names no replacement."
+        advice = "no replacement was found in its vocabulary."
     return f"{_RETIRED_TERM_NOTICE} {advice} {definition}".strip()
 
 
@@ -483,6 +493,11 @@ def parse_smn_ttl_modules(texts: Mapping[str, str]) -> pd.DataFrame:
                         for chunk in _smn_predicate_chunks(rest, predicate)
                         for value in _smn_term_values(chunk, prefixes)
                     ],
+                    exact_match=[
+                        value
+                        for chunk in _smn_predicate_chunks(rest, "skos:exactMatch")
+                        for value in _smn_term_values(chunk, prefixes)
+                    ],
                     see_also=[
                         value
                         for chunk in _smn_predicate_chunks(rest, "rdfs:seeAlso")
@@ -511,6 +526,7 @@ def _smn_index_row(
     search_module: Optional[str] = None,
     deprecated: Sequence[str] = (),
     replaced_by: Sequence[str] = (),
+    exact_match: Sequence[str] = (),
     see_also: Sequence[str] = (),
 ) -> dict:
     """One row of the smn term index, and the one place its role hints are emitted.
@@ -523,10 +539,10 @@ def _smn_index_row(
     ``search_text`` (the release reader has none to fold). Mirrors metasalmon's
     ``.smn_index_row()``.
 
-    ``deprecated``, ``replaced_by`` and ``see_also`` are what the vocabulary says
-    about a term it has retired. They change the definition that a person reads
-    (``_mark_retired_term()``), and not the hints or the text a query is matched
-    with, which are made from the vocabulary's own definition.
+    ``deprecated``, ``replaced_by``, ``exact_match`` and ``see_also`` are what the
+    vocabulary says about a term it has retired. They change the definition that a
+    person reads (``_mark_retired_term()``), and not the hints or the text a query
+    is matched with, which are made from the vocabulary's own definition.
     """
     label = labels[0] if labels else _smn_subject_local_name(iri)
     definition_text = " | ".join(definition) if definition else ""
@@ -556,7 +572,9 @@ def _smn_index_row(
         "iri": iri,
         "label": label,
         "alt_labels": " | ".join(alt_labels),
-        "definition": _mark_retired_term(definition_text, deprecated, replaced_by, see_also),
+        "definition": _mark_retired_term(
+            definition_text, deprecated, replaced_by, exact_match, see_also
+        ),
         "resource_kind": resource_kind if resource_kind is not None else "Resource",
         "in_scheme": " | ".join(in_scheme),
         "parent_iris": " | ".join(parents),
@@ -595,6 +613,7 @@ _RELEASE_PREDICATES: Tuple[Tuple[str, str, bool], ...] = (
     ("deprecated", f"{{{_OWL_NS}}}deprecated", False),
     ("replaced_by", f"{{{_DCTERMS_NS}}}isReplacedBy", True),
     ("obo_replaced_by", f"{{{_OBO_NS}}}IAO_0100001", True),
+    ("exact_match", f"{{{_SKOS_NS}}}exactMatch", True),
     ("see_also", f"{{{_RDFS_NS}}}seeAlso", True),
 )
 
@@ -710,6 +729,7 @@ def _smn_release_index(xml_text: Union[str, bytes]) -> pd.DataFrame:
                 module_name=module_name,
                 deprecated=gathered["deprecated"],
                 replaced_by=gathered["replaced_by"] + gathered["obo_replaced_by"],
+                exact_match=gathered["exact_match"],
                 see_also=gathered["see_also"],
             )
         )

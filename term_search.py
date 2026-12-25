@@ -919,6 +919,7 @@ def _parse_salmon_rdfxml(xml_text: str, iri_pattern: str) -> pd.DataFrame:
                     _xml_text_values(node, _OWL_NS, "deprecated"),
                     _xml_resource_values(node, _DCTERMS_NS, "isReplacedBy")
                     + _xml_resource_values(node, _OBO_NS, "IAO_0100001"),
+                    _xml_resource_values(node, _SKOS_NS, "exactMatch"),
                     _xml_resource_values(node, _RDFS_NS, "seeAlso"),
                 ),
                 "resource_kind": _xml_local_tag(node.tag),
@@ -1850,10 +1851,10 @@ def find_terms(
 
         A term that smn or gcdfo has deprecated (``owl:deprecated``) is ranked
         below every current term, whatever its label. Its ``definition`` begins
-        with ``RETIRED TERM:`` and names the term to use, where the vocabulary
-        names one. Its ``score`` is 100 lower than its match alone would give, so
-        it is normally negative. The other sources are searched and ranked as
-        they answer.
+        with ``RETIRED TERM:`` and gives the term that its vocabulary points to,
+        if it points to one. Its ``score`` is 100 lower than its match alone
+        would give, so it is normally negative. The other sources are searched
+        and ranked as they answer.
 
         When ``release`` or ``snapshot_dir`` pins an
         ontology the call searched, ``attrs["ontology_release"]`` records which

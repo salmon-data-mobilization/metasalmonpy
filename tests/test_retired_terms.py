@@ -12,7 +12,12 @@ import pytest
 
 import metasalmonpy.term_search as ts
 from metasalmonpy import apply_semantic_suggestions, find_terms, suggest_semantics
-from metasalmonpy.term_search_smn import _is_retired_term, _smn_release_index, parse_smn_ttl_modules
+from metasalmonpy.term_search_smn import (
+    _is_retired_term,
+    _mark_retired_term,
+    _smn_release_index,
+    parse_smn_ttl_modules,
+)
 
 GCDFO = "https://w3id.org/gcdfo/salmon#"
 TRUE = 'rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true'
@@ -40,6 +45,18 @@ GCDFO_XML = f"""<?xml version="1.0"?>
     <skos:prefLabel xml:lang="en">Outlook</skos:prefLabel>
     <skos:definition xml:lang="en">What is expected, by integrated status.</skos:definition>
   </owl:NamedIndividual>
+  <owl:ObjectProperty rdf:about="{GCDFO}hasTarget">
+    <owl:deprecated {TRUE}</owl:deprecated>
+    <rdfs:seeAlso rdf:resource="http://www.w3.org/ns/sosa/hasFeatureOfInterest"/>
+    <rdfs:label xml:lang="en">has target</rdfs:label>
+    <skos:definition xml:lang="en">Relates an event to its target.</skos:definition>
+  </owl:ObjectProperty>
+  <owl:NamedIndividual rdf:about="{GCDFO}Alias">
+    <owl:deprecated {TRUE}</owl:deprecated>
+    <skos:exactMatch rdf:resource="{GCDFO}Outlook"/>
+    <skos:prefLabel xml:lang="en">Alias</skos:prefLabel>
+    <skos:definition xml:lang="en">Another name.</skos:definition>
+  </owl:NamedIndividual>
 </rdf:RDF>"""
 
 SMN_MODULE = """@prefix smn: <https://w3id.org/smn/> .
@@ -47,6 +64,8 @@ SMN_MODULE = """@prefix smn: <https://w3id.org/smn/> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix dcterms: <http://purl.org/dc/terms/> .
 @prefix iao: <http://purl.obolibrary.org/obo/IAO_> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix sosa: <http://www.w3.org/ns/sosa/> .
 
 smn:Replaced a owl:Class ;
   rdfs:label "Replaced"@en ;
@@ -60,6 +79,18 @@ smn:Split a owl:Class ;
   rdfs:seeAlso <https://example.org/page> , smn:Stock , smn:SalmonGroup ;
   owl:deprecated "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .
 
+smn:Twin a owl:Class ;
+  rdfs:label "Twin"@en ;
+  iao:0000115 "The same."@en ;
+  skos:exactMatch smn:Stock ;
+  owl:deprecated true .
+
+smn:Narrow a owl:Class ;
+  rdfs:label "Narrow"@en ;
+  iao:0000115 "A narrower form."@en ;
+  rdfs:seeAlso sosa:Procedure ;
+  owl:deprecated true .
+
 smn:Current a owl:Class ;
   rdfs:label "Current"@en ;
   rdfs:seeAlso smn:Stock ;
@@ -72,6 +103,7 @@ SMN_RELEASE = f"""<?xml version="1.0"?>
   xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
   xmlns:owl="http://www.w3.org/2002/07/owl#"
   xmlns:obo="http://purl.obolibrary.org/obo/"
+  xmlns:skos="http://www.w3.org/2004/02/skos/core#"
   xmlns:dcterms="http://purl.org/dc/terms/">
   <owl:Class rdf:about="https://w3id.org/smn/Replaced">
     <rdfs:label>Replaced</rdfs:label>
@@ -87,6 +119,18 @@ SMN_RELEASE = f"""<?xml version="1.0"?>
     <rdfs:seeAlso rdf:resource="https://w3id.org/smn/SalmonGroup"/>
     <owl:deprecated {TRUE}</owl:deprecated>
   </owl:Class>
+  <owl:Class rdf:about="https://w3id.org/smn/Twin">
+    <rdfs:label>Twin</rdfs:label>
+    <obo:IAO_0000115>The same.</obo:IAO_0000115>
+    <skos:exactMatch rdf:resource="https://w3id.org/smn/Stock"/>
+    <owl:deprecated {TRUE}</owl:deprecated>
+  </owl:Class>
+  <owl:Class rdf:about="https://w3id.org/smn/Narrow">
+    <rdfs:label>Narrow</rdfs:label>
+    <obo:IAO_0000115>A narrower form.</obo:IAO_0000115>
+    <rdfs:seeAlso rdf:resource="http://www.w3.org/ns/sosa/Procedure"/>
+    <owl:deprecated {TRUE}</owl:deprecated>
+  </owl:Class>
   <owl:Class rdf:about="https://w3id.org/smn/Current">
     <rdfs:label>Current</rdfs:label>
     <obo:IAO_0000115>Not retired.</obo:IAO_0000115>
@@ -96,8 +140,12 @@ SMN_RELEASE = f"""<?xml version="1.0"?>
 
 SMN_NOTICES = [
     "RETIRED TERM: use https://w3id.org/smn/Stock instead. Deprecated. Use Stock.",
-    "RETIRED TERM: no term has the same meaning; see https://w3id.org/smn/Stock "
-    "and https://w3id.org/smn/SalmonGroup. One of two.",
+    "RETIRED TERM: its vocabulary names no term with the same meaning; see "
+    "https://example.org/page and https://w3id.org/smn/Stock and https://w3id.org/smn/SalmonGroup. "
+    "One of two.",
+    "RETIRED TERM: see https://w3id.org/smn/Stock (exact match). The same.",
+    "RETIRED TERM: its vocabulary names no term with the same meaning; see "
+    "http://www.w3.org/ns/sosa/Procedure. A narrower form.",
     "Not retired.",
 ]
 
@@ -110,11 +158,37 @@ def gcdfo_index():
 def test_the_rdfxml_reader_puts_the_notice_and_the_replacement_in_the_definition_only(gcdfo_index):
     assert gcdfo_index["definition"].tolist() == [
         f"RETIRED TERM: use {GCDFO}Outlook instead. The status of a unit.",
-        "RETIRED TERM: its vocabulary names no replacement. A code.",
+        "RETIRED TERM: no replacement was found in its vocabulary. A code.",
         # ``owl:deprecated false`` is a current term.
         "What is expected, by integrated status.",
+        "RETIRED TERM: its vocabulary names no term with the same meaning; see "
+        "http://www.w3.org/ns/sosa/hasFeatureOfInterest. Relates an event to its target.",
+        f"RETIRED TERM: see {GCDFO}Outlook (exact match). Another name.",
     ]
     assert not gcdfo_index["search_text"].str.contains("retired|replacement").any()
+
+
+def test_the_notice_gives_what_the_vocabulary_points_to_and_never_denies_it():
+    # In gcdfo, ``hasFeatureOfInterest`` has only ``rdfs:seeAlso`` to a W3C term, and
+    # ``IntegratedStatusFiveCategoryAlias`` only ``skos:exactMatch``. The notice said
+    # of both that the vocabulary names no replacement.
+    def retired(**pointers):
+        return _mark_retired_term("D.", ["true"], **pointers)
+
+    sosa = "http://www.w3.org/ns/sosa/hasFeatureOfInterest"
+    raw = f"{GCDFO}IntegratedStatusRaw"
+    assert retired(see_also=[sosa]) == (
+        f"RETIRED TERM: its vocabulary names no term with the same meaning; see {sosa}. D."
+    )
+    assert retired(exact_match=[raw], see_also=[sosa]) == f"RETIRED TERM: see {raw} (exact match). D."
+    assert retired(replaced_by=[raw, raw], exact_match=[sosa], see_also=[sosa]) == (
+        f"RETIRED TERM: use {raw} instead. D."
+    )
+    # Text is not an address, so there is nothing to give.
+    assert retired(see_also=["a web page", 'https://example.org/page"@en']) == (
+        "RETIRED TERM: no replacement was found in its vocabulary. D."
+    )
+    assert _mark_retired_term("D.", ["false"], see_also=[sosa]) == "D."
 
 
 def test_the_smn_module_reader_and_the_release_reader_write_the_same_notice():
