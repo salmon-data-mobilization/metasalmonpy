@@ -924,7 +924,8 @@ def test_a_byte_that_is_not_utf_8_hides_no_iri_in_another_column(coho):
     # metasalmon stops on the name and reports the ledger as not checked.
     (f"table_id,column_name,iri,decision\n{TABLE},année,{smn('NoSuchTerm')},accepted\n",
      f"row 1 (table_id={TABLE}, column_name=ann\ufffde) field iri: ", None),
-    # A quote that is never closed stops pandas. readr reads the rows before it.
+    # A quote that is never closed stops pandas. readr takes the rest of the file for one
+    # cell, so it still has the IRI.
     (f"iri,decision,reason\n{smn('NoSuchTerm')},accepted,\"fits\n", None, "were not checked"),
 ])
 def test_a_ledger_that_readr_reads_in_another_way(coho, text, refused, said):
