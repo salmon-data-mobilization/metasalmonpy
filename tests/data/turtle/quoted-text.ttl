@@ -36,3 +36,27 @@ smn:Old a owl:Class ;
   rdfs:label "Old"@en, ""@en ;
   owl:deprecated "true"^^xsd:boolean ;
   rdfs:comment "Retired."@en .
+
+# Un commentaire ; "à" et 'é.
+
+smn:RawLetters a owl:Class ; # é"à
+  rdfs:label "é"@fr ;
+  skos:altLabel 'à'@fr ;
+  iao:0000115 "Ends with a no-break space.\u00A0"@en ;
+  rdfs:comment """é"""@fr, "Not a character: \uFFFE; é"@en ;
+  rdfs:seeAlso <https://example.org/é#à> ;
+  rdfs:subClassOf smn:Parent .
+
+smn:EscapedNames a owl:Class ; rdfs:seeAlso smn:Run\#2, smn:O\'Neil ; rdfs:label 'Escaped names' ;
+  rdfs:comment "Both names have a backslash."@en .
+
+smn:PrefixInText a owl:Class ;
+  rdfs:label "Prefix in a text"@en ;
+  rdfs:comment """In another file, write
+@prefix smn: <https://example.org/smn/> .
+at the top."""@en .
+
+smn:TypedText a owl:Class ;
+  rdfs:label "Typed text"@en ;
+  owl:deprecated true ;
+  iao:0100001 "smn:NewTerm"^^xsd:string .

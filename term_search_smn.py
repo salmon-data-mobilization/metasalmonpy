@@ -106,13 +106,14 @@ def _smn_expand_curie(term: str, prefixes: Mapping[str, str]) -> Optional[str]:
 
 
 # What a quoted text, an address and a comment look like in Turtle. An address
-# comes before a comment, because an address may hold a `#`.
+# comes before a comment, because an address may hold a `#`. So may a name, as
+# `smn:Run\#2`, and there a backslash comes first.
 _TTL_QUOTED_OR_COMMENT = re.compile(
     r'"""(?P<long2>[^"\\]*(?:(?:\\.|"(?!""))[^"\\]*)*)"""'
     r"|'''(?P<long1>[^'\\]*(?:(?:\\.|'(?!''))[^'\\]*)*)'''"
     r'|"(?P<short2>[^"\\\n]*(?:\\.[^"\\\n]*)*)"'
     r"|'(?P<short1>[^'\\\n]*(?:\\.[^'\\\n]*)*)'"
-    r'|(?P<address><[^\x00-\x20<>"{}|^`]*>)'
+    r'|(?P<kept><[^\x00-\x20<>"{}|^`]*>|\\.)'
     r"|#[^\n]*",
     re.DOTALL,
 )
@@ -155,8 +156,8 @@ def _smn_set_texts_aside(text: str) -> Tuple[str, List[str]]:
     texts: List[str] = []
 
     def set_aside(match: "re.Match[str]") -> str:
-        if match.group("address") is not None:
-            return match.group("address")
+        if match.group("kept") is not None:
+            return match.group("kept")
         written = [
             match.group(name)
             for name in ("long2", "long1", "short2", "short1")
@@ -177,7 +178,12 @@ def _smn_literal_values(chunk: str, texts: Sequence[str]) -> List[str]:
 
 
 def _smn_term_values(text: str, prefixes: Mapping[str, str]) -> List[str]:
-    """Extract IRIs and CURIEs from a predicate value chunk, expanded to IRIs."""
+    """
+    Extract IRIs and CURIEs from a predicate value chunk, expanded to IRIs.
+
+    The datatype of a text, as in ``"7"^^xsd:string``, is not a value.
+    """
+    text = re.sub(r'"\d+"\s*\^\^\s*(?:<[^>]*>|[^\s,;]+)', " ", text)
     values = re.findall(r"(<[^>]+>|[A-Za-z][A-Za-z0-9_-]*:[^\s,;]+)", text)
     out = []
     for value in values:
@@ -405,7 +411,7 @@ def _mark_retired_term(
         advice = f"its vocabulary names no term with the same meaning; see {near}."
     else:
         advice = "no replacement was found in its vocabulary."
-    return f"{_RETIRED_TERM_NOTICE} {advice} {definition}".strip()
+    return f"{_RETIRED_TERM_NOTICE} {advice} {definition}".strip(" \t\r\n")
 
 
 def _is_retired_term(definition: object) -> bool:
@@ -482,8 +488,10 @@ def parse_smn_ttl_modules(texts: Mapping[str, str]) -> pd.DataFrame:
                 f"SMN module '{module_name}' returned non-Turtle content; "
                 "refusing to build a silently partial term index."
             )
-        prefixes = _smn_ttl_prefixes(text)
         without_texts, texts_aside = _smn_set_texts_aside(text)
+        # Read here, so that a line inside a text that looks like a declaration
+        # is not one.
+        prefixes = _smn_ttl_prefixes(without_texts)
         stripped = re.sub(r"^\s*@prefix\s+.*$", "", without_texts, flags=re.MULTILINE)
         blocks = [block.strip() for block in re.split(r"\n\s*\n+", stripped)]
         blocks = [block for block in blocks if block]

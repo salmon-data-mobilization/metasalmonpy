@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from metasalmonpy.term_search_smn import parse_smn_ttl_modules
+from metasalmonpy.term_search_smn import _smn_set_texts_aside, parse_smn_ttl_modules
 
 MODULE = Path(__file__).parent / "data" / "turtle" / "quoted-text.ttl"
 
@@ -70,6 +70,10 @@ def test_words_inside_a_text_are_not_read_as_terms(index):
         "https://w3id.org/smn/SingleQuotes",
         "https://w3id.org/smn/NoCharacter",
         "https://w3id.org/smn/Old",
+        "https://w3id.org/smn/RawLetters",
+        "https://w3id.org/smn/EscapedNames",
+        "https://w3id.org/smn/PrefixInText",
+        "https://w3id.org/smn/TypedText",
     ]
 
 
@@ -77,3 +81,42 @@ def test_a_quoted_boolean_still_retires_a_term(index):
     row = index.loc["https://w3id.org/smn/Old"]
     assert row["definition"].startswith("RETIRED TERM:")
     assert row["label"] == "Old"
+
+
+def test_letters_outside_ascii_do_not_move_a_text(index):
+    row = index.loc["https://w3id.org/smn/RawLetters"]
+    assert row["label"] == "\u00e9"
+    assert row["alt_labels"] == "\u00e0"
+    # The no-break space at the end is part of the text, and U+FFFE is no
+    # character, so its escape stays.
+    assert row["definition"] == (
+        "Ends with a no-break space.\u00a0 | \u00e9 | Not a character: \\uFFFE; \u00e9"
+    )
+    assert row["parent_iris"] == "https://w3id.org/smn/Parent"
+
+
+def test_a_backslash_in_a_name_starts_no_comment_and_no_text(index):
+    row = index.loc["https://w3id.org/smn/EscapedNames"]
+    assert row["label"] == "Escaped names"
+    assert row["definition"] == "Both names have a backslash."
+
+
+def test_a_declaration_inside_a_text_is_not_a_declaration(index):
+    row = index.loc["https://w3id.org/smn/PrefixInText"]
+    assert row["definition"] == (
+        "In another file, write @prefix smn: <https://example.org/smn/> . at the top."
+    )
+
+
+def test_the_datatype_of_a_text_is_not_a_replacement(index):
+    row = index.loc["https://w3id.org/smn/TypedText"]
+    assert row["definition"] == (
+        "RETIRED TERM: no replacement was found in its vocabulary."
+    )
+
+
+def test_quotes_between_angle_brackets_are_a_text_and_not_an_address():
+    assert _smn_set_texts_aside('smn:A rdfs:label <"3"> .') == (
+        'smn:A rdfs:label <"0"> .',
+        ["3"],
+    )
