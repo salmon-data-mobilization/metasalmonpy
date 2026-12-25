@@ -25,6 +25,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import warnings
 from decimal import Decimal
 from pathlib import Path
@@ -44,6 +45,7 @@ from metasalmonpy import (
     write_salmon_datapackage,
     write_sdp_observation_structures,
 )
+from metasalmonpy.sdp_methods import SdpExtensionError
 from sdp_rule_packages import (
     COMPONENTS_CSV,
     component_rows,
@@ -1053,6 +1055,13 @@ def test_prune_works_from_a_folder_inside_the_package(tmp_path, monkeypatch):
         ".sdp-package", "data", "datapackage.json", "metadata"
     }
     assert (root / "data" / "new.csv").read_text() == "n\n1\n"
+    # A path that is still right comes back as it was given.
+    monkeypatch.chdir(tmp_path)
+    package = read_salmon_datapackage(root)
+    assert write_salmon_datapackage(
+        package["resources"], package["dataset"], package["tables"], package["dictionary"],
+        codes=package["codes"], path="package", overwrite=True, prune=True,
+    ) == Path("package")
     # ``create_sdp()`` writes its own files after the swap.
     (root / "scripts").mkdir()
     monkeypatch.chdir(root / "scripts")
@@ -1066,19 +1075,61 @@ def test_prune_works_from_a_folder_inside_the_package(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows has no such folders")
-def test_prune_deletes_a_folder_that_is_read_only(tmp_path):
+def test_prune_deletes_a_read_only_folder_and_not_what_a_link_points_to(tmp_path):
     # Hub item B-496. metasalmon does too.
     root = tmp_path / "package"
     rewrite = two_table_package(root)
+    outside = [tmp_path / name for name in ("folder", "file", "other")]
+    outside[0].mkdir()
+    for path in (outside[0] / "mine.txt", outside[1], outside[2]):
+        path.write_text("mine")
+    modes = [0o750, 0o640, 0o440]
+    for path, mode in zip(outside, modes):
+        path.chmod(mode)
     for mode in (0o555, 0o000):
         inner = root / "notes" / "inner"
         inner.mkdir(parents=True)
-        (inner / "mine.txt").write_text("the person's own file")
+        for folder in (root, inner):
+            for path in outside[:2]:
+                (folder / path.name).symlink_to(path)
+            os.link(outside[2], folder / "other")
         inner.chmod(mode)
         rewrite(["data/a.csv", "data/b.csv"], prune=True)
         assert {path.name for path in root.iterdir()} == {
             ".sdp-package", "data", "datapackage.json", "metadata"
         }
+        assert [stat.S_IMODE(path.stat().st_mode) for path in outside] == modes
+        assert (outside[0] / "mine.txt").read_text() == "mine"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no such folders")
+def test_prune_in_a_read_only_folder_says_why_it_stops(tmp_path):
+    # Hub item B-496.
+    root = tmp_path / "package"
+    rewrite = two_table_package(root)
+    before = everything_in(root)
+    root.chmod(0o555)
+    try:
+        if os.access(root, os.W_OK):
+            pytest.skip("this user can write to each folder")
+        with pytest.raises(SdpExtensionError, match="deleted nothing: .*Permission denied"):
+            rewrite(["data/new.csv", "data/b.csv"], prune=True)
+        assert everything_in(root) == before
+    finally:
+        root.chmod(0o755)
+
+
+def test_a_refused_path_stays_as_it_is_where_the_table_has_no_data(tmp_path):
+    # Hub item B-496.
+    root = tmp_path / "package"
+    rewrite = two_table_package(root)
+    there = set(os.listdir(root))
+    paths = ["data/a.csv", "data/b.csv", "../Other/b.csv", "../OTHER/b.csv", "data/x/", 5, None]
+    for prune in (False, True):
+        rewrite(paths, table_ids=tuple("abcdefg"), prune=prune)
+        listed = pd.read_csv(root / "metadata" / "tables.csv", dtype=str, keep_default_na=False)
+        assert list(listed["file_name"]) == [*paths[:5], "5", ""]
+        assert set(os.listdir(root)) <= there
 
 
 @pytest.mark.parametrize("error", [KeyboardInterrupt, MemoryError])

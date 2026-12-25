@@ -922,7 +922,11 @@ def _move_entry(entry: str, source: Path, to: Path) -> None:
 
 
 def _delete_folder(folder: Path) -> None:
-    """Delete ``folder`` as R's ``unlink(force = TRUE)`` does, read-only parts too."""
+    """Delete ``folder`` with everything in it, read-only folders too.
+
+    Mirrors ``.ms_delete_folder()``. What a link points to can be outside the
+    package, so its mode stays.
+    """
     shutil.rmtree(folder, ignore_errors=True)
     if not folder.exists():
         return
@@ -1632,8 +1636,8 @@ def write_salmon_datapackage(
     macOS and Windows take ``data/Sub`` and ``data/sub`` for one folder. There a
     folder under ``data/`` keeps the name that it has on disk, and ``tables.csv``
     gets that name, with a message, so that the package can also be read on Linux.
-    With ``prune=True`` no old folder stays, so the first ``file_name`` with the
-    folder gives its name.
+    With ``prune=True`` no old folder stays, so the first table in ``resources``
+    with the folder gives its name.
 
     **``overwrite`` is about destroying something, so an empty directory does
     not need it.** An existing directory with nothing in it is written into
@@ -1860,7 +1864,7 @@ def write_salmon_datapackage(
             )
             raise ValueError(
                 f"Tables {first!r} and {resource_name!r} would both be written to "
-                f"{file_name}, so the data of one would be lost. {one_file}The writer puts a "
+                f"{second_name}, so the data of one would be lost. {one_file}The writer puts a "
                 "file_name outside data/ into data/ without its folder. Give each "
                 "table its own file_name under data/, such as data/2019/sites.csv. "
                 "No file was changed."
