@@ -100,6 +100,8 @@
 
 * A second test now keeps the examples to terms that exist. The test from B-462 reads the full smn and gcdfo addresses in the README, the guides, the code and some of the data files. The new one also reads the short names, such as `gcdfo:SpawnerAbundance`, the other data files and the NuSEDS crosswalks. `data/custom-gpt-prompt.md` no longer names `gcdfo:iadoptMethod`, which is not a term.
 
+* **`find_terms()` gives the whole definition of an `smn` term** (hub item B-509, the metasalmonpy half of metasalmon's B-508). The reader of the `smn` modules split a term at every semicolon, also at one inside a definition, and it ended a text at an escaped quote. So the definition of `smn:hasLifeHistory`, `smn:hasJuvenileFreshwaterResidenceDuration` and `smn:hasJuvenileRearingHabitat` lost its end. The search now returns the three in full. No other term and no role hint changes.
+
 ## 0.6.3
 
 Joint patch with metasalmon 0.6.3. An SSSOM mapping set may record a reviewed non-match with `predicate_modifier` `Not`. A `Not` row is never read as a match, and any other `predicate_modifier` value is refused. The SDP schema pin and the vendored bundle move to `sdp-0.3.3`, so a package written with a blank `spec_version` declares `sdp-0.3.3`, and every semantic-review `packet_id` changes.
