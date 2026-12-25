@@ -1374,7 +1374,7 @@ def _decomposition_rows() -> pd.DataFrame:
                 "https://w3id.org/smn/NaturalOrigin",
                 "Natural origin",
             ),
-            row(4, "unit", "matched", "https://qudt.org/vocab/unit/INDIV", "Individual"),
+            row(4, "unit", "matched", "http://qudt.org/vocab/unit/INDIV", "Individual"),
             row(
                 5,
                 "statistical_modifier",
