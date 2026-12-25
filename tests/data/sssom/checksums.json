@@ -2,16 +2,19 @@
   "src": {
     "psc-to-gcdfo.sssom.tsv": "1a549513e03656797460493704bcaa63bc64a5952499a86686b30bac59e1b64f",
     "multi-sort.sssom.tsv": "3b700f728c8a7a89de0eab72b2bd975c4caa68de2e9085e571887397ad34a3ca",
-    "gaps.sssom.tsv": "6e4f0263f56c13d20cebde99402e41cb91f34b276f98aa0a7aa44c2113788370"
+    "gaps.sssom.tsv": "6e4f0263f56c13d20cebde99402e41cb91f34b276f98aa0a7aa44c2113788370",
+    "empty-columns.sssom.tsv": "feb2fc70666c4bf4a5147c4bb6678616dd31c5555f7d1e601047abe2dad1eabe"
   },
   "canonical": {
     "psc-to-gcdfo.sssom.tsv": "107fe1b18b1b9e044ab5996cea1ad51a5f97b8698b579cffcfe7443f2340a2a6",
     "multi-sort.sssom.tsv": "499775c73522974c0bf81b693851e637064989baf274fd104fa3e3e0e6b43349",
-    "gaps.sssom.tsv": "8428d3c13ff2063885a07f402cc368aa888efe28f0c64a6c2fb56f93c85c7da4"
+    "gaps.sssom.tsv": "8428d3c13ff2063885a07f402cc368aa888efe28f0c64a6c2fb56f93c85c7da4",
+    "empty-columns.sssom.tsv": "a43fa501132217e6627e8f6d42970c93fa024228059a233dd591fd15c5a7cfce"
   },
   "r_sdp_semantic": {
+    "empty-columns.sssom.tsv": "a43fa501132217e6627e8f6d42970c93fa024228059a233dd591fd15c5a7cfce",
     "gaps.sssom.tsv": "8428d3c13ff2063885a07f402cc368aa888efe28f0c64a6c2fb56f93c85c7da4",
-    "mapping-sets.json": "6288f880ae61defb11ede02a6ad3c85881307b504d6041f5856e4b417d6bb45d",
+    "mapping-sets.json": "f19b8ace9aecc6f8838d4eb35132004c6c4c12cb2326a922da4f65ad4d9a9d66",
     "multi-sort.sssom.tsv": "499775c73522974c0bf81b693851e637064989baf274fd104fa3e3e0e6b43349",
     "psc-to-gcdfo.sssom.tsv": "107fe1b18b1b9e044ab5996cea1ad51a5f97b8698b579cffcfe7443f2340a2a6"
   }

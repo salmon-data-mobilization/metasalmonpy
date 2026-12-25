@@ -1,3 +1,5 @@
+import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +15,7 @@ if pd is None:
 from metasalmonpy import (
     create_salmon_datapackage,
     create_salmon_datapackage_from_data,
+    create_sdp,
     infer_salmon_datapackage_artifacts,
     read_salmon_datapackage,
     validate_dictionary,
@@ -53,6 +56,39 @@ class PackageIOTests(unittest.TestCase):
         self.assertIn("observations", pkg["resources"])
         self.assertFalse(pkg["dictionary"].empty)
         self.assertEqual(pkg["dataset"]["dataset_id"].iloc[0], "demo")
+
+    def test_a_descriptor_alone_still_gives_the_people_and_the_license(self):
+        # As metasalmon reads them. Before hub item B-463 only a top-level
+        # ``creator`` or ``license`` was read, which no current writer emits.
+        tmpdir = tempfile.mkdtemp(prefix="metasalmonpy-descriptor-only-")
+        create_sdp(
+            {"observations": pd.DataFrame({"species": ["Coho"], "count": [5]})},
+            path=tmpdir,
+            dataset_id="demo",
+            seed_semantics=False,
+            overwrite=True,
+        )
+        shutil.rmtree(Path(tmpdir, "metadata"))
+        descriptor = Path(tmpdir, "datapackage.json")
+        written = json.loads(descriptor.read_text(encoding="utf-8"))
+        written["contributors"] = [
+            {"title": "Field Crew", "role": "creator"},
+            {"title": "Data Unit", "email": "data@example.org", "role": "contact"},
+        ]
+        # Only the first license is read, so nothing after it can stop the read.
+        written["licenses"] = [
+            {"name": "CC-BY-4.0", "path": "https://example.org/by"}, "another", 3
+        ]
+        descriptor.write_text(json.dumps(written), encoding="utf-8")
+
+        dataset = read_salmon_datapackage(tmpdir)["dataset"].iloc[0]
+        self.assertEqual(
+            [
+                dataset[field]
+                for field in ("creator", "contact_name", "contact_email", "license")
+            ],
+            ["Field Crew", "Data Unit", "data@example.org", "CC-BY-4.0"],
+        )
 
     def test_read_prefers_canonical_csv_without_datapackage_json(self):
         df = pd.DataFrame({"species": ["Coho"], "count": [5]})

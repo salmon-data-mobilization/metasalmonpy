@@ -73,7 +73,8 @@ def test_bundled_csv_date_columns_get_date_value_type():
     "values,role,value_type",
     [
         ([None, pd.NA], "attribute", "string"),
-        (["", " \t", None], "categorical", "string"),
+        # Blank text is a missing cell and not a code (hub item B-463).
+        (["", " \t", None], "attribute", "string"),
         (["2001-11-06", "unknown", None], "categorical", "string"),
         ([_dt.date(2001, 11, 6), "unknown", None], "categorical", "string"),
         ([_dt.date(2001, 11, 6), 1, None], "attribute", "string"),

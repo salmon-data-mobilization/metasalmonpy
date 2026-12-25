@@ -29,6 +29,7 @@ them.
 
 from __future__ import annotations
 
+import codecs
 import csv
 import io
 import json
@@ -276,7 +277,8 @@ def _atomic_write_set(
                 raise SdpExtensionError(
                     f"Atomic SDP metadata content for {path} must be raw bytes."
                 )
-            directory = os.path.dirname(path)
+            # A path with no folder is in the current one (B-491).
+            directory = os.path.dirname(path) or "."
             if not os.path.isdir(directory):
                 raise SdpExtensionError(
                     f"Atomic SDP metadata directory {directory} does not exist."
@@ -486,6 +488,40 @@ def _extension_resource(
     }
 
 
+def _parse_descriptor(path: Path) -> object:
+    """The JSON in one ``datapackage.json``, read as metasalmon's reader does.
+
+    Python's decoder takes ``NaN``, which JSON does not have, and the last of two
+    entries with one key, where R sees the first. It refuses a byte-order mark,
+    which some editors add. An unreadable document is an ``OSError`` or a
+    ``ValueError``.
+    """
+
+    def refuse(constant):
+        raise ValueError(f"{constant} is not JSON")
+
+    def first(pairs):
+        entry: dict = {}
+        for key, value in pairs:
+            entry.setdefault(key, value)
+        return entry
+
+    data = path.read_bytes()
+    if data.startswith(codecs.BOM_UTF8):
+        warnings.warn(
+            "datapackage.json starts with a byte-order mark, which JSON does not "
+            "allow. Some tools cannot read the file.",
+            UserWarning,
+            stacklevel=2,
+        )
+    try:
+        return json.loads(
+            data.decode("utf-8-sig"), parse_constant=refuse, object_pairs_hook=first
+        )
+    except RecursionError:
+        raise ValueError("the JSON is nested too deeply") from None
+
+
 def _read_descriptor(root: Path) -> Optional[dict]:
     """Parse ``datapackage.json``, refusing a symlink, returning None if absent."""
     descriptor_path = root / "datapackage.json"
@@ -494,12 +530,38 @@ def _read_descriptor(root: Path) -> Optional[dict]:
     if not descriptor_path.exists():
         return None
     try:
-        with descriptor_path.open("r", encoding="utf-8") as stream:
-            return json.load(stream)
-    except (OSError, ValueError, UnicodeDecodeError) as error:
+        descriptor = _parse_descriptor(descriptor_path)
+    except (OSError, ValueError) as error:
         raise SdpExtensionError(
             f"Could not parse datapackage.json: {error}"
         ) from None
+    if not isinstance(descriptor, dict):
+        raise SdpExtensionError("datapackage.json is not a JSON object.")
+    return descriptor
+
+
+def _descriptor_objects(value: object) -> List[dict]:
+    """The objects in one descriptor list, whatever shape a person left it in.
+
+    R's ``keep(value, is.list)`` reads an array and an object alike, by its
+    values, and an array among them as an object with no keys.
+    """
+    if isinstance(value, dict):
+        value = list(value.values())
+    if not isinstance(value, list):
+        return []
+    return [
+        item if isinstance(item, dict) else {}
+        for item in value
+        if isinstance(item, (dict, list))
+    ]
+
+
+def _descriptor_metadata(descriptor: object) -> dict:
+    """The ``sdp.metadata`` inventory, or an empty one."""
+    for key in ("sdp", "metadata"):
+        descriptor = descriptor.get(key) if isinstance(descriptor, dict) else None
+    return descriptor if isinstance(descriptor, dict) else {}
 
 
 def _descriptor_bytes(
@@ -538,10 +600,9 @@ def _descriptor_bytes(
 
 def _validate_descriptor_resource(descriptor: dict, expected: Mapping[str, str]) -> None:
     """Mirror ``.ms_sdp_extension_validate_descriptor_resource``."""
-    resources = descriptor.get("resources") or []
     matches = [
         resource
-        for resource in resources
+        for resource in _descriptor_objects(descriptor.get("resources"))
         if resource.get("path") == expected["path"]
     ]
     if len(matches) != 1:
@@ -654,8 +715,7 @@ def _validate_methods_descriptor(root: Path) -> None:
     if descriptor is None:
         return
     _validate_descriptor_resource(descriptor, _methods_resource())
-    declared = (descriptor.get("sdp") or {}).get("metadata") or {}
-    if declared.get("methods") != SDP_METHODS_PATH:
+    if _descriptor_metadata(descriptor).get("methods") != SDP_METHODS_PATH:
         raise SdpExtensionError(
             "datapackage.json must declare metadata/methods.csv as an SDP "
             "metadata resource."

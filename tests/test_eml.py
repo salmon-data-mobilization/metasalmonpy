@@ -39,6 +39,7 @@ import metasalmonpy.eml as eml_module
 from metasalmonpy import write_eml_from_sdp
 
 _DATA_DIR = os.path.join(os.path.dirname(__file__), "data", "eml")
+_MARK_RECAPTURE = "https://w3id.org/gcdfo/salmon#MarkRecaptureFieldProgram"
 
 
 def _extra_available() -> bool:
@@ -991,7 +992,7 @@ class EmlSdpMethodTests(unittest.TestCase):
         sdp = _fixture_sdp(self, "sdp-default")
         tables_path = os.path.join(sdp, "metadata", "tables.csv")
         tables = read_sdp_csv(tables_path)
-        tables["method_iri"] = "https://example.org/methods/mark-recapture"
+        tables["method_iri"] = _MARK_RECAPTURE
         tables["protocol_iri"] = "https://example.org/protocols/mark-recapture"
         tables["protocol_citation"] = (
             "Example Salmon Program. 2026. Mark-recapture protocol."
@@ -1001,7 +1002,7 @@ class EmlSdpMethodTests(unittest.TestCase):
         # the protocol IRIs are citations and deliberately are not.
         self._add_table_method_to_review_closure(
             sdp,
-            "https://example.org/methods/mark-recapture",
+            _MARK_RECAPTURE,
             "Mark-recapture estimate",
         )
         dataset_path = os.path.join(sdp, "metadata", "dataset.csv")
@@ -1023,9 +1024,7 @@ class EmlSdpMethodTests(unittest.TestCase):
         table_text = texts[1]
         dataset_text = texts[2]
         self.assertIn("Method and protocol for table 'counts'.", table_text)
-        self.assertIn(
-            "https://example.org/methods/mark-recapture", table_text
-        )
+        self.assertIn(_MARK_RECAPTURE, table_text)
         self.assertIn(
             "https://example.org/protocols/mark-recapture", table_text
         )
@@ -1044,9 +1043,7 @@ class EmlSdpMethodTests(unittest.TestCase):
             list(result["methods"]["scope"]), ["counts", "dataset"]
         )
         method_iris = list(result["methods"]["method_iri"])
-        self.assertEqual(
-            method_iris[0], "https://example.org/methods/mark-recapture"
-        )
+        self.assertEqual(method_iris[0], _MARK_RECAPTURE)
         self.assertTrue(pd.isna(method_iris[1]) or method_iris[1] in ("", None))
         self.assertEqual(result["used_methods"], [])
 
@@ -1059,7 +1056,7 @@ class EmlSdpMethodTests(unittest.TestCase):
         sdp = _fixture_sdp(self, "sdp-default")
         tables_path = os.path.join(sdp, "metadata", "tables.csv")
         tables = read_sdp_csv(tables_path)
-        tables["method_iri"] = "https://example.org/methods/mark-recapture"
+        tables["method_iri"] = _MARK_RECAPTURE
         tables.to_csv(tables_path, index=False, na_rep="")
 
         with self.assertRaisesRegex(

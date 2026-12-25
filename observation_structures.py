@@ -27,7 +27,7 @@ import datetime as _dt
 import json
 import re
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Union
+from typing import Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
 import pandas as pd
 
@@ -44,6 +44,7 @@ from .sdp_methods import (
     _csv_bytes,
     _csv_cell,
     _descriptor_bytes,
+    _descriptor_metadata,
     _extension_dataset_id,
     _extension_resource,
     _extension_root,
@@ -56,6 +57,7 @@ from .sdp_methods import (
     _validate_closed_rows,
     _validate_descriptor_resource,
 )
+from .sdp_schema import _run_sdp_rule_checks
 
 SDP_OBSERVATION_STRUCTURES_PATH = "metadata/structure/observation_structures.csv"
 SDP_OBSERVATION_COMPONENTS_PATH = "metadata/structure/observation_components.csv"
@@ -263,13 +265,17 @@ def _validate_required_fields(
             )
 
 
-def _validate_bindings(
+def _validate_keys(
     root: Path,
     structures: pd.DataFrame,
     components: pd.DataFrame,
     package: Dict[str, object],
 ) -> None:
-    """Mirror ``.ms_sdp_observation_validate_bindings``."""
+    """Mirror ``.ms_sdp_observation_validate_keys``.
+
+    The keys the binding rules below rely on. No rule in ``sdp.rules.yaml``
+    states them, so they are checked for every package rather than dispatched.
+    """
     dataset_id = _extension_dataset_id(root)
     if any(str(value) != dataset_id for value in structures["dataset_id"]) or any(
         str(value) != dataset_id for value in components["dataset_id"]
@@ -295,27 +301,113 @@ def _validate_bindings(
             "metadata/tables.csv."
         )
 
-    if set(_structure_keys(components)) - set(keys):
+    component_keys = set(_structure_keys(components))
+    if component_keys - set(keys):
         raise SdpExtensionError(
             "Observation components reference an unknown observation structure."
         )
+    for key in keys:
+        if key not in component_keys:
+            raise SdpExtensionError(f"Observation structure {key[2]} has no components.")
 
-    dictionary = package["dictionary"]
-    dictionary_keys = _column_keys(dictionary)
-    if set(_column_keys(components)) - set(dictionary_keys):
+
+# ---------------------------------------------------------------------------
+# The structure stage of the rule dispatch
+# ---------------------------------------------------------------------------
+#
+# One function per ``sdp.rules.yaml`` rule, registered in
+# ``sdp_schema._sdp_rule_checks()``. ``context`` holds ``structures``,
+# ``components`` and ``package``, with the keys above already checked. Each
+# raises on the first violation.
+
+
+def _bound_structures(context: dict) -> Iterator[Tuple[pd.Series, pd.DataFrame]]:
+    """Each structure with the components bound to it."""
+    for _, structure in context["structures"].iterrows():
+        yield structure, _structure_rows(context["components"], structure)
+
+
+def _bound_dictionary(context: dict, bound: pd.DataFrame, field: str) -> List[object]:
+    """One dictionary field for each bound component, in component order."""
+    dictionary = context["package"]["dictionary"]
+    of_column = dict(zip(_column_keys(dictionary), dictionary[field]))
+    return [of_column.get(key) for key in _column_keys(bound)]
+
+
+def _uses_procedure(components: pd.DataFrame) -> List[bool]:
+    return [str(value) == SOSA_USED_PROCEDURE for value in components["component_relation_iri"]]
+
+
+def _measure_column(bound: pd.DataFrame) -> str:
+    measures = bound.loc[bound["component_role"] == "measure", "column_name"]
+    if len(measures) != 1:
+        raise SdpExtensionError(
+            "Each observation structure must have exactly one measure component."
+        )
+    return measures.iloc[0]
+
+
+def _check_structure_measures(context: dict) -> None:
+    """``one_measure_per_observation_structure``."""
+    measure_bindings = set()
+    for structure, bound in _bound_structures(context):
+        measure_key = (structure["dataset_id"], structure["table_id"], _measure_column(bound))
+        if measure_key in measure_bindings:
+            raise SdpExtensionError(
+                "A measurement column can be the measure of at most one "
+                "observation structure."
+            )
+        measure_bindings.add(measure_key)
+
+    # Once the optional extension is present it is a complete measure-level
+    # structural inventory, not a selective annotation. Partial coverage would
+    # leave consumers unable to tell whether an omitted measure shares a table
+    # grain or was simply forgotten.
+    dictionary = context["package"]["dictionary"]
+    measurements = dictionary.loc[dictionary["column_role"] == "measurement"]
+    unbound = [key for key in _column_keys(measurements) if key not in measure_bindings]
+    if unbound:
+        raise SdpExtensionError(
+            "When observation structures are present, every measurement column "
+            "must be bound as exactly one measure. Not bound as a measure: "
+            + ", ".join(f"{key[1]}.{key[2]}" for key in unbound)
+            + "."
+        )
+
+
+def _check_component_columns(context: dict) -> None:
+    """``observation_components_reference_columns``."""
+    declared = set(_column_keys(context["package"]["dictionary"]))
+    if set(_column_keys(context["components"])) - declared:
         raise SdpExtensionError(
             "Observation components must reference columns in the same declared table."
         )
-
-    dictionary_index = {key: position for position, key in enumerate(dictionary_keys)}
-    measure_bindings: List[tuple] = []
-    for _, structure in structures.iterrows():
-        bound = _structure_rows(components, structure)
-        if len(bound) == 0:
-            raise SdpExtensionError(
-                "Observation structure "
-                f"{structure['observation_structure_id']} has no components."
+    for _, bound in _bound_structures(context):
+        roles = [
+            (role, "" if _is_na(column_role) else str(column_role))
+            for role, column_role in zip(
+                bound["component_role"], _bound_dictionary(context, bound, "column_role")
             )
+        ]
+        if any(role == "measure" and column_role != "measurement" for role, column_role in roles):
+            raise SdpExtensionError(
+                "Every measure component must bind a measurement dictionary column."
+            )
+        procedures = [pair for pair, used in zip(roles, _uses_procedure(bound)) if used]
+        if any(role != "attribute" for role, _ in procedures):
+            raise SdpExtensionError(
+                "A sosa:usedProcedure component must have the attribute role."
+            )
+        if any(column_role != "categorical" for _, column_role in procedures):
+            raise SdpExtensionError(
+                "A sosa:usedProcedure component must bind a categorical "
+                "dictionary column."
+            )
+
+
+def _check_component_order(context: dict) -> None:
+    """``observation_component_order``."""
+    for _, bound in _bound_structures(context):
         orders = list(bound["component_order"])
         if len(set(orders)) != len(orders):
             raise SdpExtensionError(
@@ -326,73 +418,10 @@ def _validate_bindings(
                 "component_order must be contiguous from 1 within each "
                 "observation structure."
             )
-        names = list(bound["column_name"])
-        if len(set(names)) != len(names):
+        if bound["column_name"].duplicated().any():
             raise SdpExtensionError(
                 "A column can be bound at most once within an observation structure."
             )
-        measures = bound.loc[bound["component_role"] == "measure"]
-        if len(measures) != 1:
-            raise SdpExtensionError(
-                "Each observation structure must have exactly one measure component."
-            )
-        if int((bound["component_role"] == "dimension").sum()) < 1:
-            raise SdpExtensionError(
-                "Each observation structure must have at least one dimension component."
-            )
-        measure_key = _column_keys(measures)[0]
-        if measure_key in measure_bindings:
-            raise SdpExtensionError(
-                "A measurement column can be the measure of at most one "
-                "observation structure."
-            )
-        measure_bindings.append(measure_key)
-
-        bound_roles = [
-            str(dictionary["column_role"].iloc[dictionary_index[key]])
-            for key in _column_keys(bound)
-        ]
-        for position, role in enumerate(bound["component_role"]):
-            if role == "measure" and bound_roles[position] != "measurement":
-                raise SdpExtensionError(
-                    "Every measure component must bind a measurement dictionary column."
-                )
-        for position, role in enumerate(bound["component_role"]):
-            if role in ("measure", "dimension") and not bool(
-                bound["required_when_observed"].iloc[position]
-            ):
-                raise SdpExtensionError(
-                    "Measure and dimension components must set "
-                    "required_when_observed to TRUE."
-                )
-        for position, relation in enumerate(bound["component_relation_iri"]):
-            if _is_blank(relation) or str(relation) != SOSA_USED_PROCEDURE:
-                continue
-            if bound["component_role"].iloc[position] != "attribute":
-                raise SdpExtensionError(
-                    "A sosa:usedProcedure component must have the attribute role."
-                )
-            if bound_roles[position] != "categorical":
-                raise SdpExtensionError(
-                    "A sosa:usedProcedure component must bind a categorical "
-                    "dictionary column."
-                )
-
-    # Once the optional extension is present it is a complete measure-level
-    # structural inventory, not a selective annotation. Partial coverage would
-    # leave consumers unable to tell whether an omitted measure shares a table
-    # grain or was simply forgotten.
-    measurement_rows = dictionary.loc[dictionary["column_role"] == "measurement"]
-    expected = _column_keys(measurement_rows)
-    missing = [key for key in expected if key not in measure_bindings]
-    if missing:
-        labels = [f"{key[1]}.{key[2]}" for key in missing]
-        raise SdpExtensionError(
-            "When observation structures are present, every measurement column "
-            "must be bound as exactly one measure. Not bound as a measure: "
-            + ", ".join(labels)
-            + "."
-        )
 
 
 def _normalize_typed_values(
@@ -544,7 +573,7 @@ def _typed_character(value: object) -> str:
     require, and a tz-aware instant is folded into UTC rather than rendered in
     its own offset.
     """
-    if isinstance(value, bool):
+    if pd.api.types.is_bool(value):  # a typed column holds ``numpy.bool_``
         return "TRUE" if value else "FALSE"
     if isinstance(value, float):
         return format_number_token(value) or ""
@@ -561,12 +590,7 @@ def _validate_procedure_codes(
     codes: Optional[pd.DataFrame],
 ) -> None:
     """Mirror ``.ms_sdp_observation_validate_procedure_codes``."""
-    procedures = bound.loc[
-        [
-            (not _is_blank(value)) and str(value) == SOSA_USED_PROCEDURE
-            for value in bound["component_relation_iri"]
-        ]
-    ]
+    procedures = bound.loc[_uses_procedure(bound)]
     for _, procedure in procedures.iterrows():
         column = procedure["column_name"]
         if codes is None or len(codes) == 0:
@@ -620,60 +644,92 @@ def _validate_procedure_codes(
                 "exactly one metadata/codes.csv row with a registered term_iri. "
                 f"Column {column}, unregistered code(s) "
                 + ", ".join(missing)
+                + ". metadata/codes.csv has "
+                + (", ".join(code_values) or "none for this column")
                 + "."
             )
 
 
-def _validate_data(
-    root: Path,
-    structures: pd.DataFrame,
-    components: pd.DataFrame,
-    package: Dict[str, object],
-) -> None:
-    """Mirror ``.ms_sdp_observation_validate_data``."""
-    # sdp-0.3.0: a table-constant procedure lives in tables.csv$method_iri and
-    # must point straight at the shared vocabulary — there is no registry.
-    dictionary = package["dictionary"]
-    tables = package.get("tables")
-    static_methods: List[str] = []
-    if isinstance(tables, pd.DataFrame) and "method_iri" in tables.columns:
-        for value in tables["method_iri"]:
-            if not _is_blank(value) and str(value) not in static_methods:
-                static_methods.append(str(value))
-    invalid_static = [
-        value for value in static_methods if not _is_absolute_iri(value)
+def _structure_data(context: dict, structure: pd.Series, bound: pd.DataFrame) -> pd.DataFrame:
+    """The data table one structure describes, holding every column it binds."""
+    table_id = structure["table_id"]
+    data = context["package"]["resources"].get(table_id)
+    if data is None:
+        raise SdpExtensionError(
+            f"Could not load data table {table_id} for observation-structure "
+            "validation."
+        )
+    absent = [column for column in bound["column_name"] if column not in data.columns]
+    if absent:
+        raise SdpExtensionError(
+            f"Data table {table_id} has no column {', '.join(absent)}, which an "
+            "observation component binds."
+        )
+    return data
+
+
+def _observed_rows(bound: pd.DataFrame, data: pd.DataFrame) -> List[int]:
+    """The rows in which a structure's measure is observed."""
+    return [
+        index for index, value in enumerate(data[_measure_column(bound)]) if not _is_blank(value)
     ]
-    if invalid_static:
+
+
+def _check_table_method_shape(context: dict) -> None:
+    """``methods_are_sosa_procedures``: the shape of a table-constant procedure.
+
+    It lives in ``tables.csv$method_iri`` and points straight at the shared
+    vocabulary. Whether the vocabulary agrees is
+    ``vocabulary_graph._check_method_placements()``; this half also guards
+    :func:`write_sdp_observation_structures`, which stays offline.
+    """
+    tables = context["package"]["tables"]
+    methods = tables["method_iri"] if "method_iri" in tables.columns else ()
+    invalid = [
+        str(value) for value in methods if not _is_blank(value) and not _is_absolute_iri(value)
+    ]
+    if invalid:
         raise SdpExtensionError(
             "Every table-level method_iri must be an absolute "
             "shared-vocabulary IRI. Invalid method_iri: "
-            + ", ".join(invalid_static)
+            + ", ".join(dict.fromkeys(invalid))
             + "."
         )
 
-    codes = package.get("codes")
-    dictionary_index = {
-        key: position for position, key in enumerate(_column_keys(dictionary))
-    }
 
-    for _, structure in structures.iterrows():
-        bound = _structure_rows(components, structure)
-        table_id = structure["table_id"]
-        data = package["resources"].get(table_id)
-        if data is None:
-            raise SdpExtensionError(
-                f"Could not load data table {table_id} for observation-structure "
-                "validation."
-            )
-        measure = list(bound.loc[bound["component_role"] == "measure", "column_name"])[0]
-        observed_rows = [
-            index
-            for index in range(len(data))
-            if not _is_blank(data[measure].iloc[index])
-        ]
+def _check_procedure_codes(context: dict) -> None:
+    """``row_varying_procedures_use_codes``: every code of a bound column has a term.
+
+    Whether each term is a method is
+    ``vocabulary_graph._check_procedure_code_terms()``.
+    """
+    for structure, bound in _bound_structures(context):
+        data = _structure_data(context, structure, bound)
         _validate_procedure_codes(
-            structure, bound, data, observed_rows, codes
+            structure, bound, data, _observed_rows(bound, data), context["package"].get("codes")
         )
+
+
+def _check_measure_grain(context: dict) -> None:
+    """``dimensions_define_measure_grain``."""
+    for structure, bound in _bound_structures(context):
+        roles = list(bound["component_role"])
+        if "dimension" not in roles:
+            raise SdpExtensionError(
+                "Each observation structure must have at least one dimension component."
+            )
+        if any(
+            role in ("measure", "dimension") and not bool(required)
+            for role, required in zip(roles, bound["required_when_observed"])
+        ):
+            raise SdpExtensionError(
+                "Measure and dimension components must set "
+                "required_when_observed to TRUE."
+            )
+
+        table_id = structure["table_id"]
+        data = _structure_data(context, structure, bound)
+        observed_rows = _observed_rows(bound, data)
         if not observed_rows:
             continue
 
@@ -694,9 +750,9 @@ def _validate_data(
                 )
 
         normalized_components: Dict[str, List[str]] = {}
-        for position, column in enumerate(bound["column_name"]):
-            key = _column_keys(bound)[position]
-            value_type = dictionary["value_type"].iloc[dictionary_index[key]]
+        for column, value_type in zip(
+            bound["column_name"], _bound_dictionary(context, bound, "value_type")
+        ):
             normalized_components[column] = _normalize_typed_values(
                 [data[column].iloc[index] for index in observed_rows],
                 value_type,
@@ -707,7 +763,7 @@ def _validate_data(
         attributes = list(
             bound.loc[bound["component_role"] == "attribute", "column_name"]
         )
-        invariants = [measure] + attributes
+        invariants = [_measure_column(bound)] + attributes
         grain_keys = [
             json.dumps(
                 {column: normalized_components[column][row] for column in dimensions},
@@ -729,6 +785,15 @@ def _validate_data(
                     f"{structure['observation_structure_id']}, dimension tuple "
                     f"{grain_key} has conflicting measure or attribute values."
                 )
+
+
+# How ``datapackage.json`` declares the paired files: the entries both writers
+# produce (:func:`write_sdp_observation_structures` and
+# ``write_salmon_datapackage()``) and validation requires.
+_OBSERVATION_DESCRIPTOR_METADATA = {
+    "observationStructures": SDP_OBSERVATION_STRUCTURES_PATH,
+    "observationComponents": SDP_OBSERVATION_COMPONENTS_PATH,
+}
 
 
 def _observation_resources() -> List[Dict[str, str]]:
@@ -759,10 +824,9 @@ def _validate_descriptor(root: Path) -> None:
         return
     for expected in _observation_resources():
         _validate_descriptor_resource(descriptor, expected)
-    declared = (descriptor.get("sdp") or {}).get("metadata") or {}
-    if (
-        declared.get("observationStructures") != SDP_OBSERVATION_STRUCTURES_PATH
-        or declared.get("observationComponents") != SDP_OBSERVATION_COMPONENTS_PATH
+    declared = _descriptor_metadata(descriptor)
+    if any(
+        declared.get(key) != path for key, path in _OBSERVATION_DESCRIPTOR_METADATA.items()
     ):
         raise SdpExtensionError(
             "datapackage.json must declare both paired observation-structure "
@@ -785,10 +849,23 @@ def _validate_rows(
     from .package_io import read_salmon_datapackage
 
     package = read_salmon_datapackage(str(root))
-    _validate_bindings(root, structures, components, package)
-    _validate_data(root, structures, components, package)
+    _validate_keys(root, structures, components, package)
+    _run_sdp_rule_checks(
+        "structure",
+        {"structures": structures, "components": components, "package": package},
+    )
     if check_descriptor:
         _validate_descriptor(root)
+
+
+def _check_structure_files_paired(context: dict) -> None:
+    """``observation_structure_files_are_paired``."""
+    present = context["present"]
+    if present["structures"] != present["components"]:
+        raise SdpExtensionError(
+            "observation_structures.csv and observation_components.csv must be "
+            "present together."
+        )
 
 
 def _assert_paired(root: Path, require_present: bool = True) -> bool:
@@ -799,11 +876,7 @@ def _assert_paired(root: Path, require_present: bool = True) -> bool:
         raise SdpExtensionError(
             "Refusing symlinked observation-structure metadata files."
         )
-    if present["structures"] != present["components"]:
-        raise SdpExtensionError(
-            "observation_structures.csv and observation_components.csv must be "
-            "present together."
-        )
+    _run_sdp_rule_checks("structure_files", {"present": present})
     if require_present and not all(present.values()):
         raise SdpExtensionError(
             "The paired observation-structure metadata files are absent."
@@ -957,10 +1030,7 @@ def write_sdp_observation_structures(
     descriptor_bytes = _descriptor_bytes(
         root,
         resources=_observation_resources(),
-        metadata={
-            "observationStructures": SDP_OBSERVATION_STRUCTURES_PATH,
-            "observationComponents": SDP_OBSERVATION_COMPONENTS_PATH,
-        },
+        metadata=_OBSERVATION_DESCRIPTOR_METADATA,
     )
     writes: Dict[Union[str, Path], bytes] = {
         str(paths["structures"]): _csv_bytes(

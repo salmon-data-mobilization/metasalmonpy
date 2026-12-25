@@ -3,6 +3,18 @@
   "sssom_version": "1.1",
   "mapping_sets": [
     {
+      "path": "metadata/semantic/empty-columns.sssom.tsv",
+      "sha256": "a43fa501132217e6627e8f6d42970c93fa024228059a233dd591fd15c5a7cfce",
+      "row_count": 2,
+      "mapping_set_id": "https://example.org/mappings/empty-columns",
+      "mapping_set_version": "v1",
+      "license": "https://creativecommons.org/licenses/by/4.0/",
+      "subject_source": "https://example.org/subject/",
+      "subject_source_version": "v1",
+      "object_source": "https://example.org/object/",
+      "object_source_version": "v1"
+    },
+    {
       "path": "metadata/semantic/multi-sort.sssom.tsv",
       "sha256": "499775c73522974c0bf81b693851e637064989baf274fd104fa3e3e0e6b43349",
       "row_count": 4,
@@ -41,7 +53,7 @@
   ],
   "provenance": {
     "generated_by": "metasalmon::write_sdp_sssom",
-    "metasalmon_version": "0.5.0",
+    "metasalmon_version": "0.6.3",
     "specification": "https://mapping-commons.github.io/sssom/1.1/"
   }
 }

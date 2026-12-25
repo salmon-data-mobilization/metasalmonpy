@@ -172,6 +172,14 @@ and hands every case across the language boundary both ways wherever a
 metasalmon with the contract is (`METASALMON_SRC`, or the `parity` job's
 install).
 
+**The list of smn and gcdfo terms is metasalmon's too (hub B-462).** Strict
+validation refuses what `data/shared-vocabulary-terms.csv` does not hold. That
+file and its manifest, the `.json` beside it, are byte copies of metasalmon's
+`inst/extdata/`, where `scripts/build-shared-vocabulary-terms.py` builds them.
+**Never edit a copy or build a list here**: a new list lands in metasalmon
+first, then here verbatim. `tests/test_shared_vocabulary_terms_parity.py`
+compares the copies wherever a metasalmon checkout is present.
+
 ## Coordination hub
 
 For ecosystem work, read [metasalmon's HUB.md](https://github.com/salmon-data-mobilization/metasalmon/blob/main/HUB.md).
@@ -339,7 +347,9 @@ serves the vendored bundle byte for byte (B-199), which runs only when
 the vendored review-packet contract with metasalmon's runs where a metasalmon
 checkout is present (`METASALMON_PATH`, or the `parity` job's clone) and whose
 two cross-language sessions run where a metasalmon with the contract can be run
-(`METASALMON_SRC`, or the metasalmon the `parity` job installs). CI's suite jobs also skip a few
+(`METASALMON_SRC`, or the metasalmon the `parity` job installs). The two tests
+of `tests/test_shared_vocabulary_terms_parity.py` (hub B-462) also skip in both
+legs, and run where a metasalmon checkout is present. CI's suite jobs also skip a few
 tests that run elsewhere, so they report a few fewer passes than a local run of
 the same tree: `tests/test_roundtrip.py` needs `Rscript` on `PATH` and an R
 library at `/tmp/metasalmon-lib`, and runs in CI's `parity` job, and the replays
@@ -418,11 +428,11 @@ uv pip install --python /tmp/coreenv/bin/python -e .
 `python` matrix in
 `.github/workflows/parity.yml`: *core dependencies only* installs `.[test]` and
 is the run this recipe describes; *with `[eml]` and `[context]` extras* installs
-`.[test,eml,context]` and is the only run that executes the extras-gated tests
-at all. Each leg begins by asserting its own dependency configuration —
-the core leg fails if `yaml`, `lxml`, `openpyxl`, `pypdf` or `xlrd` is
-importable, the extras leg fails if any of them is not — so neither can quietly
-become a copy of the other.
+`.[test,eml,context,verify]` and runs the extras-gated tests. The `macos` job
+runs them too, on a disk that ignores case. Each leg begins by asserting its own
+dependency configuration — the core leg fails if `yaml`, `lxml`, `openpyxl`,
+`pypdf` or `xlrd` is importable, the extras leg fails if any of them is not — so
+neither can quietly become a copy of the other.
 
 That verification step is the point of the pairing, not decoration. Until
 2026-08-21 there was a single job installing `.[test]`, which is `build` plus
@@ -436,8 +446,8 @@ Because most local environments have the extras installed,
 `sys.meta_path`, so the property fails locally too rather than only in CI. When you add a reader to a shared helper, check what
 calls it before assuming the helper is where it belongs (PARITY.md rows 30
 and 34). The SDP schema bundle is the live example: `write_salmon_datapackage()`
-loads it on the core path, so `sdp_schema` reads `sdp.rules.yaml` with a
-top-level-scalar scan rather than PyYAML.
+loads it on the core path, and validation reads the rule ids from it, so
+`sdp_schema` reads `sdp.rules.yaml` with a line scan rather than PyYAML.
 
 ## Platform determinism
 

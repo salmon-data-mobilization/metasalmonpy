@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import json
+import os
 import shutil
+import stat
 import datetime as _dt
 import re
 import tempfile
+import unicodedata
 import urllib.parse
 import warnings
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Dict, Mapping, Optional, Sequence, Union
 
 try:
@@ -47,17 +52,24 @@ from .resource_types import (
     VALUE_TYPES,
     canonical_value_tokens,
     convert_declared_tokens,
+    format_number_token,
     is_instant,
     iso_instant_text,
     render_resource_frame,
     typed_series,
     value_type_mismatch_record,
 )
-from .sdp_methods import _atomic_write_set
+from .sdp_methods import (
+    SdpExtensionError,
+    _atomic_write_set,
+    _descriptor_objects,
+    _parse_descriptor,
+)
 from .semantic_review_deprecation import deprecated_llm_entry_point
 from .sdp_schema import (
     SDP_PROFILE_URL as _SDP_PROFILE_URL,
     SDP_RULES_URL as _SDP_RULES_URL,
+    _run_sdp_rule_checks,
     _sdp_same_minor_version,
     load_sdp_schema,
     sdp_metadata_resource_entries,
@@ -132,6 +144,10 @@ def _descriptor_temporal_text(value):
     so a plain date falls through to ``_clean()`` and keeps
     ``date.isoformat()`` -- which is pure Python, padded, and already agrees
     with what ``to_csv`` writes for an object column of dates.
+
+    The writer now passes the text of :func:`_metadata_as_written`, and the
+    validator and the setters pass the CSV's text, so none of them passes an
+    instant any more.
     """
     if is_instant(value):
         return iso_instant_text(value)
@@ -216,7 +232,7 @@ def _metadata_csv_bytes(df: pd.DataFrame) -> bytes:
         if pd.api.types.is_bool_dtype(series.dtype):
             out[column] = [
                 csv_na_token()
-                if value is pd.NA or value is None
+                if pd.isna(value)
                 else ("TRUE" if value else "FALSE")
                 for value in series
             ]
@@ -240,6 +256,41 @@ def _metadata_csv_bytes(df: pd.DataFrame) -> bytes:
     # literal "NA" — a real fisheries gear code — stays distinguishable in the
     # bytes.
     return out.to_csv(index=False, na_rep=csv_na_token()).encode("utf-8")
+
+
+def _metadata_as_written(df: pd.DataFrame) -> pd.DataFrame:
+    """The metadata frame with each number, date or boolean as its CSV spells it.
+
+    ``datapackage.json`` repeats metadata cells, so the writer takes them from
+    this frame: the text is read back from :func:`_metadata_csv_bytes`, and no
+    second renderer can disagree with the file. A cell that is text, or missing,
+    is left alone.
+    """
+    out = df.copy()
+    for column in out.columns:
+        typed = [
+            # A subclass of str too: ``str()`` of an enumeration member is its name.
+            type(value) is not str and present
+            for value, present in zip(df[column], df[column].notna())
+        ]
+        if any(typed):
+            written = iter(
+                pd.read_csv(
+                    io.BytesIO(_metadata_csv_bytes(df.loc[typed, [column]])),
+                    dtype=str,
+                    na_filter=False,
+                    skip_blank_lines=False,
+                ).iloc[:, 0]
+            )
+            out[column] = pd.Series(
+                [
+                    next(written) if is_typed else value
+                    for value, is_typed in zip(df[column], typed)
+                ],
+                dtype=object,
+                index=df.index,
+            )
+    return out
 
 
 def _resource_csv_bytes(resource_df: pd.DataFrame) -> bytes:
@@ -425,20 +476,18 @@ def _assert_managed_paths_contained(target: Path, managed_paths) -> None:
             "with a real directory."
         )
 
-    prefix = str(root).rstrip("/") + "/"
     for candidate in managed_paths:
-        text = str(candidate)
-        if not text.startswith(prefix):
+        try:
+            # As paths and not as text: ``data/a.csv`` is in ``.`` too (B-491).
+            relative = Path(candidate).relative_to(root)
+        except ValueError:
             continue
-        relative = text[len(prefix):]
         current = root
-        for part in relative.split("/"):
-            if not part or part == ".":
-                continue
+        for part in relative.parts:
             current = current / part
             if current.is_symlink():
                 raise ValueError(
-                    f"Refusing to update {target}: {relative} contains a "
+                    f"Refusing to update {target}: {relative.as_posix()} contains a "
                     "symbolic-link path component. Replace the link with a real "
                     "directory or file, or write to a new directory."
                 )
@@ -449,7 +498,15 @@ def _assert_managed_paths_contained(target: Path, managed_paths) -> None:
 def _previous_declared_data_paths(target: Path) -> list[str]:
     """Data resources declared by a previous write.
 
-    Mirrors ``.ms_previous_declared_data_paths()``. Retaining an orphan would
+    Mirrors ``.ms_previous_declared_data_paths()``.
+    """
+    return list(dict.fromkeys(name for _, name in _previous_tables(target)))
+
+
+def _previous_tables(target: Path) -> list[tuple]:
+    """The id and the path of each table that a previous write declared.
+
+    Mirrors ``.ms_previous_tables()``. Retaining an orphan would
     leave undeclared data in ``data/`` that validation never looks at but a
     hand-made ZIP would carry. Degrades to nothing if the previous
     ``tables.csv`` is absent or unreadable — a corrupt file must never widen
@@ -464,27 +521,118 @@ def _previous_declared_data_paths(target: Path) -> list[str]:
         return []
     if "file_name" not in previous.columns:
         return []
-    names = []
-    for value in previous["file_name"]:
-        text = str(value).strip()
-        if not text:
+    # Normalise (which rejects '..' and absolute paths) but do NOT force into
+    # ``data/``: a previous write may legitimately have declared
+    # ``exports/x.csv``. Relocating it would leave the real orphan behind and
+    # delete an unrelated ``data/x.csv`` this write does not own.
+    ids = previous["table_id"] if "table_id" in previous.columns else [""] * len(previous)
+    return _named_paths(_ids_as_written(pd.Series(ids)), previous["file_name"])
+
+
+def _ids_as_written(table_ids: pd.Series) -> list:
+    """The ids as a reader of their CSV gives them; a missing id is an empty cell.
+
+    Mirrors ``.ms_ids_as_written()``.
+    """
+    written = _metadata_as_written(table_ids.to_frame("table_id"))["table_id"]
+    return [_trimmed_id(table_id) if _has_value(table_id) else "" for table_id in written]
+
+
+def _listed_file(target: Path, name: str, on_disk) -> Path:
+    """Where the file of a listed path is.
+
+    Mirrors ``.ms_listed_file()``. ``on_disk`` has the paths in ``tables.csv`` on
+    disk. The reader also looks for ``sites.csv`` at ``data/sites.csv``, so a path
+    with no file stands for the one there, unless ``tables.csv`` lists that one
+    itself.
+    """
+    in_data = target / "data" / name
+    if (target / name).is_file() or any(
+        _same_file(target, target / listed, in_data) for _, listed in on_disk
+    ):
+        return target / name
+    return in_data
+
+
+def _other_owners(target: Path, table_ids, file_names, row: int, on_disk, file: Path):
+    """The other tables of the call that have ``file`` in ``tables.csv`` on disk.
+
+    Mirrors ``.ms_other_owners()``. The first list has the ids of those that stay
+    there in this call, and the second of those that left it.
+    """
+    owners = {
+        table_id for table_id, name in on_disk
+        if _same_file(target, _listed_file(target, name, on_disk), file)
+    }
+    stay, left = [], []
+    for other, table_id in enumerate(table_ids):
+        if table_id == table_ids[row] or table_id not in owners:
             continue
-        try:
-            # Normalise (which rejects '..' and absolute paths) but do NOT
-            # force into ``data/``: a previous write may legitimately have
-            # declared ``exports/x.csv``. Relocating it would leave the real
-            # orphan behind and delete an unrelated ``data/x.csv`` this write
-            # does not own.
-            normalized = text.replace("\\", "/").strip()
-            if re.match(r"^(?:[A-Za-z]:)?/", normalized) or ".." in normalized.split("/"):
-                continue
-            if not normalized or normalized.endswith("/"):
-                continue
-        except Exception:  # noqa: BLE001
+        now = _named_paths([table_id], [file_names.iloc[other]])
+        stays = not now or _same_file(target, _listed_file(target, now[0][1], on_disk), file)
+        (stay if stays else left).append(table_id)
+    return stay, left
+
+
+def _kept_file(target: Path, table_ids, file_names, row: int, on_disk):
+    """The ``file_name`` of a table that is listed and the call has no data for.
+
+    Mirrors ``.ms_kept_file()``. The writer has nothing to put at another path, and
+    the file there can hold the rows of another table. So it stops where the path is
+    not that of the table's own file, which is one that no other table has too.
+    """
+
+    def others(file):
+        return _other_owners(target, table_ids, file_names, row, on_disk, file)
+
+    def shown(path):
+        return path.relative_to(target).as_posix()
+
+    given, table_id = file_names.iloc[row], table_ids[row]
+    listed = [_listed_file(target, name, on_disk) for at, name in on_disk if at == table_id]
+    here = [file for file in listed if file.is_file()]
+    own = [file for file in here if not others(file)[0]]
+    if not _has_value(given) or not str(given).strip():
+        return shown((own + here)[0]) if here else given
+    named = _named_paths([table_id], [given])
+    file = _listed_file(target, named[0][1], on_disk) if named else None
+    if own and not (file and any(_same_file(target, file, path) for path in own)):
+        raise ValueError(
+            f"This call has no data for table {table_id!r}, so its file_name cannot "
+            f"change from {shown(own[0])} to {given}. Give the data of the table too, "
+            "or leave its file_name as it is. No file was changed."
+        )
+    if file is None or not file.is_file():
+        return given
+    stay, left = others(file)
+    if not own and not stay and left:
+        raise ValueError(
+            f"This call has no data for table {table_id!r}, and its file_name, "
+            f"{shown(file)}, has the data of table {left[0]!r}. Give the data of table "
+            f"{table_id!r} too, or another file_name, or take it out of table_meta. "
+            "No file was changed."
+        )
+    # As ``tables.csv`` on disk spells it: no file gets another name here.
+    return shown(next((path for path in here if _same_file(target, path, file)), file))
+
+
+def _named_paths(table_ids, file_names) -> list[tuple]:
+    """The ids with their paths in one form, without the blank and refused paths.
+
+    Mirrors ``.ms_named_paths()``. A path that is refused says nothing about the
+    others.
+    """
+    named = []
+    for table_id, value in zip(table_ids, file_names):
+        if not _has_value(value):
             continue
-        if normalized not in names:
-            names.append(normalized)
-    return names
+        path = str(value).replace("\\", "/").strip()
+        if re.match(r"^(?:[A-Za-z]:)?/", path) or ".." in path.split("/"):
+            continue
+        if path.split("/")[-1] in ("", "."):
+            continue
+        named.append((table_id, path))
+    return named
 
 
 def _package_managed_paths(target: Path, data_file_names) -> list[Path]:
@@ -554,7 +702,7 @@ def _check_package_write_dir(
 def _warn_pruning_recorded_decisions(target: Path, writes) -> None:
     """Say what ``prune=True`` is about to destroy, when it is a review record.
 
-    ``prune=True`` wipes the directory before installing the new bytes, and
+    ``prune=True`` deletes everything that this call does not write, and
     ``semantic_suggestions.csv`` is not among the files a rewrite produces
     unless semantics were seeded again. When it holds recorded review decisions,
     that wipe destroys the audit trail this package exists to keep -- silently,
@@ -614,6 +762,7 @@ def _commit_package_write(
     target: Path,
     writes: "Mapping[Path, bytes]",
     managed_paths=None,
+    keep=(),
     prune: bool = False,
 ) -> Path:
     """The single destructive step of a package write.
@@ -637,62 +786,243 @@ def _commit_package_write(
     PARITY.md row 24) and the backup-detach rollback fix. A second transactional
     writer would be a second thing to keep hardened, and the two would drift.
 
-    **``prune=True`` is honestly weaker, and says so.** Prune wipes files this
-    writer does not own, which is exactly what makes the rollback guarantee
-    unavailable there: the wiped sidecars are not in the write set, so nothing
-    exists to restore them from. The wipe therefore runs as late as possible —
-    after every input-dependent computation and the full byte rendering have
-    succeeded — and the residual window is pure filesystem failure (disk full,
-    permissions revoked) between the wipe and the install. That difference is
-    deliberate: ``prune=True`` is an explicit request to delete everything this
-    call does not write.
+    Prune: ``_replace_dir_entries()``, which has the same guarantee.
     """
     managed_paths = list(managed_paths or [])
     # Containment before anything destructive: refuse to delete or replace
-    # through a symbolic link. The same guard the pre-#96 unlink ran, now also
-    # covering the prune wipe, which previously relied on the writer's earlier
-    # metadata-subset check alone.
+    # through a symbolic link.
     _assert_managed_paths_contained(target, managed_paths)
 
     if prune:
         _warn_pruning_recorded_decisions(target, writes)
-        for child in list(target.iterdir()):
-            if child.is_dir() and not child.is_symlink():
-                shutil.rmtree(child)
-            else:
-                child.unlink()
+        return _replace_dir_entries(target, writes)
 
+    _install(target, writes)
+    left = []
+    for candidate in managed_paths:
+        if candidate in writes:
+            continue
+        # A table that was at ``data/a.csv`` and is now written to
+        # ``data/A.csv`` is not stale where the file system takes the two
+        # for one file.
+        if candidate.exists() and any(
+            _same_file(target, path, candidate) for path in [*writes, *keep]
+        ):
+            continue
+        # No recursive removal: if a managed path ever resolves to a
+        # directory this is a no-op rather than a recursive wipe.
+        if candidate.is_symlink() or (candidate.exists() and candidate.is_file()):
+            try:
+                candidate.unlink()
+            except OSError:
+                left.append(candidate.relative_to(target).as_posix())
+    if left:
+        warnings.warn(
+            f"The package is written, but {'this old file' if len(left) == 1 else 'these old files'} "
+            f"could not be removed: {', '.join(left)}.",
+            UserWarning,
+            stacklevel=3,
+        )
+
+    return target
+
+
+def _install(root: Path, writes: "Mapping[Path, bytes]") -> None:
     # ``metadata/`` and ``data/`` unconditionally, matching what the writer
     # body created before this step existed: a package with every resource
     # skipped still gets an empty ``data/``.
-    for directory in [target / "metadata", target / "data"] + [
+    for directory in [root / "metadata", root / "data"] + [
         path.parent for path in writes
     ]:
         directory.mkdir(parents=True, exist_ok=True)
 
     _atomic_write_set({str(path): payload for path, payload in writes.items()})
 
-    if not prune:
-        for candidate in managed_paths:
-            if candidate in writes:
-                continue
-            # No recursive removal: if a managed path ever resolves to a
-            # directory this is a no-op rather than a recursive wipe.
-            if candidate.is_symlink() or (candidate.exists() and candidate.is_file()):
-                candidate.unlink()
 
+def _replace_dir_entries(target: Path, writes: "Mapping[Path, bytes]") -> Path:
+    """Put ``writes`` in the place of everything in the folder ``target``.
+
+    Mirrors ``.ms_replace_dir_entries()`` (hub item B-496). The new package is first
+    written to a folder of its own, where a full disk, or a path that this disk
+    cannot hold, changes nothing. Then each old entry moves out, and each new one
+    moves in. Those are renames, and a failure moves them all back. Nothing is
+    deleted before the new package is in place.
+    """
+
+    def move(entry: str, source: Path, to: Path) -> None:
+        try:
+            _move_entry(entry, source, to)
+        except OSError as error:
+            # An old entry that another program has deleted since is no failure.
+            if source != target or entry in os.listdir(source):
+                raise SdpExtensionError(
+                    f"Could not move {entry}, so prune=True deleted nothing: {error}. Close "
+                    "the programs that use it and make sure that you can change it, or write "
+                    "the package to a new folder."
+                ) from error
+
+    @contextlib.contextmanager
+    def staging():
+        try:
+            yield
+        except (OSError, SdpExtensionError) as error:
+            raise SdpExtensionError(
+                f"The new files could not be written, so prune=True deleted nothing: {error}"
+            ) from error
+
+    names = {path.relative_to(target): data for path, data in writes.items()}
+    # The working folder of Python can be in the package, and then it moves too.
+    target = target.resolve()
+    before = os.listdir(target)
+    with staging():
+        work = Path(tempfile.mkdtemp(prefix=".sdp-prune-", dir=target))
+    new, old = work / "new", work / "old"
+    staged: list[str] = []
+    done = False
+    try:
+        with staging():
+            new.mkdir()
+            old.mkdir()
+            _install(new, {new / name: data for name, data in names.items()})
+        staged = os.listdir(new)
+        for entry in before:
+            move(entry, target, old)
+        for entry in staged:
+            move(entry, new, target)
+        done = True
+    finally:
+        if not done and old.is_dir():
+            # The new entries first, because the old ones have the same names.
+            for entry in set(staged) - set(os.listdir(new)):
+                with contextlib.suppress(OSError):
+                    _move_entry(entry, target, new)
+            for entry in os.listdir(old):
+                with contextlib.suppress(OSError):
+                    _move_entry(entry, old, target)
+        if done or not old.is_dir() or not os.listdir(old):
+            _delete_folder(work)
+            if work.exists():
+                warnings.warn(
+                    f"Could not delete the folder {work}. The package does not need it.",
+                    UserWarning,
+                    stacklevel=4,
+                )
+        else:
+            warnings.warn(
+                "Not every file of the old package could be moved back. The others are in "
+                f"{old}.",
+                UserWarning,
+                stacklevel=4,
+            )
     return target
+
+
+def _move_entry(entry: str, source: Path, to: Path) -> None:
+    os.replace(source / entry, to / entry)
+
+
+def _delete_folder(folder: Path) -> None:
+    """Delete ``folder`` with everything in it, read-only folders too.
+
+    Mirrors ``.ms_delete_folder()``. What a link points to can be outside the
+    package, so its mode stays.
+    """
+    shutil.rmtree(folder, ignore_errors=True)
+    if not folder.exists():
+        return
+    for parent, folders, files in os.walk(folder):
+        # A file that is read-only stops the deletion on Windows only. Elsewhere its
+        # mode can belong to a hard link outside the package.
+        for name in folders + (files if os.name == "nt" else []):
+            path = os.path.join(parent, name)
+            if not os.path.islink(path):
+                with contextlib.suppress(OSError):
+                    os.chmod(path, stat.S_IRWXU)
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+def _spell_folders(target: Path, file_names, on_disk: bool = True) -> list[str]:
+    """``file_names`` with the name that each folder has on disk.
+
+    Mirrors ``.ms_spell_folders()`` (hub item B-496). A folder that is not there yet
+    gets the name it has in an earlier one of ``file_names``. This matters only where
+    the file system takes the two names for one folder: with another name in
+    ``tables.csv``, a copy of the package cannot be read on Linux. ``data`` stays,
+    because the writer and the readers use that name.
+    """
+    seen: list[str] = []
+    spelled = []
+    for file_name in file_names:
+        parts = file_name.split("/")
+        for end, part in enumerate(parts[:-1]):
+            folder = "/".join(parts[: end + 1])
+            if part in ("", ".") or PurePosixPath(folder).as_posix() == "data":
+                continue
+            parent = target.joinpath(*parts[:end])
+            there = os.listdir(parent) if on_disk and parent.is_dir() else []
+            if part in there:
+                continue
+            known = ["/".join([*parts[:end], name]) for name in there] + seen
+            match = next(
+                (name for name in known if _same_file(target, target / name, target / folder)),
+                None,
+            )
+            if match is None:
+                seen.append(folder)
+            else:
+                parts[end] = match.split("/")[-1]
+        spelled.append("/".join(parts))
+    return spelled
+
+
+def _same_file(target: Path, first: Path, second: Path) -> bool:
+    """Whether two paths inside the package at ``target`` name one file.
+
+    Mirrors ``.ms_same_file()``. macOS and Windows ignore case by default, so
+    ``data/A.csv`` is ``data/a.csv`` there, and macOS also ignores how an accent
+    is stored. Only the file system knows, so two paths that differ in nothing
+    else are tried in a temporary folder, and not with ``os.path.samefile()``:
+    some mounts give the two spellings two inode numbers. If that fails, the
+    answer is True, so that nothing is lost on a guess.
+    """
+    if first == second:
+        return True
+
+    def folded(path: Path) -> str:
+        return unicodedata.normalize("NFC", str(path)).casefold()
+
+    if folded(first) != folded(second):
+        return False
+    try:
+        with tempfile.TemporaryDirectory(prefix=".sdp-same-file-", dir=target) as probe:
+            tried = Path(probe) / first.relative_to(target)
+            tried.parent.mkdir(parents=True, exist_ok=True)
+            tried.touch()
+            return (Path(probe) / second.relative_to(target)).exists()
+    except OSError:
+        return True
+
+
+def _would_replace(path: Path, data: bytes) -> bool:
+    return path.is_file() and not (
+        path.stat().st_size == len(data) and path.read_bytes() == data
+    )
+
+
+def _trimmed_id(value):
+    """An id as a reader of its CSV gives it; anything but text is left alone."""
+    return value.strip(READR_TRIM_CHARS) if isinstance(value, str) else value
 
 
 def _force_data_path(file_name, resource_name: str, format: str) -> str:
     if not _has_value(file_name):
-        file_name = f"{resource_name}.{format}"
-    normalized = str(file_name).replace("\\", "/").strip()
+        file_name = f"data/{resource_name}.{format}"
+    normalized = re.sub(r"^(?:\./)+", "", str(file_name).replace("\\", "/").strip())
     if re.match(r"^(?:[A-Za-z]:)?/", normalized):
         raise ValueError("Resource file_name must be a relative package path.")
     if ".." in normalized.split("/"):
         raise ValueError("Resource file_name must not contain '..' path segments.")
-    if not normalized or normalized.endswith("/"):
+    if normalized.split("/")[-1] in ("", "."):
         raise ValueError("Resource file_name must name a file.")
     if normalized.startswith("data/"):
         return normalized
@@ -764,6 +1094,11 @@ _NAMED_LICENSES = {
     },
 }
 
+# What ``_license_descriptor()`` can write, for a person who typed another.
+_WRITABLE_LICENSES = (
+    "CC-BY-4.0, MIT, Open Government Licence - Canada, or the URL of the license text"
+)
+
 _DOT_SEGMENT_RE = re.compile(r"(^|/)\.\.?(/|$)")
 
 
@@ -823,7 +1158,10 @@ def _license_descriptor(license_value) -> dict:
     text = raw.strip(READR_TRIM_CHARS)
     if _is_canonical_rights_url(text):
         return {"path": text}
-    raise ValueError(f"Unknown SDP publication license: {raw!r}.")
+    raise ValueError(
+        f"Unknown SDP publication license: {raw!r}. In dataset.csv, use "
+        f"{_WRITABLE_LICENSES}."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -837,13 +1175,13 @@ def _license_descriptor(license_value) -> dict:
 # which change a few cells and must leave the descriptor in the state a rebuild
 # would have produced. Two producers of one shape is the defect class
 # ``AGENTS.md`` calls "one value, one rendering": they look correct separately
-# and disagree in ways nothing checks, because the rule that would catch
-# CSV/descriptor drift (``datapackage_consistent_with_csv_metadata``) is one of
-# the dead rules in ``sdp.rules.yaml``.
+# and disagree.
 #
 # So the three builders below are the ONE spelling, and both producers call
-# them. The writer calls them on the frames it is about to write; the setters
-# call them on the frames they just read and edited. That makes "the patch
+# them, as does the check that compares a descriptor with its CSVs
+# (``sdp_rule_checks._check_descriptor_agreement()``). The writer calls them on
+# the frames it is about to write; the setters call them on the frames they just
+# read and edited. That makes "the patch
 # produces the shape a rebuild would" true by construction rather than by a test
 # that has to imagine every field. Mirrors ``R/metadata-write.R``, which
 # extracted the same three for the same reason; this package had them inline
@@ -875,9 +1213,9 @@ def _descriptor_required_flag(value) -> bool:
     hands a boolean-dtype NA back as a truthy float nan -- so every blank
     ``required`` claimed the column was required (found by the S10 chunk D
     descriptor byte differential; the shipped example's RUN_TYPE and
-    ESTIMATE_STAGE rows hit it). ``required`` is boolean on the writer's
-    in-memory path and text on the read-from-CSV path, so a string is parsed
-    the same way the reader parses it.
+    ESTIMATE_STAGE rows hit it). ``required`` is the CSV's text where the writer
+    and the setters call this, and the parsed boolean where the validator does,
+    so a string is parsed the same way the reader parses it.
     """
     if value is None or (not isinstance(value, (list, dict)) and pd.isna(value)):
         return False
@@ -937,9 +1275,9 @@ def _descriptor_apply_resource_meta(resource: dict, table_info) -> dict:
         resource["description"] = _clean(table_info.get("description"))
     if _meta_scalar_present(table_info.get("primary_key")):
         primary_key = [
-            value.strip()
+            value.strip(READR_TRIM_CHARS)
             for value in str(table_info.get("primary_key")).split(",")
-            if value.strip()
+            if value.strip(READR_TRIM_CHARS)
         ]
         if primary_key:
             # A one-column key is a JSON string, a composite key a JSON array.
@@ -1010,6 +1348,159 @@ def _descriptor_apply_dataset_meta(datapackage: dict, dataset_meta) -> dict:
             datapackage["temporal"]["end"] = _descriptor_temporal_text(
                 dataset_meta.get("temporal_end")
             )
+    return datapackage
+
+
+def _load_descriptor(path: Path) -> Optional[dict]:
+    """``datapackage.json`` as an object, or ``None`` where it is not one."""
+    try:
+        descriptor = _parse_descriptor(path)
+    except (OSError, ValueError):
+        return None
+    return descriptor if isinstance(descriptor, dict) else None
+
+
+def _metadata_text(value) -> Optional[str]:
+    """A JSON scalar as metasalmon spells it in a CSV; ``None`` for a null."""
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, float):
+        return format_number_token(value)
+    return None if value is None or pd.isna(value) else str(value)
+
+
+def _descriptor_text(value) -> Optional[str]:
+    """One rendering for a value of the descriptor or of the CSV it repeats.
+
+    The CSV reader trims a cell and the descriptor does not, and an absent value
+    is a JSON null on one side and an empty cell on the other. ``None`` is a list
+    or an object where text belongs.
+    """
+    if isinstance(value, (list, dict)):
+        return None if value else ""
+    return scalar_text(_metadata_text(value))
+
+
+def _descriptor_same(actual, expected) -> bool:
+    if _descriptor_text(actual) == _descriptor_text(expected):
+        return True
+    # Up to 0.6.3 a JSON number or boolean had Python's own spelling in the CSV:
+    # ``2019.0``, ``True``. *Retires when* no package written by 0.6.3 or earlier
+    # has to pass strict validation unchanged.
+    return isinstance(actual, (bool, float)) and str(actual) == _descriptor_text(expected)
+
+
+# The top-level descriptor keys that belong to a rebuild. ``creator`` and
+# ``license`` are the two ``read_salmon_datapackage()`` still reads as
+# ``dataset.csv`` cells from a descriptor that predates ``contributors`` and
+# ``licenses``.
+_DESCRIPTOR_REBUILT_KEYS = frozenset(
+    (
+        "profile", "name", "id", "title", "description", "sdp", "resources",
+        "contributors", "licenses", "temporal", "creator", "license",
+    )
+)
+
+
+def _descriptor_is_data_table(resource: dict) -> bool:
+    """A resource that is a data table, which ``tables.csv`` alone declares."""
+    path = _descriptor_text(resource.get("path")) or ""
+    return resource.get("profile") == "tabular-data-resource" and not path.startswith(
+        "metadata/"
+    )
+
+
+def _descriptor_keep_unowned(datapackage: dict, target: Path, dataset_meta) -> dict:
+    """Complete a rebuilt descriptor with what an in-place rewrite leaves standing.
+
+    ``write_salmon_datapackage()`` replaces only the files it owns, so the
+    observation-structure files survive it, and a descriptor that stopped
+    declaring them is one validation refuses. They are declared from what is on
+    disk rather than copied from the previous descriptor, so a descriptor that
+    lost them, or cannot be parsed, is repaired by the same rewrite.
+
+    The rest is the top-level keys a person added, except one that names a
+    ``dataset.csv`` column with a value: the CSV is canonical, so an older copy
+    must not outlive it. They describe one dataset, so a package written over
+    another dataset's does not take them, and the writer says so. An added
+    RESOURCE is not kept. The SDP profile requires every resource to be a table
+    with a schema, so keeping a document there would write a descriptor the
+    profile refuses; the writer says what it left out instead.
+
+    Called before ``_descriptor_apply_dataset_meta()``, which appends its keys, so
+    that a setter's patch and a rebuild put the added keys in one place.
+    """
+    from .observation_structures import (
+        _OBSERVATION_DESCRIPTOR_METADATA,
+        _observation_paths,
+        _observation_resources,
+    )
+
+    if all(path.exists() for path in _observation_paths(target).values()):
+        datapackage["resources"] += _observation_resources()
+        datapackage["sdp"]["metadata"].update(_OBSERVATION_DESCRIPTOR_METADATA)
+
+    previous_path = target / "datapackage.json"
+    if not previous_path.exists():
+        return datapackage
+    previous = _load_descriptor(previous_path)
+    if previous is None:
+        warnings.warn(
+            "The old datapackage.json could not be read as a JSON object, so "
+            "anything added to it by hand is not in the new one.",
+            UserWarning,
+            stacklevel=3,
+        )
+        return datapackage
+
+    written = {resource["path"] for resource in datapackage["resources"]}
+    left_out = [
+        next(
+            (
+                text
+                for text in (
+                    ", ".join(_nonempty_text_values(resource.get(key)))
+                    for key in ("path", "name")
+                )
+                if text
+            ),
+            "(no path)",
+        )
+        for resource in _descriptor_objects(previous.get("resources"))
+        if resource.get("profile") != "tabular-data-resource"
+        and _descriptor_text(resource.get("path")) not in written
+    ]
+    if left_out:
+        one = len(left_out) == 1
+        warnings.warn(
+            f"The new datapackage.json leaves out {len(left_out)} "
+            f"entr{'y' if one else 'ies'} of resources that "
+            f"{'is not a table' if one else 'are not tables'}: "
+            + "; ".join(left_out)
+            + ". The SDP profile accepts only tables there. Describe a document "
+            "under a top-level key of its own, such as sources, which a rewrite "
+            "keeps.",
+            UserWarning,
+            stacklevel=3,
+        )
+
+    stated = {key for key, value in dataset_meta.items() if _meta_scalar_present(value)}
+    added = [
+        key for key in previous if key not in _DESCRIPTOR_REBUILT_KEYS and key not in stated
+    ]
+    if (
+        added
+        and previous.get("id") is not None
+        and not _descriptor_same(previous["id"], datapackage["id"])
+    ):
+        warnings.warn(
+            "The old datapackage.json describes another dataset, so the new one "
+            "leaves out what was added to it by hand: " + ", ".join(added) + ".",
+            UserWarning,
+            stacklevel=3,
+        )
+        return datapackage
+    datapackage.update({key: previous[key] for key in added})
     return datapackage
 
 
@@ -1117,20 +1608,36 @@ def write_salmon_datapackage(
     **replaces only the files this writer owns** — the ``metadata/`` SDP CSVs,
     the ``data/`` resources declared in ``tables.csv`` (including any a
     previous write declared and this one does not), ``datapackage.json``, and
-    the ownership sentinel. Everything else is preserved: reviewed SSSOM
-    mappings and measurement decompositions under ``metadata/semantic/``, EML
-    and EDH XML, ``eml-mapping.yml``, review notes, ``publication/`` artifacts,
-    and the reproducibility manifest. A read → edit → write loop used to delete
-    all of them.
+    the ownership sentinel. A table that ``table_meta`` lists and ``resources``
+    has no data for keeps its own file, and the writer stops where its
+    ``file_name`` is another one.
+    Everything else is preserved: reviewed SSSOM mappings and measurement
+    decompositions under ``metadata/semantic/``, EML and EDH XML,
+    ``eml-mapping.yml``, review notes, ``publication/`` artifacts, and the
+    reproducibility manifest. A read → edit → write loop used to delete all of
+    them.
 
     Replacement is only allowed for a directory recognised as a package: one
     holding the ``.sdp-package`` ownership sentinel, which metasalmon writes
     too, or its SDP metadata. An older ``.metasalmonpy-package`` sentinel on
     its own is not recognised, and a rewrite leaves one where it is unless
-    ``prune=True`` empties the directory.
+    ``prune=True`` deletes it.
 
-    ``prune=True`` restores the previous behaviour, deleting every entry in the
-    directory first. It requires ``overwrite=True``.
+    The new ``datapackage.json`` still declares the observation structures under
+    ``metadata/structure/``, and keeps the top-level keys you added to the old one
+    (such as ``sources``), unless ``dataset_meta`` has a value in a column of that
+    name. Keys added to the descriptor of another dataset are left out with a
+    warning. So is a ``resources`` entry you added that is not a table, because
+    the SDP profile accepts only tables there.
+
+    ``prune=True`` deletes every entry in the directory that this call does not
+    write, after the new package is in place. It requires ``overwrite=True``.
+
+    macOS and Windows take ``data/Sub`` and ``data/sub`` for one folder. There a
+    folder under ``data/`` keeps the name that it has on disk, and ``tables.csv``
+    gets that name, with a message, so that the package can also be read on Linux.
+    With ``prune=True`` no old folder stays, so the first table in ``resources``
+    with the folder gives its name.
 
     **``overwrite`` is about destroying something, so an empty directory does
     not need it.** An existing directory with nothing in it is written into
@@ -1151,15 +1658,11 @@ def write_salmon_datapackage(
     exception in between destroyed the package (hub backlog #96's ordering
     half; metasalmon PR #77).
 
-    ``prune=True`` is the one honest exception, and it is narrower rather than
-    absent. The wipe removes files this writer does not own, so those sidecars
-    are not in the write set and nothing can restore them. The wipe now runs as
-    late as possible — after every input-dependent computation and the full
-    byte rendering have succeeded, so an input-triggered abort still leaves
-    everything intact — but a *pure filesystem* failure (disk full, permissions
-    revoked) between the wipe and the install remains unrecoverable. That is
-    deliberate: ``prune=True`` is an explicit request to delete everything this
-    call does not write.
+    ``prune=True`` keeps this guarantee, because it deletes the old files only when
+    the new package is in place. If Python itself is killed while it swaps the two,
+    the old files are in the folder ``old``, inside a folder of the package whose name
+    starts with ``.sdp-prune-``. An interrupt during the deletion at the end leaves
+    that folder too, and the package does not need it.
     """
     if format != "csv":
         raise ValueError("Only CSV format is supported. Use format='csv'.")
@@ -1189,16 +1692,19 @@ def write_salmon_datapackage(
         table_meta,
         dict_valid,
     )
+    # A column of numbers or of categories cannot take the text of a new path.
+    table_meta["file_name"] = table_meta["file_name"].astype(object)
+    # Whose path the caller did not give: ``file_name`` is blank or outside ``data/``.
+    path_not_given = set()
     for resource_name in resources:
         table_rows = table_meta["table_id"] == resource_name
         if not table_rows.any():
             continue
-        file_name = table_meta.loc[table_rows, "file_name"].iloc[0]
-        table_meta.loc[table_rows, "file_name"] = _force_data_path(
-            file_name,
-            resource_name,
-            format,
-        )
+        given = table_meta.loc[table_rows, "file_name"].iloc[0]
+        file_name = _force_data_path(given, resource_name, format)
+        table_meta.loc[table_rows, "file_name"] = file_name
+        if not _has_value(given) or Path(str(given).replace("\\", "/").strip()) != Path(file_name):
+            path_not_given.add(resource_name)
 
     target = Path(path)
 
@@ -1214,16 +1720,19 @@ def write_salmon_datapackage(
         + [target / name for name in METADATA_CSV_NAMES]
         + [target / "datapackage.json", target / PACKAGE_SENTINEL],
     )
-    resolved_file_names = [
-        table_meta.loc[table_meta["table_id"] == name, "file_name"].iloc[0]
+    given_names = {
+        name: table_meta.loc[table_meta["table_id"] == name, "file_name"].iloc[0]
         for name in resources
         if (table_meta["table_id"] == name).any()
-    ]
+    }
+    resolved_file_names = list(given_names.values())
     managed_paths = _package_managed_paths(target, resolved_file_names)
-    orphaned = [
-        name
-        for name in _previous_declared_data_paths(target)
-        if name not in resolved_file_names and (target / name).exists()
+    previous_tables = _previous_tables(target)
+    previous = list(dict.fromkeys(name for _, name in previous_tables))
+    # The files that ``tables.csv`` lists, with the id of the table.
+    listed = [
+        (table_id, _listed_file(target, name, previous_tables))
+        for table_id, name in previous_tables
     ]
 
     # Non-destructive preflight only. Nothing on disk is deleted or replaced
@@ -1235,16 +1744,93 @@ def write_salmon_datapackage(
     # every deletion and replacement happens in one place,
     # ``_commit_package_write()``, at the end.
     _check_package_write_dir(target, overwrite=overwrite, prune=prune)
+    # Before a data file is read below, as ``_commit_package_write()`` does before
+    # it writes one: never through a link that leads outside the package.
+    _assert_managed_paths_contained(target, managed_paths)
+
+    # Tables that this call lists and has no data for keep their files (B-493).
+    table_ids = _ids_as_written(table_meta["table_id"])
+    has_data = table_meta["table_id"].isin(list(resources))
+    keep, kept_rows = [], []
+    # New tables with no data and no file.
+    empty_tables = []
+    listed_ids = {"", *(table_id for table_id, _ in listed)}
+    file_names = table_meta["file_name"].copy()
+    for row, table_id in enumerate(table_ids):
+        if prune or has_data.iloc[row]:
+            continue
+        file_names.iloc[row] = _kept_file(target, table_ids, file_names, row, previous_tables)
+        files = [
+            target / name for _, name in _named_paths([table_id], [file_names.iloc[row]])
+        ]
+        keep += [(table_id, file) for file in files]
+        keep += [(at, file) for at, file in listed if at == table_id]
+        if files and files[0].is_file():
+            # Not where the call writes the data of another table to a file of both.
+            shared, _ = _other_owners(
+                target, table_ids, file_names, row, previous_tables, files[0]
+            )
+            with_data = {other for other, has in zip(table_ids, has_data) if has}
+            if table_id and not with_data.intersection(shared):
+                kept_rows.append(row)
+        elif table_id not in listed_ids:
+            empty_tables.append(table_id)
+
+    # The folders as they are on disk (B-496). ``prune=True`` leaves none of them. First
+    # the tables with data, whose folders this call makes, then the others.
+    given = resolved_file_names + [
+        name
+        for name, has in zip(file_names, has_data)
+        if not has and isinstance(name, str) and _named_paths([""], [name])
+    ]
+    spelled = dict(zip(given, _spell_folders(target, given, on_disk=not prune)))
+    resolved_file_names = [spelled[name] for name in resolved_file_names]
+    table_meta["file_name"] = file_names.map(lambda name: spelled.get(name, name))
+
+    orphaned = [
+        name
+        for name in previous
+        if (target / name).exists()
+        and not any(
+            _same_file(target, target / new, target / name) for new in resolved_file_names
+        )
+    ]
+
+    # A new id for a table, with no data and another path, looks like one table that is
+    # gone and one that is new. The rows would be deleted.
+    kept_or_written = [file for _, file in keep] + [target / name for name in resolved_file_names]
+    gone = [
+        (table_id, file)
+        for table_id, file in listed
+        if table_id not in {"", *table_ids}
+        and file.is_file()
+        and not any(_same_file(target, other, file) for other in kept_or_written)
+    ]
+    if empty_tables and gone:
+        gone_id, gone_file = gone[0][0], gone[0][1].relative_to(target).as_posix()
+        raise ValueError(
+            f"This call has no data and no file for the new table {empty_tables[0]!r}, and it "
+            f"would delete {gone_file}, the file of table {gone_id!r}, which table_meta no "
+            f"longer lists. If this is one table with a new id, give {gone_file} as its "
+            "file_name, or give its data with the new id. If not, take table "
+            f"{empty_tables[0]!r} out of table_meta until you have its data. No file was "
+            "changed."
+        )
 
     dataset_id = dataset_meta["dataset_id"].iloc[0]
+    # What ``datapackage.json`` repeats, as the CSVs spell it.
+    dataset_written = _metadata_as_written(dataset_meta).iloc[0]
+    tables_written = _metadata_as_written(table_meta)
+    dictionary_written = _metadata_as_written(dict_valid)
 
-    # Keyed by absolute target path. Assigning by key keeps the last rendering
-    # when two resources resolve to one file, matching the last-write-wins
-    # behaviour of the sequential writes it replaced.
+    # Keyed by absolute target path.
     writes: Dict[Path, bytes] = {}
+    written_by: Dict[Path, object] = {}
     resource_entries = []
+    # The row of ``tables.csv`` and the path of each table in ``datapackage.json``.
+    described = []
     for resource_name, resource_df in resources.items():
-        table_info = table_meta[table_meta["table_id"] == resource_name]
+        table_info = tables_written[table_meta["table_id"] == resource_name]
         if table_info.empty:
             warnings.warn(
                 f"No table metadata found for resource {resource_name!r}; "
@@ -1260,10 +1846,77 @@ def write_salmon_datapackage(
         )
         file_name = _force_data_path(file_name, resource_name, format)
         # Rendered to bytes now, installed later by ``_commit_package_write()``.
-        writes[target / file_name] = _resource_csv_bytes(resource_df)
+        data = _resource_csv_bytes(resource_df)
+        file_path = target / file_name
+        first_path = next(
+            (path for path in written_by if _same_file(target, path, file_path)), file_path
+        )
+        first = written_by.setdefault(first_path, resource_name)
+        writes.setdefault(file_path, data)
+        if writes[first_path] != data:
+            # As text: on Windows two paths that differ only in case are equal. As the
+            # caller gave them: here the two have one spelling of a folder.
+            first_name = PurePosixPath(given_names[first]).as_posix()
+            second_name = PurePosixPath(given_names[resource_name]).as_posix()
+            one_file = "" if first_name == second_name else (
+                f"This file system takes {first_name} and {second_name} for one file, or "
+                f"the writer could not test that in {target}. "
+            )
+            raise ValueError(
+                f"Tables {first!r} and {resource_name!r} would both be written to "
+                f"{second_name}, so the data of one would be lost. {one_file}The writer puts a "
+                "file_name outside data/ into data/ without its folder. Give each "
+                "table its own file_name under data/, such as data/2019/sites.csv. "
+                "No file was changed."
+            )
+        owner = [table_id for table_id, path in keep if _same_file(target, path, file_path)]
+        own_id = _ids_as_written(table_info["table_id"])[0]
+        if (
+            owner
+            and _would_replace(file_path, data)
+            and not any(
+                table_id == own_id and _same_file(target, path, file_path)
+                for table_id, path in listed
+            )
+        ):
+            raise ValueError(
+                f"Table {resource_name!r} would be written to {file_name}, and that is the "
+                f"file of table {owner[0]!r}, which this call lists and has no data "
+                f"for. Give table {resource_name!r} another file_name under data/, or give "
+                f"the data of table {owner[0]!r} too, with a path of its own. No file "
+                "was changed."
+            )
+        # A file that the person put there is not this package's to replace, unless
+        # the caller names it, or asks with ``prune=True`` to delete what is there.
+        if (
+            resource_name in path_not_given
+            and not prune
+            and _would_replace(file_path, data)
+            and not any(_same_file(target, listed_path, file_path) for _, listed_path in listed)
+        ):
+            raise ValueError(
+                f"Table {resource_name!r} would be written to {file_name}, and that would "
+                "replace a file there. The tables.csv on disk does not list that file, or "
+                "cannot be read. The writer chose this path, because the file_name of the "
+                "table is blank or outside data/. Give the table a file_name under data/ "
+                "that is free, or move the other file. No file was changed."
+            )
 
-        table_dict = dict_valid[
-            (dict_valid["dataset_id"] == dataset_id) & (dict_valid["table_id"] == resource_name)
+        described.append((table_info.iloc[0], table_info["table_id"].iloc[0], file_name))
+
+    # A table that keeps its file is described too.
+    kept = [(table_ids[row], table_meta["file_name"].iloc[row]) for row in kept_rows]
+    for row, (table_id, file_name) in zip(kept_rows, kept):
+        described.append((tables_written.iloc[row], table_id, file_name))
+    for table_row, table_id, file_name in described:
+        # Without the spaces that a reader trims from the ids, so that this write
+        # and a rewrite of the package list the same columns.
+        table_dict = dictionary_written[
+            (
+                dictionary_written["dataset_id"].map(_trimmed_id)
+                == _trimmed_id(dataset_written["dataset_id"])
+            )
+            & (dictionary_written["table_id"].map(_trimmed_id) == _trimmed_id(table_id))
         ]
         # ``_descriptor_field_entry()`` and ``_descriptor_apply_resource_meta()``
         # are the shared builders the setters also call, so a surgical patch
@@ -1274,12 +1927,12 @@ def write_salmon_datapackage(
 
         resource_entry = _descriptor_apply_resource_meta(
             {
-                "name": resource_name,
+                "name": table_id,
                 "path": file_name,
                 "profile": "tabular-data-resource",
                 "schema": {"fields": fields},
             },
-            table_info.iloc[0],
+            table_row,
         )
         resource_entries.append(resource_entry)
 
@@ -1316,9 +1969,9 @@ def write_salmon_datapackage(
     datapackage = {
         "profile": sdp_bundle["profile_uri"],
         "name": re.sub(r"[^a-z0-9._-]+", "-", str(dataset_id).lower()).strip("-"),
-        "id": _clean(dataset_id),
-        "title": _clean(dataset_meta.get("title", pd.Series([None])).iloc[0]),
-        "description": _clean(dataset_meta.get("description", pd.Series([None])).iloc[0]),
+        "id": _clean(dataset_written["dataset_id"]),
+        "title": _clean(dataset_written.get("title")),
+        "description": _clean(dataset_written.get("description")),
         "sdp": {
             "specVersion": sdp_bundle["version"],
             "profile": sdp_bundle["profile_uri"],
@@ -1333,10 +1986,10 @@ def write_salmon_datapackage(
         "resources": _metadata_resource_entries(codes is not None) + resource_entries,
     }
 
+    if write_datapackage and not prune:
+        datapackage = _descriptor_keep_unowned(datapackage, target, dataset_written)
     # Optional metadata, through the shared builder the setters also call.
-    datapackage = _descriptor_apply_dataset_meta(
-        datapackage, dataset_meta.iloc[0]
-    )
+    datapackage = _descriptor_apply_dataset_meta(datapackage, dataset_written)
 
     # Render canonical SDP metadata after any file_name defaults were resolved.
     metadata_dir = target / "metadata"
@@ -1366,15 +2019,21 @@ def write_salmon_datapackage(
     # The single destructive step: everything above this line is pure
     # computation over the caller's inputs, everything below it is filesystem
     # installation of already-final bytes.
-    _commit_package_write(
+    installed = _commit_package_write(
         target,
         writes,
         managed_paths=managed_paths,
+        keep=[path for _, path in keep],
         prune=prune,
     )
+    # A relative path from a folder that ``prune`` has deleted leads nowhere.
+    if not target.is_dir():
+        target = installed
 
     # Reported only once the replacement is actually installed: before the fix
     # this warned about deletions the caller might never receive a package for.
+    # ``_commit_package_write()`` names one that it could not remove.
+    orphaned = [name for name in orphaned if not (target / name).exists()]
     if not prune and orphaned:
         warnings.warn(
             "Removed data resource(s) no longer declared in tables.csv: "
@@ -1382,6 +2041,16 @@ def write_salmon_datapackage(
             UserWarning,
             stacklevel=2,
         )
+    for given, name in spelled.items():
+        if given != name:
+            print(
+                f"This file system takes {given} and {name} for one file, so tables.csv has "
+                f"{name}, as the folder is spelled on disk. To use another name, give it in the "
+                "file_name of every table in the folder, and rename the folder if it is there "
+                "already."
+            )
+    for table_id, file_name in kept:
+        print(f"This call has no data for table {table_id!r}, so {file_name} stays as before.")
 
     return target
 
@@ -1416,6 +2085,48 @@ def create_salmon_datapackage(
     )
 
 
+# The shapes a descriptor is read in when a package has no metadata CSVs. It is
+# then the only copy of the metadata, so a part of any other shape is a
+# ``ValueError`` that names the part.
+_JSON_SCALAR = (str, int, float)
+_JSON_VALUE = (str, int, float, list, dict)
+
+
+def _descriptor_object(value, part: str) -> dict:
+    """An array reads as an object with no keys, as R reads one."""
+    if value is None or isinstance(value, list):
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError(f"datapackage.json has {part} that is not a JSON object.")
+    return value
+
+
+def _descriptor_entries(value, part: str) -> list[dict]:
+    if value is None:
+        return []
+    if isinstance(value, dict):
+        value = list(value.values())
+    if not isinstance(value, list):
+        raise ValueError(f"datapackage.json has {part} that is not a JSON array.")
+    return [_descriptor_object(entry, f"an entry of {part}") for entry in value]
+
+
+def _descriptor_cell(*places, allowed=_JSON_VALUE):
+    """The first value among ``(object, key)`` places, for a metadata cell."""
+    for holder, key in places:
+        value = holder.get(key)
+        if value is None:
+            continue
+        if value in ([], {}) or not isinstance(value, allowed):
+            raise ValueError(
+                f"datapackage.json has a {key} that is not text: {json.dumps(value)}."
+            )
+        if isinstance(value, (list, dict)):
+            return ", ".join(_nonempty_text_values(value))
+        return value
+    return None
+
+
 def read_salmon_datapackage(path: str) -> Dict[str, object]:
     """
     Read a Salmon Data Package from canonical CSV metadata when available.
@@ -1441,79 +2152,110 @@ def read_salmon_datapackage(path: str) -> Dict[str, object]:
                 f"No Salmon Data Package metadata found in {target}; expected canonical CSV metadata or datapackage.json."
             )
 
-        with json_path.open("r", encoding="utf-8") as fp:
-            datapackage = json.load(fp)
+        datapackage = _parse_descriptor(json_path)
+        if not isinstance(datapackage, dict):
+            raise ValueError("datapackage.json is not a JSON object.")
 
+        dataset_id = _descriptor_cell(
+            (datapackage, "id"), (datapackage, "name"), allowed=_JSON_SCALAR
+        )
+        people: Dict[str, dict] = {"creator": {}, "contact": {}}
+        for one in _descriptor_entries(datapackage.get("contributors"), "contributors"):
+            role = _descriptor_text(one.get("role"))
+            if not people.get(role, True):
+                people[role] = one
+        creator, contact = people["creator"], people["contact"]
+        rights = datapackage.get("licenses")
+        rights = rights[:1] if isinstance(rights, list) else rights
+        rights = _descriptor_entries(rights, "licenses")[:1]
+        temporal = _descriptor_object(datapackage.get("temporal"), "temporal")
         dataset_meta = normalize_dataset_meta(
             pd.DataFrame(
                 {
-                    "dataset_id": [datapackage.get("id") or datapackage.get("name")],
-                    "title": [datapackage.get("title")],
-                    "description": [datapackage.get("description")],
-                    "creator": [datapackage.get("creator")],
-                    "license": [datapackage.get("license")],
-                    "temporal_start": [datapackage.get("temporal", {}).get("start") if datapackage.get("temporal") else None],
-                    "temporal_end": [datapackage.get("temporal", {}).get("end") if datapackage.get("temporal") else None],
+                    "dataset_id": [dataset_id],
+                    "title": [_descriptor_cell((datapackage, "title"))],
+                    "description": [_descriptor_cell((datapackage, "description"))],
+                    "creator": [
+                        _descriptor_cell(
+                            (creator, "title"), (creator, "name"), (datapackage, "creator")
+                        )
+                    ],
+                    "contact_name": [_descriptor_cell((contact, "title"), (contact, "name"))],
+                    "contact_email": [_descriptor_cell((contact, "email"))],
+                    "license": [
+                        _descriptor_cell(
+                            *((one, key) for one in rights for key in ("name", "title", "path")),
+                            (datapackage, "license"),
+                        )
+                    ],
+                    "temporal_start": [_descriptor_cell((temporal, "start"))],
+                    "temporal_end": [_descriptor_cell((temporal, "end"))],
                 }
             )
         )
 
         table_rows = []
         dict_rows = []
-        for resource in datapackage.get("resources", []):
-            resource_name = resource.get("name")
-            resource_path = str(resource.get("path") or "")
-            if resource_path.startswith("metadata/"):
+        for resource in _descriptor_entries(datapackage.get("resources"), "resources"):
+            resource_path = _descriptor_cell((resource, "path"), allowed=str)
+            if (resource_path or "").startswith("metadata/"):
                 continue
+            resource_name = _descriptor_cell((resource, "name"), allowed=_JSON_SCALAR)
+            schema = _descriptor_object(resource.get("schema"), "schema")
             table_rows.append(
                 {
-                    "dataset_id": datapackage.get("id") or datapackage.get("name"),
+                    "dataset_id": dataset_id,
                     "table_id": resource_name,
-                    "file_name": resource.get("path"),
-                    "table_label": resource.get("title") or resource_name,
-                    "description": resource.get("description"),
+                    "file_name": resource_path,
+                    "table_label": _descriptor_cell((resource, "title"), (resource, "name")),
+                    "description": _descriptor_cell((resource, "description")),
                     "observation_unit": None,
                     "observation_unit_iri": None,
-                    "primary_key": ",".join(resource.get("schema", {}).get("primaryKey", []))
-                    if isinstance(resource.get("schema", {}).get("primaryKey"), list)
-                    else resource.get("schema", {}).get("primaryKey"),
+                    "primary_key": ",".join(_nonempty_text_values(schema.get("primaryKey"))),
                 }
             )
 
-            for field in resource.get("schema", {}).get("fields", []) or []:
-                required = None
-                if isinstance(field.get("constraints"), dict) and "required" in field["constraints"]:
-                    required = bool(field["constraints"]["required"])
+            for field in _descriptor_entries(schema.get("fields"), "fields"):
+                required = _descriptor_object(field.get("constraints"), "constraints").get(
+                    "required"
+                )
                 # Older descriptor-first packages carry the semantic bindings
                 # under per-field ``custom`` keys; current writers emit bare
                 # keys. R coalesces custom-first at every field
                 # (``.ms_read_salmon_datapackage``), so this reader does too.
-                custom = field.get("custom") if isinstance(field.get("custom"), dict) else {}
+                custom = _descriptor_object(field.get("custom"), "custom")
+
+                def text(*keys):
+                    return _descriptor_cell(
+                        *((custom if ":" in key else field, key) for key in keys),
+                        allowed=str,
+                    )
+
+                value_type = text("type")
                 dict_rows.append(
                     {
-                        "dataset_id": datapackage.get("id") or datapackage.get("name"),
+                        "dataset_id": dataset_id,
                         "table_id": resource_name,
-                        "column_name": field.get("name"),
-                        "column_label": field.get("title") or field.get("name"),
-                        "column_description": field.get("description"),
-                        "column_role": custom.get("sdp:columnRole", field.get("column_role")),
-                        "value_type": field.get("type", "string"),
-                        "unit_label": custom.get("sdp:unitLabel", field.get("unit_label")),
-                        "unit_iri": custom.get("sdp:unitIri", field.get("unit_iri")),
-                        "term_iri": custom.get("sdp:termIri", field.get("term_iri")),
-                        "term_type": custom.get("sdp:termType", field.get("term_type")),
-                        "required": required,
-                        "property_iri": custom.get("iAdopt:propertyIri", field.get("property_iri")),
-                        "entity_iri": custom.get("iAdopt:entityIri", field.get("entity_iri")),
-                        "constraint_iri": custom.get("iAdopt:constraintIri", field.get("constraint_iri")),
+                        "column_name": text("name"),
+                        "column_label": text("title", "name"),
+                        "column_description": text("description"),
+                        "column_role": text("sdp:columnRole", "column_role"),
+                        "value_type": "string" if value_type is None else value_type,
+                        "unit_label": text("sdp:unitLabel", "unit_label"),
+                        "unit_iri": text("sdp:unitIri", "unit_iri"),
+                        "term_iri": text("sdp:termIri", "term_iri"),
+                        "term_type": text("sdp:termType", "term_type"),
+                        "required": None if required is None else required is True,
+                        "property_iri": text("iAdopt:propertyIri", "property_iri"),
+                        "entity_iri": text("iAdopt:entityIri", "entity_iri"),
+                        "constraint_iri": text("iAdopt:constraintIri", "constraint_iri"),
                         # The legacy iAdopt:methodIri key is deliberately NOT
                         # read here: migrate_sdp_methods() reads old
                         # descriptors directly, so a descriptor-only sdp-0.2.0
                         # package keeps its method binding until migration
                         # relocates it to tables.csv.
-                        "statistical_modifier_iri": custom.get(
-                            "iAdopt:statisticalModifierIri",
-                            field.get("statistical_modifier_iri"),
+                        "statistical_modifier_iri": text(
+                            "iAdopt:statisticalModifierIri", "statistical_modifier_iri"
                         ),
                     }
                 )
@@ -1532,13 +2274,16 @@ def read_salmon_datapackage(path: str) -> Dict[str, object]:
         file_name = row.get("file_name")
         if not _has_value(resource_name) or not _has_value(file_name):
             continue
-        file_path = target / str(file_name)
-        if not file_path.exists() and not str(file_name).startswith("data/"):
-            file_path = target / "data" / str(file_name)
-        if file_path.exists():
+        # Joined as text, as in R: ``target / "/etc/passwd"`` is ``/etc/passwd``,
+        # and a ``Path`` drops the slash that ends one.
+        file_path = f"{target}/{file_name}"
+        if not os.path.exists(file_path) and not str(file_name).startswith("data/"):
+            file_path = f"{target}/data/{file_name}"
+        # A folder is not a table, and validation reports it as one not loaded.
+        if os.path.isfile(file_path):
             table_dict = dictionary[dictionary["table_id"] == resource_name]
             resources[str(resource_name)] = _read_resource_csv(
-                file_path, table_dict, str(resource_name)
+                Path(file_path), table_dict, str(resource_name)
             )
         else:
             # Mirrors R's read warning; the validator reports the missing
@@ -1583,7 +2328,12 @@ def _read_resource_csv(
     matches metasalmon 0.2.4 onward, and is the one behaviour this reader does
     not share with the 0.2.0 release it mirrors.
     """
-    raw = read_sdp_csv(file_path)
+    try:
+        raw = read_sdp_csv(file_path)
+    except pd.errors.EmptyDataError:
+        # A file with no header is a table with no columns, as in R. Validation
+        # names the columns it lacks.
+        raw = pd.DataFrame()
     declared_types = {}
     if (
         isinstance(table_dict, pd.DataFrame)
@@ -2129,7 +2879,13 @@ def _write_review_readme(package_path: Path, has_suggestions: bool) -> None:
             "Editing metadata/*.csv in a spreadsheet still works and is still",
             "supported. It is the fallback, not the recommended path: a",
             "spreadsheet edit leaves no record of why a term was chosen. If you",
-            "do use one, save the files back as CSV before re-validating.",
+            "do use one, save the files back as CSV, then rewrite the package",
+            "before validating it, so that datapackage.json agrees with them:",
+            "  pkg = read_salmon_datapackage(pkg_path)",
+            '  write_salmon_datapackage(pkg["resources"], pkg["dataset"],',
+            '                           pkg["tables"], pkg["dictionary"],',
+            '                           codes=pkg["codes"], path=pkg_path,',
+            "                           overwrite=True)",
             "",
             "Share the complete package directory or a zip of that directory.",
         ]
@@ -2329,8 +3085,8 @@ def create_sdp(
     ``overwrite=True`` replaces only directories recognized as owned package
     directories, and since the 0.2.0 rung it replaces only the files the writer
     owns within them: reviewed sidecars in an existing package survive a
-    rewrite. Pass ``prune=True`` (which requires ``overwrite=True``) for the
-    previous delete-everything behaviour. See
+    rewrite. Pass ``prune=True`` (which requires ``overwrite=True``) to delete
+    everything else, after the new package is in place. See
     :func:`write_salmon_datapackage`.
 
     Returns
@@ -3068,15 +3824,9 @@ def _collect_composite_hint_values(
     collect_from_frame(table_meta, "tables.csv")
 
     if datapackage_path:
-        descriptor_path = Path(datapackage_path)
-        datapackage = None
-        if descriptor_path.exists():
-            try:
-                with descriptor_path.open("r", encoding="utf-8") as fp:
-                    datapackage = json.load(fp)
-            except (OSError, ValueError):
-                datapackage = None
-        if isinstance(datapackage, dict):
+        # A missing file reads as ``None`` too.
+        datapackage = _load_descriptor(Path(datapackage_path))
+        if datapackage is not None:
             for field in all_fields:
                 if datapackage.get(field) is not None:
                     add(
@@ -3084,9 +3834,7 @@ def _collect_composite_hint_values(
                         field,
                         _nonempty_text_values(datapackage[field]),
                     )
-            for resource in datapackage.get("resources") or []:
-                if not isinstance(resource, dict):
-                    continue
+            for resource in _descriptor_objects(datapackage.get("resources")):
                 resource_name = resource.get("name") or "<unnamed_resource>"
                 for field in all_fields:
                     if resource.get(field) is not None:
@@ -3306,6 +4054,13 @@ def _collect_package_validation_issues(
                 "tables.csv: " + ", ".join(extra_code_tables) + ".",
             )
 
+    # The ``sdp.rules.yaml`` rules about the package's files. The checks below
+    # this line are metasalmonpy's own, and skip a table those rules already
+    # refused.
+    issues.extend(
+        _run_sdp_rule_checks("package", {"package": package, "path": path})
+    )
+
     n_table_rows = len(tables) if isinstance(tables, pd.DataFrame) else 0
     for position in range(n_table_rows):
         table_id = (
@@ -3313,21 +4068,7 @@ def _collect_package_validation_issues(
             if "table_id" in tables.columns
             else ""
         )
-        if not table_id:
-            continue
-
-        file_name = (
-            scalar_text(tables["file_name"].iloc[position])
-            if "file_name" in tables.columns
-            else ""
-        )
         if table_id not in resources:
-            add_issue(
-                "resource",
-                f"Table '{table_id}' points to resource '{file_name}', but "
-                "that file could not be loaded.",
-                table_id=table_id,
-            )
             continue
 
         table_dict = (
@@ -3342,11 +4083,6 @@ def _collect_package_validation_issues(
             else []
         )
         if not dict_cols:
-            add_issue(
-                "dictionary",
-                f"No dictionary rows found for table '{table_id}'.",
-                table_id=table_id,
-            )
             continue
 
         data_df = resources[table_id]
@@ -3449,29 +4185,6 @@ def _collect_package_validation_issues(
                 table_id=table_id,
                 column_name=mismatch["column"],
                 value=examples,
-            )
-
-        missing_in_data = [c for c in dict_cols if c not in data_cols]
-        if missing_in_data:
-            add_issue(
-                "columns",
-                f"Table '{table_id}' is missing dictionary columns in data: "
-                + ", ".join(missing_in_data)
-                + ".",
-                table_id=table_id,
-                column_name=", ".join(missing_in_data),
-            )
-
-        extra_in_data = list(
-            dict.fromkeys(c for c in data_cols if c not in dict_cols)
-        )
-        if extra_in_data:
-            add_issue(
-                "columns",
-                f"Table '{table_id}' has data columns not listed in "
-                "column_dictionary.csv: " + ", ".join(extra_in_data) + ".",
-                table_id=table_id,
-                column_name=", ".join(extra_in_data),
             )
 
         # Tidy check 4 (metasalmon #49, hub B-124): a column the dictionary
@@ -3660,16 +4373,25 @@ def _collect_package_validation_issues(
                 value=hint_values_detected,
             )
 
-    return pd.DataFrame(issues, columns=_ISSUE_COLUMNS)
+    from .sdp_rule_checks import _finding_rule_ids
+
+    frame = pd.DataFrame(issues, columns=_ISSUE_COLUMNS)
+    # Beside the frame, whose five columns are R's.
+    frame.attrs["sdp_rule_ids"] = _finding_rule_ids(issues)
+    return frame
 
 
 def _abort_package_validation_issues(issues: pd.DataFrame) -> None:
     """Mirror ``.ms_abort_package_validation_issues()``.
 
-    One abort naming the total, previewing up to ten messages, and — a
-    Python-side affordance R's cli abort cannot offer — carrying the full
-    typed frame on the raised error as ``.issues``.
+    One abort naming the total, previewing up to ten messages, and carrying the
+    ids of the SDP rules behind it as ``.sdp_rule_ids``, as R's condition does,
+    and — a Python-side affordance R's cli abort cannot offer — the full typed
+    frame as ``.issues``.
     """
+    from .sdp_rule_checks import _rule_id_lines
+
+    rule_ids = issues.attrs.get("sdp_rule_ids", [])
     total = len(issues)
     preview_n = min(10, total)
     lines = [
@@ -3680,8 +4402,10 @@ def _abort_package_validation_issues(issues: pd.DataFrame) -> None:
     if total > preview_n:
         remaining = total - preview_n
         lines.append(f"{remaining} more issue{'' if remaining == 1 else 's'} not shown.")
+    lines.extend(_rule_id_lines(rule_ids))
     error = ValueError("\n".join(lines))
     error.issues = issues
+    error.sdp_rule_ids = rule_ids
     raise error
 
 
@@ -3699,14 +4423,16 @@ def validate_salmon_datapackage(
     coded values appear in ``codes.csv`` when present; that the optional
     observation-structure, SSSOM mapping-set and measurement-decomposition
     artifacts validate when present; and then runs :func:`validate_dictionary`
-    plus :func:`~metasalmonpy.validation.validate_semantics`. Under
+    plus :func:`~metasalmonpy.validation.validate_semantics`. It checks every rule
+    the Salmon Data Package specification declares in ``sdp.rules.yaml``, and an
+    error from one carries the rule's id in its ``sdp_rule_ids`` attribute. Under
     ``require_iris=True`` it additionally refuses malformed absolute-IRI
     shapes in the six dictionary semantic fields and table ``*_iri`` fields,
     ``REVIEW:`` markers,
     unresolved ``MISSING ...:`` placeholders, blank schema-required metadata
-    fields and blank table ``observation_unit_iri`` values (a column a metadata
-    file does not have counts as blank in every row); in the default mode those
-    are reported as warnings.
+    fields, blank table ``observation_unit_iri`` values (a column a metadata
+    file does not have counts as blank in every row) and an ``smn`` or ``gcdfo``
+    IRI that names no term; in the default mode those are reported as warnings.
 
     Mirrors ``validate_salmon_datapackage()`` in metasalmon: every structural
     finding is collected into one typed issue frame (eight ``issue_type``
@@ -3715,9 +4441,93 @@ def validate_salmon_datapackage(
     problem (hub backlog #91 / PARITY.md row 41, converged at S10 chunk D).
     The returned ``issues`` frame is therefore empty whenever the call
     returns, exactly as in R.
+
+    **Rules that read a published vocabulary.** A table's ``method_iri``, and the
+    ``term_iri`` of each code in a ``sosa:usedProcedure`` column, must reach a
+    resource typed ``sosa:Procedure`` by zero or more ``skos:broader`` steps in
+    the published ``smn`` or ``gcdfo`` vocabulary. A ``protocol_iri`` in either
+    vocabulary must do the same, and a ``statistical_modifier_iri`` in either must
+    reach an ``iop:StatisticalModifier``. Validation reads those vocabularies from
+    w3id.org, once per session and only when a package names such a term. If one
+    cannot be read, the next validation tries again; if a search already
+    downloaded ``gcdfo`` in the session, validation uses that copy, with a warning.
+    A connection that gets no answer is given up after ten seconds, but a host is
+    tried at each of its IP addresses, so a network that drops packets can hold a
+    validation up for a minute or more.
+
+    An IRI its vocabulary does not declare, and one that reaches nothing of the
+    right type, are errors. An IRI that could not be checked, because its
+    vocabulary could not be read or is neither of the two, is a warning, and an
+    error under ``require_iris=True``. The exception is a ``protocol_iri`` or a
+    ``statistical_modifier_iri`` outside the two: it is reported as not checked
+    and accepted in both modes.
+
+    A ``method_iri`` value in ``column_dictionary.csv``, where sdp-0.2.0 recorded
+    a method, is an error: nothing reads it there. ``migrate_sdp_methods()`` moves
+    it.
+
+    **Terms that smn and gcdfo do not have.** ``https://w3id.org/smn/<name>`` and
+    ``https://w3id.org/gcdfo/salmon#<name>`` answer for any name, so an address
+    that answers does not show that a term exists. Validation therefore compares
+    every selected semantic IRI of the package with a list of the terms of the two
+    vocabularies that metasalmonpy ships, and makes no request to do it. The IRIs
+    are the ones :func:`verify_sdp_semantic_iris` requests: the ``*_iri`` fields of
+    the metadata CSVs, the accepted rows of the reviewed-selections ledger and the
+    IRIs of the reviewed SSSOM mapping sets.
+
+    An ``smn`` or ``gcdfo`` IRI that names no term in the list is a warning, and an
+    error under ``require_iris=True``. The message names the cell, the IRI and the
+    version of the vocabulary that the list was built from. Another spelling of a
+    real term is treated the same, such as ``http://`` for ``https://``, another
+    letter case, ``gcdfo#ConservationUnit`` for ``gcdfo/salmon#ConservationUnit``
+    or the CURIE ``smn:Stock``, and its message gives the exact IRI to write. A term
+    that its vocabulary has deprecated or removed is a warning in both modes,
+    because it was a term when the package was written.
+
+    The fields that a published vocabulary decides (above) are the exception: a
+    table's ``method_iri``, the ``term_iri`` of a code in a ``sosa:usedProcedure``
+    column, and a ``protocol_iri`` or a ``statistical_modifier_iri`` in either
+    vocabulary. An IRI there that the vocabulary, when it can be read, does not
+    declare is an error in both modes, whether the term is invented or retired.
+    That message ends with what the list says: the version of the list, that the
+    term is retired, or the exact IRI to write.
+
+    Not compared: the address of an ontology itself, of a version of it (three
+    numbers, such as ``https://w3id.org/smn/0.0.5``) or of a path below its
+    namespace (such as ``https://w3id.org/smn/modules/01-entity-systematics``), and
+    a CURIE in an SSSOM mapping set. The reviewed-selections ledger and
+    ``metadata/semantic_vocabulary.csv`` are not compared when they cannot be read,
+    and a warning says so. A ledger also cannot be read where the package has an EML
+    mapping sidecar, which can name the ledger, and PyYAML is not installed: install
+    ``metasalmonpy[eml]``.
+
+    The list is a snapshot. ``data/shared-vocabulary-terms.json`` in the installed
+    package names the version of each vocabulary, the files it was built from and
+    their SHA-256 values. A term that a vocabulary gains later is refused until
+    metasalmonpy ships a new list. :func:`find_terms` reads both vocabularies as
+    they are published on the day, so it can offer such a term before the list has
+    it.
+
+    **Editing the metadata CSVs by hand.** ``datapackage.json`` repeats part of
+    the CSV metadata. When the two disagree, validation warns, and
+    ``require_iris=True`` refuses the package. The CSVs are canonical: read the
+    package with :func:`read_salmon_datapackage` and write it back to the same
+    path with :func:`write_salmon_datapackage` and ``overwrite=True``. That keeps
+    the declared observation structures and every file the writer does not own.
     """
+    from .sdp_rule_checks import (
+        _finding_rule_ids,
+        _report_sdp_rule_findings,
+        _report_unchecked_sdp_rules,
+        _rule_hint_lines,
+        _rule_id_lines,
+    )
+    from .shared_vocabulary_terms import _shared_term_findings
+    from .vocabulary_graph import _VocabularyReader
+
     target = Path(path)
     package = read_salmon_datapackage(target)
+    _report_unchecked_sdp_rules(require_iris)
     dataset = package["dataset"]
     tables = package["tables"]
     dictionary = package["dictionary"]
@@ -3800,20 +4610,32 @@ def validate_salmon_datapackage(
         + _collect_review_iri_issues(tables, source_name="metadata/tables.csv")
         + _collect_review_iri_issues(codes, source_name="metadata/codes.csv")
     )
+    rule_findings = _run_sdp_rule_checks(
+        "metadata",
+        {"package": package, "path": target, "reader": _VocabularyReader()},
+    )
     # Unconditional: a method or protocol placement that is not an absolute
     # IRI is malformed in every validation mode, not only under
-    # ``require_iris`` — exactly as in ``.ms_validate_salmon_datapackage()``.
-    placement_issues = _collect_placement_iri_issues(
-        tables,
-        source_name="metadata/tables.csv",
-        id_fields=("table_id", "file_name"),
-    ) + _collect_placement_iri_issues(
-        dataset,
-        source_name="metadata/dataset.csv",
-        id_fields=("dataset_id",),
-        fields=("protocol_iri",),
+    # ``require_iris``. It is reported with the semantic issues, which the
+    # result returns.
+    malformed = [one for one in rule_findings if one["outcome"] == "malformed"]
+    rule_findings = [one for one in rule_findings if one["outcome"] != "malformed"]
+    placement_issues = [one["message"] for one in malformed]
+    # An smn or gcdfo IRI that names no term (hub item B-462). The term list that
+    # ships with the package answers, so this makes no request. It is reported
+    # with the semantic issues in every mode, as a REVIEW: marker is, and strict
+    # validation refuses it. A retired term is reported and not refused HERE. In a
+    # field that a rule above holds to the published vocabulary (a method, a
+    # protocol, a statistical modifier, the code of a procedure column), a term
+    # that the vocabulary no longer declares is already in ``rule_findings`` as
+    # absent, refused in every mode, with what the list says at the end of its
+    # message; ``_shared_term_findings()`` does not report that cell again.
+    term_findings = _shared_term_findings(target, package, rule_findings)
+    appended_semantic_issues = (
+        metadata_review_issues
+        + placement_issues
+        + [one["message"] for one in term_findings]
     )
-    appended_semantic_issues = metadata_review_issues + placement_issues
     if appended_semantic_issues:
         issue_frame = pd.DataFrame({"message": appended_semantic_issues})
         existing = semantic_validation.get("issues")
@@ -3840,7 +4662,15 @@ def validate_salmon_datapackage(
             )
             + _collect_absolute_iri_issues(codes, "metadata/codes.csv")
         )
+        refused = [one for one in rule_findings if one["level"] != "warning"]
+        final_review_issues += [one["message"] for one in refused]
+        final_review_issues += [
+            one["message"] for one in term_findings if one["level"] == "strict"
+        ]
+    _report_sdp_rule_findings(rule_findings, require_iris)
+    if require_iris:
         if final_review_issues:
+            rule_ids = _finding_rule_ids(malformed + refused)
             total = len(final_review_issues)
             preview = list(dict.fromkeys(final_review_issues))[:10]
             lines = [
@@ -3850,8 +4680,9 @@ def validate_salmon_datapackage(
             lines.extend(preview)
             lines.append(
                 "Resolve placeholder metadata, blank schema-required fields, "
-                "blank table observation-unit IRIs, malformed metadata IRIs, and any REVIEW-prefixed "
-                "IRIs before strict validation."
+                "blank table observation-unit IRIs, malformed metadata IRIs, any "
+                "REVIEW-prefixed IRIs, every smn or gcdfo IRI that names no term, "
+                "and every SDP rule finding before strict validation."
             )
             if total > len(preview):
                 remaining = total - len(preview)
@@ -3859,7 +4690,10 @@ def validate_salmon_datapackage(
                     f"{remaining} more unresolved review "
                     f"issue{'' if remaining == 1 else 's'} not shown."
                 )
-            raise ValueError("\n".join(lines))
+            lines.extend(_rule_hint_lines(rule_ids) + _rule_id_lines(rule_ids))
+            error = ValueError("\n".join(lines))
+            error.sdp_rule_ids = rule_ids
+            raise error
 
     sem_issues = semantic_validation.get("issues")
     if isinstance(sem_issues, pd.DataFrame) and len(sem_issues) > 0:

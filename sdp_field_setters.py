@@ -18,14 +18,25 @@ It reads the package against the rules that actually decide strict validation:
 the Frictionless schema's ``constraints.required`` (which this package parsed
 nowhere and consumed nowhere before the S5 port), the prose placeholder markers,
 the unresolved ``REVIEW:`` IRI marker, the measurement-column IRI requirement,
-and the table observation-unit IRI requirement. A field that no retrieval ever
-touched is as visible to it as one with five candidates.
+the table observation-unit IRI requirement, and the shipped list of smn and gcdfo
+terms (hub item B-462). A field that no retrieval ever touched is as visible to
+it as one with five candidates.
 
 "The rules that actually decide strict validation" is the whole claim, so every
 rule it omits is a defect and not a scoping choice: the scan reported a clean
 package for an unresolved ``REVIEW:`` IRI until 2026-09-15, because the prose
 test cannot see the marker. ``_is_unresolved_iri()`` records why that needed a
 second test rather than a wider first one.
+
+WHERE THE CLAIM IS NOT YET TRUE, and each is a residual and not a choice: an IRI
+the term list refuses in a file that no ``set_sdp_*()`` call writes (the extension
+CSVs, an SSSOM mapping set, the reviewed-selections ledger); the rules that read a
+published vocabulary for a method, a protocol or a statistical modifier (hub item
+B-463), for its TYPE and for whether the vocabulary still declares a term that the
+list holds as retired, which need a network that this function does not use; a
+``datapackage.json`` that disagrees with the CSVs; and an ``*_iri`` column that the
+schema does not declare. The docstring of :func:`review_metadata` names them to the
+user.
 
 Under the shipped schema settings it reads the BUNDLED schema rather than the
 remote one (``_schema_source()``), because a function documented as never
@@ -61,6 +72,7 @@ from .dictionary import _DICTIONARY_IRI_FIELDS, _dictionary_iri_components
 from .metadata import (
     align_columns,
     is_review_placeholder,
+    parse_logical,
     read_sdp_csv,
 )
 from .review_console import (
@@ -327,6 +339,7 @@ def _gap_row(
     column_name=None,
     code_value=None,
     hint: Optional[str] = None,
+    note: str = "",
 ) -> dict:
     """One gap row. ``hint`` becomes the placeholder inside the printed call."""
     if hint is None:
@@ -347,7 +360,7 @@ def _gap_row(
         "current_value": _text(current),
         "reason": reason,
         "hint": hint,
-        "note": "",
+        "note": note,
     }
 
 
@@ -396,6 +409,11 @@ def _annotate_decisions(gaps: list, target: Path) -> list:
         lookup[key] = _text(row.get("decision_reason"))
 
     for gap in gaps:
+        # A row that already has a note is a value strict validation refuses for
+        # what it says (hub item B-462), and its note is how to correct it. That is
+        # the newer fact about the slot: the IRI was written after the rejection.
+        if gap["note"]:
+            continue
         key = _slot_key(
             gap["file"],
             gap["table_id"],
@@ -412,6 +430,28 @@ def _annotate_decisions(gaps: list, target: Path) -> list:
             else "you rejected every candidate here: " + reason
         )
     return gaps
+
+
+def _unlisted_term_note(value, file_name: str, field: str) -> str:
+    """Why strict validation refuses the smn or gcdfo IRI in one cell, or ``""``.
+
+    The validator asks the same list (``_shared_term_problem()``) about the same
+    cell, split the same way (``_cell_iris()``), so the two cannot disagree about
+    which IRI is refused (hub item B-462). A retired term is not here: validation
+    warns about one and does not refuse it.
+    """
+    from .semantic_iri_verification import _SCALAR_IRI_FIELDS, _cell_iris
+    from .shared_vocabulary_terms import _shared_term_problem
+
+    iris = _cell_iris(value, None if field in _SCALAR_IRI_FIELDS[file_name] else ";")
+    sentences = []
+    for iri in iris:
+        outcome, detail = _shared_term_problem(iri)
+        if outcome in ("unlisted", "respelled"):
+            # The console prints the cell above this note, so the note names the
+            # IRI only where the cell holds more than one.
+            sentences.append(f"{'It' if len(iris) == 1 else iri} {detail}")
+    return " ".join(sentences)
 
 
 def _gaps_for_file(frame: pd.DataFrame, file_name: str) -> list:
@@ -449,7 +489,7 @@ def _gaps_for_file(frame: pd.DataFrame, file_name: str) -> list:
         reported: set = set()
 
         def add(
-            field, reason, hint=None, row=row, address=address, reported=reported
+            field, reason, hint=None, note="", row=row, address=address, reported=reported
         ):
             if field in reported:
                 return
@@ -461,6 +501,7 @@ def _gaps_for_file(frame: pd.DataFrame, file_name: str) -> list:
                     row.get(field),
                     reason,
                     hint=hint,
+                    note=note,
                     **address,
                 )
             )
@@ -498,6 +539,15 @@ def _gaps_for_file(frame: pd.DataFrame, file_name: str) -> list:
             ):
                 add(field, "iri", hint=_iri_hint(field))
                 continue
+            # An smn or gcdfo IRI that names no term, in any declared IRI field of
+            # any file: the validator asks the term list about every one. The note
+            # carries what the validator says, which for another spelling of a real
+            # term is the exact IRI to write.
+            if str(field).endswith("_iri"):
+                note = _unlisted_term_note(value, file_name, str(field))
+                if note:
+                    add(field, "unlisted", hint=_iri_hint(field), note=note)
+                    continue
             if field in keys:
                 continue
             if field in required and _is_unfilled_metadata(value):
@@ -628,9 +678,29 @@ def review_metadata(path) -> MetadataReview:
       that promises to name everything blocking strict validation, and a package
       left part-decided is the common case. Dictionary fields stay confined
       to that validator's fixed six; the other metadata files use *_iri;
+    * an IRI in the ``smn`` or ``gcdfo`` vocabulary that names no term of it, or
+      that is another spelling of one (``http://`` for ``https://``, another letter
+      case, the CURIE ``smn:Stock``), in any schema-declared ``*_iri`` field of the
+      four metadata files. The note under the call says what validation says,
+      which for another spelling is the exact IRI to write;
     * measurement columns missing ``term_iri``, ``property_iri``,
       ``entity_iri`` or ``unit_iri``;
     * ``tables.csv`` rows with a blank ``observation_unit_iri``.
+
+    What strict validation refuses and this does not list:
+
+    * such an IRI in a file other than the four (the measurement decompositions,
+      the observation components, ``semantic_vocabulary.csv``, an SSSOM mapping set
+      and the reviewed-selections ledger) or in an ``*_iri`` column the schema does
+      not declare. No ``set_sdp_*()`` call writes those;
+    * a ``method_iri``, a ``protocol_iri`` or a ``statistical_modifier_iri`` that
+      the published vocabulary refuses: a term that is not of the type its field
+      needs, or a retired term that the vocabulary no longer declares. A
+      ``set_sdp_*()`` call corrects the field, but validation learns this from the
+      published vocabulary, and this function does not use a network;
+    * a ``datapackage.json`` that no longer agrees with the CSVs.
+
+    :func:`validate_salmon_datapackage` names each one.
 
     It never contacts an LLM, and under the shipped schema settings it never
     contacts a network: the SDP schema it reads ``constraints.required`` from
@@ -755,6 +825,7 @@ _REASON_NOTES = {
     "placeholder": "placeholder text, refused by strict validation",
     "required": "required by the SDP schema and blank",
     "iri": "required IRI and not yet decided",
+    "unlisted": "not the IRI of an smn or gcdfo term, refused by strict validation",
 }
 
 
@@ -1036,9 +1107,7 @@ def _set_sdp_metadata(
     One logical edit changes a metadata CSV AND the descriptor keys that
     duplicate it, so both are rendered to bytes first and installed as ONE
     transactional set -- per-file atomicity would still leave a window where the
-    CSV is new and the descriptor is old, and
-    ``datapackage_consistent_with_csv_metadata`` is one of the dead rules in
-    ``sdp.rules.yaml``, so nothing would ever detect it.
+    CSV is new and the descriptor is old, a package strict validation refuses.
     """
     from .package_io import (
         _assert_managed_paths_contained,
@@ -1106,6 +1175,10 @@ def _set_sdp_metadata(
 
     for field, raw in values.items():
         value = _assert_metadata_value(raw, field)
+        if field == "required" and value is not pd.NA:
+            # Every reader takes any other text as "not required".
+            if parse_logical(pd.Series([value])).isna().any():
+                raise ValueError(f"required must be True or False, and not {value}.")
         if field not in frame.columns:
             frame[field] = pd.NA
         frame.at[index, field] = value

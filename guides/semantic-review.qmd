@@ -31,11 +31,12 @@ review
 ```
 ── spawners · spawner_count · variable ───────────────────────────────────────
    field:   column_dictionary.csv · term_iri
-   current: REVIEW:https://w3id.org/smn/SpawnerAbundance
+   current: REVIEW:https://w3id.org/gcdfo/salmon#SpawnerAbundance
 
-   [1] Spawner Abundance   smn   score 4.9
-       The number of mature salmon returning to spawn in a stream.
-       https://w3id.org/smn/SpawnerAbundance
+   [1] Spawner abundance   gcdfo   score 4.9
+       The abundance (count) of adult salmon that reach spawning grounds in a
+       given system and time period.
+       https://w3id.org/gcdfo/salmon#SpawnerAbundance
        review = accept_suggestion(review, "spawner_count", "variable", rank=1)
 
        review = reject_suggestion(review, "spawner_count", "variable")   # no candidate fits
@@ -46,9 +47,9 @@ review
    field:   tables.csv · observation_unit_iri
    current: <blank>
 
-   [1] Spawner Abundance   smn   score 4.9
-       The number of mature salmon returning to spawn in a stream.
-       https://w3id.org/smn/SpawnerAbundance
+   [1] Escapement estimate   smn   score 4.9
+       A measurement or estimate of escapement tied to a stock and a survey event.
+       https://w3id.org/smn/EscapementEstimate
        review = accept_suggestion(review, role="entity", rank=1, table="spawners")
 
        review = reject_suggestion(review, role="entity", table="spawners")   # no candidate fits
@@ -238,6 +239,8 @@ from metasalmonpy import validate_salmon_datapackage
 validate_salmon_datapackage(package_path, require_iris=True)
 ```
 
+Strict validation also refuses an `smn` or `gcdfo` IRI that names no term, such as a misspelled one. `review_metadata()` lists it where a `set_sdp_*()` call can correct it. In another file, such as the reviewed-selections ledger, only the message of `validate_salmon_datapackage()` names it, with its file, row and field. Those addresses answer for any name, so validation compares each IRI with a list of the two vocabularies' terms that ships with the package, and needs no network to do it. [Validation](edh-validation.qmd#terms-that-do-not-exist) says what the list covers.
+
 `chat_decomposition()`, the interactive whole-variable dialogue, is deprecated
 with the rest of the in-package model call: it raises `LLMDeprecationWarning`
 and is removed in 0.7.0.
@@ -327,11 +330,12 @@ harness's verdict now sits under the candidate it chose:
 ```
 ── spawners · spawner_count · variable ───────────────────────────────────────
    field:   column_dictionary.csv · term_iri
-   current: REVIEW:https://w3id.org/smn/SpawnerAbundance
+   current: REVIEW:https://w3id.org/gcdfo/salmon#SpawnerAbundance
 
-   [1] Spawner Abundance   smn   score 4.9
-       The number of mature salmon returning to spawn in a stream.
-       https://w3id.org/smn/SpawnerAbundance
+   [1] Spawner abundance   gcdfo   score 4.9
+       The abundance (count) of adult salmon that reach spawning grounds in a
+       given system and time period.
+       https://w3id.org/gcdfo/salmon#SpawnerAbundance
        llm: accept (confidence 0.9)
             Matches the column's definition.
        review = accept_suggestion(review, "spawner_count", "variable", rank=1)
@@ -514,7 +518,7 @@ way") and this package moved. See PARITY.md row 57.
 ## The spreadsheet fallback {#the-spreadsheet-fallback}
 
 Editing `metadata/*.csv` in a spreadsheet still works and is still supported.
-Save the files back as CSV and reload with `read_salmon_datapackage()`.
+Save the files back as CSV, then [rewrite the package](edh-validation.qmd#rewrite-the-package) so that `datapackage.json` agrees with them before you validate it.
 
 It is the fallback for one reason: the only record of a decision made that way
 is the mutated CSV. There is nothing saying which candidates were considered, on
@@ -522,7 +526,7 @@ what evidence the chosen one won, or that a slot was left blank deliberately —
 which makes it the one unreproducible link in a chain that is otherwise
 byte-reproducible, C-collated, hash-verified and guarded. `apply_sdp_semantics()`
 and the `set_sdp_*()` setters write straight into the package, so with them there
-is nothing to save or reload either.
+is nothing to save or rewrite either.
 
 `README-review.txt` in the package folder carries the same checklist, and
 `metadata/column_dictionary.csv` is a reasonable `context_files` input to

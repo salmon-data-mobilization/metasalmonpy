@@ -48,6 +48,12 @@ machine with no network. metasalmon's own suite pins
 0.2.0's NEWS records the gap that pin left: nothing had ever exercised a
 successful remote fetch. ``tests/test_sdp_schema.py`` closes it here with an
 injected fetcher, so the pin below costs no coverage.
+
+**The shared vocabularies are read from extracts.** Validation reads the
+published smn and gcdfo when a package names a method (hub item B-463). Here the
+extracts under ``data/shared-vocabularies/``, metasalmon's own, fill the session
+cache the published copies would, and a fetch that a test did not replace fails
+that test.
 """
 
 import importlib.util
@@ -87,7 +93,14 @@ def _bind_metasalmonpy_to_this_checkout() -> None:
 
 _bind_metasalmonpy_to_this_checkout()
 
-from metasalmonpy import sdp_schema, term_search  # noqa: E402  (after the binding)
+from metasalmonpy import sdp_schema, term_search, vocabulary_graph  # noqa: E402  (after the binding)
+
+_VOCABULARY_EXTRACTS = {
+    name: vocabulary_graph._read_vocabulary_graph(
+        Path(__file__).parent / "data" / "shared-vocabularies" / f"{name}.owl"
+    )
+    for name in vocabulary_graph._vocabulary_graph_caches
+}
 
 
 class _CheckoutRootIsADirectory:
@@ -133,8 +146,23 @@ def _reset_term_search_session_caches():
     term_search._gcdfo_index_cache.clear()
     term_search._release_index_cache.clear()
     term_search._term_cache.clear()
+    term_search._release_session_root = None
     yield
     term_search._smn_index_cache.clear()
     term_search._gcdfo_index_cache.clear()
     term_search._release_index_cache.clear()
     term_search._term_cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def _read_the_vocabulary_extracts(monkeypatch):
+    def unexpected_fetch(url, **_):
+        # A BaseException, so the reader cannot take it for an outage.
+        pytest.fail(f"validation tried to fetch {url}")
+
+    monkeypatch.setattr(vocabulary_graph, "fetch_salmon_ontology", unexpected_fetch)
+    monkeypatch.setattr(
+        vocabulary_graph,
+        "_vocabulary_graph_caches",
+        {name: {"index": graph} for name, graph in _VOCABULARY_EXTRACTS.items()},
+    )

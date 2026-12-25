@@ -91,7 +91,7 @@ respectively.
 Publish the entire package directory, not individual metadata files. A package
 is ready only after:
 
-- `validate_salmon_datapackage(path, require_iris=True)` passes;
+- `validate_salmon_datapackage(path, require_iris=True)` passes, after you [rewrite the package](edh-validation.qmd#rewrite-the-package) if you edited its CSVs by hand;
 - no `MISSING` or `REVIEW:` values remain;
 - metadata and semantic choices have received human review; and
 - any EDH XML has been rebuilt from the final metadata.
