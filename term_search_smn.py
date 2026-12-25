@@ -108,9 +108,11 @@ def _smn_expand_curie(term: str, prefixes: Mapping[str, str]) -> Optional[str]:
 # What a quoted text, an address and a comment look like in Turtle. An address
 # comes before a comment, because an address may hold a `#`.
 _TTL_QUOTED_OR_COMMENT = re.compile(
-    r'"""(?P<long>[^"\\]*(?:(?:\\.|"(?!""))[^"\\]*)*)"""'
-    r'|"(?P<short>[^"\\\n]*(?:\\.[^"\\\n]*)*)"'
-    r"|(?P<address><[^<>\s]*>)"
+    r'"""(?P<long2>[^"\\]*(?:(?:\\.|"(?!""))[^"\\]*)*)"""'
+    r"|'''(?P<long1>[^'\\]*(?:(?:\\.|'(?!''))[^'\\]*)*)'''"
+    r'|"(?P<short2>[^"\\\n]*(?:\\.[^"\\\n]*)*)"'
+    r"|'(?P<short1>[^'\\\n]*(?:\\.[^'\\\n]*)*)'"
+    r'|(?P<address><[^\x00-\x20<>"{}|^`]*>)'
     r"|#[^\n]*",
     re.DOTALL,
 )
@@ -119,12 +121,23 @@ _TTL_ESCAPED_CHARS = {"t": "\t", "b": "\b", "n": "\n", "r": "\r", "f": "\f"}
 
 
 def _smn_unescape(text: str) -> str:
-    """The characters that the escapes of a Turtle text stand for."""
+    """The characters that the escapes of a Turtle text stand for.
+
+    An escape whose number is no character that metasalmon can hold in a text,
+    such as half of a surrogate pair, stays as it is written.
+    """
 
     def character(match: "re.Match[str]") -> str:
         code = match.group(1) or match.group(2)
         if code:
-            return chr(int(code, 16))
+            number = int(code, 16)
+            if (
+                number in (0, 0xFFFE, 0xFFFF)
+                or 0xD800 <= number <= 0xDFFF
+                or number > 0x10FFFF
+            ):
+                return match.group(0)
+            return chr(number)
         return _TTL_ESCAPED_CHARS.get(match.group(3), match.group(3))
 
     return _TTL_ESCAPE.sub(character, text)
@@ -144,12 +157,14 @@ def _smn_set_texts_aside(text: str) -> Tuple[str, List[str]]:
     def set_aside(match: "re.Match[str]") -> str:
         if match.group("address") is not None:
             return match.group("address")
-        value = match.group("long")
-        if value is None:
-            value = match.group("short")
-        if value is None:
+        written = [
+            match.group(name)
+            for name in ("long2", "long1", "short2", "short1")
+            if match.group(name) is not None
+        ]
+        if not written:
             return ""
-        texts.append(re.sub(r"\s+", " ", _smn_unescape(value)).strip())
+        texts.append(re.sub(r"[ \t\r\n]+", " ", _smn_unescape(written[0])).strip(" "))
         return f'"{len(texts) - 1}"'
 
     return _TTL_QUOTED_OR_COMMENT.sub(set_aside, text), texts

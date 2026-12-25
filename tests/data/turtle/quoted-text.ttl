@@ -1,0 +1,38 @@
+@prefix smn: <https://w3id.org/smn/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix iao: <http://purl.obolibrary.org/obo/IAO_> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+
+# A comment; with "a quote and a semicolon.
+
+smn:OneLine a owl:Class ; # said "so; here
+  rdfs:label "One; line"@en ;
+  iao:0000115 "A length; a part of it, too. See #4 ; rdfs:label \"no label\"."@en ;
+  rdfs:subClassOf smn:Parent .
+
+smn:ThreeQuotes a owl:Class ;
+  rdfs:label "Three quotes"@en ;
+  iao:0000115 """The first part; the "second" part.
+
+# Not a comment; caf\u00e9.
+
+smn:NotATerm a owl:Class ."""@en ;
+  rdfs:subClassOf smn:Parent .
+
+smn:SingleQuotes a owl:Class ;
+  rdfs:label 'Single; quotes' ;
+  iao:0000115 '''See item #4; the 'second' part, and "this".''' ;
+  rdfs:comment 'See item #5; it\'s here.' ;
+  rdfs:subClassOf smn:Parent .
+
+smn:NoCharacter a owl:Class ;
+  rdfs:label "No character"@en ;
+  iao:0000115 "Half \uD83D, high \U00110000, last \uFFFF, none \u0000, <"@en ;
+  rdfs:subClassOf <https://w3id.org/smn/Parent#a> .
+
+smn:Old a owl:Class ;
+  rdfs:label "Old"@en, ""@en ;
+  owl:deprecated "true"^^xsd:boolean ;
+  rdfs:comment "Retired."@en .
