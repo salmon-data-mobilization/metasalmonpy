@@ -213,6 +213,38 @@ def test_find_terms_ranks_a_retired_term_below_every_current_one(gcdfo_index, mo
     assert not [name for name in found.columns if "retired" in name or "deprecated" in name]
 
 
+def test_the_note_of_a_retired_smn_term_does_not_bring_it_to_the_top(monkeypatch):
+    # smn's note for ``NCBITaxon_8018`` has the words "chum salmon", so a search for
+    # them finds the retired term (hub item B-507). The current term here has both
+    # words too, because a term is found only when it has every word of the query.
+    module = """@prefix smn: <https://w3id.org/smn/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix iao: <http://purl.obolibrary.org/obo/IAO_> .
+
+smn:NCBITaxon_8018 a owl:Class ;
+  rdfs:label "Oncorhynchus keta proxy class"@en ;
+  rdfs:comment "Deprecated. Use obo:NCBITaxon_8018 (Oncorhynchus keta, chum salmon)."@en ;
+  owl:deprecated true ;
+  dcterms:isReplacedBy <http://purl.obolibrary.org/obo/NCBITaxon_8018> .
+
+smn:SpawningGroup a owl:Class ;
+  rdfs:label "Spawning group"@en ;
+  iao:0000115 "A group of fish, such as the chum salmon of one river."@en .
+"""
+    index = parse_smn_ttl_modules({"https://w3id.org/smn/modules/01-entity-systematics": module})
+    monkeypatch.setattr(ts, "_smn_term_index", lambda *args, **kwargs: index)
+    found = find_terms("chum salmon", role="entity", sources=["smn"], expand_query=False)
+    assert found["iri"].tolist() == [
+        "https://w3id.org/smn/SpawningGroup",
+        "https://w3id.org/smn/NCBITaxon_8018",
+    ]
+    assert found["definition"].iloc[1].startswith(
+        "RETIRED TERM: use http://purl.obolibrary.org/obo/NCBITaxon_8018 instead."
+    )
+
+
 def test_a_retired_term_is_offered_with_its_notice_and_written_only_by_a_reviewed_decision(capsys):
     dictionary = pd.DataFrame(
         [
