@@ -11,7 +11,12 @@ from pathlib import Path
 
 import pytest
 
-from metasalmonpy.term_search_smn import _smn_set_texts_aside, parse_smn_ttl_modules
+from metasalmonpy.term_search_smn import (
+    _mark_retired_term,
+    _smn_set_texts_aside,
+    _smn_term_values,
+    parse_smn_ttl_modules,
+)
 
 MODULE = Path(__file__).parent / "data" / "turtle" / "quoted-text.ttl"
 
@@ -113,6 +118,26 @@ def test_the_datatype_of_a_text_is_not_a_replacement(index):
     assert row["definition"] == (
         "RETIRED TERM: no replacement was found in its vocabulary."
     )
+
+
+def test_a_datatype_goes_with_its_text_in_each_way_to_write_it():
+    prefixes = {"smn": "https://w3id.org/smn/", "xsd": "http://www.w3.org/2001/XMLSchema#"}
+    assert _smn_term_values(
+        '"0"^^<http://www.w3.org/2001/XMLSchema#string>', prefixes
+    ) == []
+    # White space on each side of ``^^``, and an address with a comma.
+    assert _smn_term_values(
+        '"0" ^^ xsd:string , smn:Other , "1"^^<https://example.org/a,smn:b> , '
+        "<https://example.org/c>",
+        prefixes,
+    ) == ["https://w3id.org/smn/Other", "https://example.org/c"]
+
+
+def test_a_no_break_space_at_the_end_of_a_retired_definition_stays():
+    assert _mark_retired_term("D.\u00a0", ["true"]) == (
+        "RETIRED TERM: no replacement was found in its vocabulary. D.\u00a0"
+    )
+    assert _mark_retired_term("D. \t\r\n", ["true"]).endswith("vocabulary. D.")
 
 
 def test_quotes_between_angle_brackets_are_a_text_and_not_an_address():
