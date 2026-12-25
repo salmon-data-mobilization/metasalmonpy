@@ -743,17 +743,31 @@ def two_table_package(root):
     def rewrite(
         file_names, resources=package["resources"], path=root, prune=False, table_ids=("a", "b")
     ):
-        package["tables"]["file_name"] = file_names
-        package["tables"]["table_id"] = table_ids
+        rows = [row % 2 for row in range(len(table_ids))]
+        tables = package["tables"].iloc[rows].reset_index(drop=True)
+        tables["file_name"] = file_names
+        tables["table_id"] = table_ids
         with warnings.catch_warnings(record=True) as said:
             warnings.simplefilter("always")
             write_salmon_datapackage(
-                resources, package["dataset"], package["tables"], package["dictionary"],
+                resources, package["dataset"], tables, package["dictionary"],
                 codes=package["codes"], path=str(path), overwrite=True, prune=prune,
             )
         return "\n".join(str(warning.message) for warning in said)
 
     return rewrite
+
+
+def data_resources(root):
+    """The ids and paths of the data tables in ``datapackage.json``."""
+    resources = json.loads((root / "datapackage.json").read_text())["resources"]
+    return {
+        entry["name"]: entry["path"] for entry in resources if entry["path"].startswith("data/")
+    }
+
+
+def listed_paths(root):
+    return list(pd.read_csv(root / "metadata" / "tables.csv")["file_name"])
 
 
 def relist(root, old, new):
@@ -819,6 +833,9 @@ def test_a_file_system_that_ignores_case_does_not_lose_a_table(tmp_path, monkeyp
     if real:
         assert sorted(os.listdir(root / "data")) == ["A.csv", "b.csv"]
         warned(root)
+        # A table with no data has no file to give another name to (B-493).
+        rewrite(["data/A.csv", "data/B.csv"], {"a": pd.DataFrame({"n": [1]})})
+        assert listed_paths(root) == ["data/A.csv", "data/b.csv"]
 
     before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
     fresh = tmp_path / "fresh"
@@ -1146,6 +1163,64 @@ def test_the_path_of_a_table_with_no_data_can_change_where_the_file_is_not_its_o
     on_disk = [(table_id, "data/b.csv") for table_id in "abc"]
     names = pd.Series(["data/b.csv", "data/b.csv", "data/c.csv"])
     assert package_io._kept_file(root, list("abc"), names, 0, on_disk) == "data/b.csv"
+
+
+@pytest.mark.parametrize("path", ["data/a.csv", None])
+def test_a_file_that_two_tables_share_is_not_lost_where_neither_has_data(path, tmp_path):
+    # Hub item B-493.
+    root = tmp_path / "package"
+    rewrite = two_table_package(root)
+    same = {"a": pd.DataFrame({"n": [1]}), "b": pd.DataFrame({"n": [1]})}
+    new = {"c": pd.DataFrame({"n": [5]})}
+    rewrite(["data/a.csv", "data/a.csv"], same)
+    assert "Removed" not in rewrite([path, path, "data/c.csv"], new, table_ids=["a", "b", "c"])
+    assert (root / "data" / "a.csv").read_text() == "n\n1\n"
+    assert data_resources(root) == {"a": "data/a.csv", "b": "data/a.csv", "c": "data/c.csv"}
+    # One moves away with its data, and the file is then that of the other.
+    rewrite(["data/a.csv", "data/a.csv"], same)
+    rewrite(["data/moved.csv", "data/a.csv"], {"a": pd.DataFrame({"n": [3]})})
+    assert (root / "data" / "a.csv").read_text() == "n\n1\n"
+    # One id with two files, which validation refuses, loses neither.
+    rewrite(["data/a.csv", "data/b.csv"])
+    relist(root, ",a,", ",b,")
+    rewrite([None, None, "data/c.csv"], new, table_ids=["b", "b", "c"])
+    assert sorted(os.listdir(root / "data")) == ["a.csv", "b.csv", "c.csv"]
+
+
+def test_a_new_id_for_a_table_with_no_data_does_not_delete_its_rows(tmp_path):
+    # Hub item B-493.
+    root = tmp_path / "package"
+    rewrite = two_table_package(root)
+    a = {"a": pd.DataFrame({"n": [3]})}
+    old_id = {**a, "b": pd.DataFrame({"n": [4]})}
+    before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+    message = "no file for the new table 'new', and it would delete data/b.csv, the file of table 'b'"
+    for path in ("data/new.csv", None):
+        for resources in (a, old_id):
+            with pytest.raises(ValueError, match=message):
+                rewrite(["data/a.csv", path], resources, table_ids=["a", "new"])
+    assert {path: path.read_bytes() for path in root.rglob("*") if path.is_file()} == before
+    # As the message says.
+    rewrite(["data/a.csv", "data/b.csv"], a, table_ids=["a", "new"])
+    assert (root / "data" / "b.csv").read_text() == "n\n2\n"
+    # A listed table that had no file before is no new id, so ``new`` can still be removed.
+    (root / "data" / "a.csv").unlink()
+    rewrite(["data/a.csv", "data/c.csv"], {"c": pd.DataFrame({"n": [5]})}, table_ids=["a", "c"])
+    assert os.listdir(root / "data") == ["c.csv"]
+
+
+@pytest.mark.parametrize(
+    "file_names",
+    [pd.Categorical(["a.csv", ""]), [float("nan")] * 2, pd.array([None] * 2, dtype="Int64")],
+    ids=["categorical", "float", "integer"],
+)
+def test_the_writer_can_fill_in_a_file_name_column_that_is_not_text(file_names, tmp_path):
+    # Hub item B-489. ``pd.read_csv()`` gives a blank column as numbers.
+    root = tmp_path / "package"
+    rewrite = two_table_package(root)
+    rewrite(file_names)
+    assert listed_paths(root) == ["data/a.csv", "data/b.csv"]
+    assert data_resources(root) == {"a": "data/a.csv", "b": "data/b.csv"}
 
 
 def test_a_table_id_with_a_slash_and_no_path_keeps_its_folder(tmp_path):

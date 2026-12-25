@@ -583,9 +583,10 @@ def _kept_file(target: Path, table_ids, file_names, row: int, on_disk):
 
     given, table_id = file_names.iloc[row], table_ids[row]
     listed = [_listed_file(target, name, on_disk) for at, name in on_disk if at == table_id]
-    own = [file for file in listed if file.is_file() and not others(file)[0]]
+    here = [file for file in listed if file.is_file()]
+    own = [file for file in here if not others(file)[0]]
     if not _has_value(given) or not str(given).strip():
-        return shown(own[0]) if own else given
+        return shown((own + here)[0]) if here else given
     named = _named_paths([table_id], [given])
     file = _listed_file(target, named[0][1], on_disk) if named else None
     if own and not (file and any(_same_file(target, file, path) for path in own)):
@@ -604,7 +605,8 @@ def _kept_file(target: Path, table_ids, file_names, row: int, on_disk):
             f"{table_id!r} too, or another file_name, or take it out of table_meta. "
             "No file was changed."
         )
-    return shown(file)
+    # As ``tables.csv`` on disk spells it: no file gets another name here.
+    return shown(next((path for path in here if _same_file(target, path, file)), file))
 
 
 def _named_paths(table_ids, file_names) -> list[tuple]:
@@ -1476,7 +1478,8 @@ def write_salmon_datapackage(
     the ``data/`` resources declared in ``tables.csv`` (including any a
     previous write declared and this one does not), ``datapackage.json``, and
     the ownership sentinel. A table that ``table_meta`` lists and ``resources``
-    has no data for keeps its file, and its ``file_name`` must stay as it is.
+    has no data for keeps its own file, and the writer stops where its
+    ``file_name`` is another one.
     Everything else is preserved: reviewed SSSOM mappings and measurement
     decompositions under ``metadata/semantic/``, EML and EDH XML,
     ``eml-mapping.yml``, review notes, ``publication/`` artifacts, and the
@@ -1556,6 +1559,8 @@ def write_salmon_datapackage(
         table_meta,
         dict_valid,
     )
+    # A column of numbers or of categories cannot take the text of a new path.
+    table_meta["file_name"] = table_meta["file_name"].astype(object)
     # Whose path the caller did not give: ``file_name`` is blank or outside ``data/``.
     path_not_given = set()
     for resource_name in resources:
@@ -1613,23 +1618,30 @@ def write_salmon_datapackage(
     table_ids = _ids_as_written(table_meta["table_id"])
     has_data = table_meta["table_id"].isin(list(resources))
     keep, kept_rows = [], []
-    if not prune:
-        file_names = table_meta["file_name"].astype(object)
-        for row in range(len(table_meta)):
-            if has_data.iloc[row]:
-                continue
-            file_names.iloc[row] = _kept_file(
-                target, table_ids, file_names, row, previous_tables
+    # New tables with no data and no file.
+    empty_tables = []
+    listed_ids = {"", *(table_id for table_id, _ in listed)}
+    file_names = table_meta["file_name"].copy()
+    for row, table_id in enumerate(table_ids):
+        if prune or has_data.iloc[row]:
+            continue
+        file_names.iloc[row] = _kept_file(target, table_ids, file_names, row, previous_tables)
+        files = [
+            target / name for _, name in _named_paths([table_id], [file_names.iloc[row]])
+        ]
+        keep += [(table_id, file) for file in files]
+        keep += [(at, file) for at, file in listed if at == table_id]
+        if files and files[0].is_file():
+            # Not where the call writes the data of another table to a file of both.
+            shared, _ = _other_owners(
+                target, table_ids, file_names, row, previous_tables, files[0]
             )
-            for table_id, name in _named_paths([table_ids[row]], [file_names.iloc[row]]):
-                file = target / name
-                keep.append((table_id, file))
-                if table_id and file.is_file() and not _other_owners(
-                    target, table_ids, file_names, row, previous_tables, file
-                )[0]:
-                    kept_rows.append(row)
-        if keep:
-            table_meta["file_name"] = file_names
+            with_data = {other for other, has in zip(table_ids, has_data) if has}
+            if table_id and not with_data.intersection(shared):
+                kept_rows.append(row)
+        elif table_id not in listed_ids:
+            empty_tables.append(table_id)
+    table_meta["file_name"] = file_names
 
     orphaned = [
         name
@@ -1639,6 +1651,27 @@ def write_salmon_datapackage(
             _same_file(target, target / new, target / name) for new in resolved_file_names
         )
     ]
+
+    # A new id for a table, with no data and another path, looks like one table that is
+    # gone and one that is new. The rows would be deleted.
+    kept_or_written = [file for _, file in keep] + [target / name for name in resolved_file_names]
+    gone = [
+        (table_id, file)
+        for table_id, file in listed
+        if table_id not in {"", *table_ids}
+        and file.is_file()
+        and not any(_same_file(target, other, file) for other in kept_or_written)
+    ]
+    if empty_tables and gone:
+        gone_id, gone_file = gone[0][0], gone[0][1].relative_to(target).as_posix()
+        raise ValueError(
+            f"This call has no data and no file for the new table {empty_tables[0]!r}, and it "
+            f"would delete {gone_file}, the file of table {gone_id!r}, which table_meta no "
+            f"longer lists. If this is one table with a new id, give {gone_file} as its "
+            "file_name, or give its data with the new id. If not, take table "
+            f"{empty_tables[0]!r} out of table_meta until you have its data. No file was "
+            "changed."
+        )
 
     dataset_id = dataset_meta["dataset_id"].iloc[0]
     # What ``datapackage.json`` repeats, as the CSVs spell it.
