@@ -15,7 +15,7 @@ import urllib.parse
 import urllib.request
 import warnings
 import xml.etree.ElementTree as ET
-from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Union
+from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Union
 
 try:
     import pandas as pd
@@ -37,11 +37,15 @@ from .ontology_release import (
 )
 from .term_search_smn import (
     _DCTERMS_NS,
+    _OBO_NS,
     _OWL_NS,
     _RDF_NS,
     _RDFS_NS,
+    _RETIRED_TERM_PENALTY,
     _SKOS_NS,
     SMN_INDEX_COLUMNS,
+    _is_retired_term,
+    _mark_retired_term,
     _smn_module_urls,
     _smn_release_index,
     _smn_role_hints,
@@ -866,6 +870,19 @@ def _parse_salmon_rdfxml(xml_text: str, iri_pattern: str) -> pd.DataFrame:
     about_attr = f"{{{_RDF_NS}}}about"
     ontology_tag = f"{{{_OWL_NS}}}Ontology"
 
+    # A subject can be written as more than one node: gcdfo writes a punned term
+    # as a class, an individual and a description, and the annotations are on one
+    # of them. What the vocabulary says about a retired term is therefore read
+    # from every node of its subject, so that each of its rows has the notice.
+    subject_nodes: Dict[str, List["ET.Element"]] = {}
+    for node in list(root):
+        iri = node.attrib.get(about_attr)
+        if iri and node.tag != ontology_tag:
+            subject_nodes.setdefault(iri, []).append(node)
+
+    def subject_values(iri: str, values: Callable, namespace: str, local: str) -> List[str]:
+        return [value for one in subject_nodes[iri] for value in values(one, namespace, local)]
+
     records: List[dict] = []
     for node in list(root):
         iri = node.attrib.get(about_attr)
@@ -910,7 +927,14 @@ def _parse_salmon_rdfxml(xml_text: str, iri_pattern: str) -> pd.DataFrame:
                 "iri": iri,
                 "label": label_fallback,
                 "alt_labels": " | ".join(alt_labels),
-                "definition": definition,
+                "definition": _mark_retired_term(
+                    definition,
+                    subject_values(iri, _xml_text_values, _OWL_NS, "deprecated"),
+                    subject_values(iri, _xml_resource_values, _DCTERMS_NS, "isReplacedBy")
+                    + subject_values(iri, _xml_resource_values, _OBO_NS, "IAO_0100001"),
+                    subject_values(iri, _xml_resource_values, _SKOS_NS, "exactMatch"),
+                    subject_values(iri, _xml_resource_values, _RDFS_NS, "seeAlso"),
+                ),
                 "resource_kind": _xml_local_tag(node.tag),
                 "in_scheme": " | ".join(in_scheme),
                 "parent_iris": " | ".join(parents),
@@ -1646,6 +1670,10 @@ def _score_and_rank_terms(df: pd.DataFrame, role, vocab_tbl: pd.DataFrame, query
         df["alignment_only"] = df["alignment_only"] | df["iri"].str.contains("wikidata.org", case=False, na=False)
 
     df = _apply_cross_source_agreement(df)
+    # Last, so that nothing that is added to a score lifts a retired term over a
+    # current one.
+    if "definition" in df.columns:
+        df["score"] -= df["definition"].map(_is_retired_term).astype(int) * _RETIRED_TERM_PENALTY
     return df.sort_values(by=["score", "source", "ontology", "label", "iri"], ascending=[False, True, True, True, True])
 
 
@@ -1833,6 +1861,14 @@ def find_terms(
         ``http_error``, ``error`` or ``unsupported``; a supported search with
         no matches remains ``success``. Unsupported and failed lookups warn
         that the result is incomplete and are not cached.
+
+        A term that smn or gcdfo has deprecated (``owl:deprecated``) is ranked
+        below every current term, whatever its label. Its ``definition`` begins
+        with ``RETIRED TERM:`` and gives the term that its vocabulary points to,
+        if it points to one. Its ``score`` is 100 lower than its match alone
+        would give, so it is normally negative. The other sources are searched
+        and ranked as they answer.
+
         When ``release`` or ``snapshot_dir`` pins an
         ontology the call searched, ``attrs["ontology_release"]`` records which
         release was searched: a DataFrame with one row per pinned ontology and

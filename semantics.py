@@ -22,6 +22,7 @@ from .metadata import (
     scalar_text,
 )
 from .term_search import _search_failed_sources, find_terms
+from .term_search_smn import _is_retired_term
 from .dwc_dp import suggest_dwc_mappings
 from .semantic_review_deprecation import deprecated_llm_entry_point
 
@@ -1929,6 +1930,20 @@ def apply_semantic_suggestions(
     # strategy also represents an explicit human decision, add it to this
     # exemption.
     if strategy != "reviewed":
+        # A term that its vocabulary has retired is offered last, with a notice,
+        # and it is the first candidate only when no current term matched. Then
+        # nothing is drafted: the field stays blank, which is what the review
+        # asks about.
+        if "definition" in suggestions_df.columns:
+            retired = suggestions_df["definition"].map(_is_retired_term).astype(bool)
+            if verbose and retired.any():
+                count = int(retired.sum())
+                print(
+                    f"{count} suggestion{'' if count == 1 else 's'} "
+                    f"name{'s' if count == 1 else ''} a retired term and "
+                    f"{'was' if count == 1 else 'were'} not applied."
+                )
+            suggestions_df = suggestions_df[~retired]
         suggestions_df = _filter_auto_apply_suggestions(out, suggestions_df)
     suggestions_df = suggestions_df[suggestions_df["dictionary_role"].isin(role_to_field)]
     if suggestions_df.empty:
