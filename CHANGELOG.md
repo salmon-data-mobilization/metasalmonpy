@@ -98,7 +98,7 @@
 
 * **`validate_semantics()` reports the `https` form of a QUDT IRI.** QUDT names its terms with `http`, such as `http://qudt.org/vocab/unit/INDIV`. The `https` address opens the same page but is a different IRI, so a join on it finds nothing. It is a warning, also under `require_iris=True`, and the message gives the IRI to write. The starter dictionary and the examples used the `https` form and are corrected. `write_eml_from_sdp()` still accepts both forms. metasalmon makes the same change.
 
-* A test now keeps the examples to terms that exist. It reads the full addresses and the short names, such as `gcdfo:SpawnerAbundance`, in the README, the guides, the docstrings, the shipped data files and the NuSEDS crosswalks. The part that needs the list of terms is skipped until the list ships (hub item B-462), which has its own test of the full addresses. `data/custom-gpt-prompt.md` no longer names `gcdfo:iadoptMethod`, which is not a term.
+* A second test now keeps the examples to terms that exist. The test from B-462 reads the full smn and gcdfo addresses in the README, the guides, the code and some of the data files. The new one also reads the short names, such as `gcdfo:SpawnerAbundance`, the other data files and the NuSEDS crosswalks. `data/custom-gpt-prompt.md` no longer names `gcdfo:iadoptMethod`, which is not a term.
 
 ## 0.6.3
 

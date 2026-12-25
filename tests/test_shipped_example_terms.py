@@ -10,18 +10,15 @@ Read here: the README, the guides, the docstrings, every text file under ``data/
 and the three NuSEDS crosswalks. Not read: ``CHANGELOG.md``, which names wrong
 terms as history, and comments, which discuss names that are not terms.
 
-Hub item B-462 adds ``test_shared_vocabulary_terms.py``, which checks the full IRIs
-in the README, the guides, the code and the CSV and Markdown files of ``data/``. It
-does not read short names (``gcdfo:SpawnerAbundance``), which is how the crosswalks
-write a term, nor the other files of ``data/``.
+``test_shared_vocabulary_terms.py`` (hub item B-462) checks the full IRIs in the
+README, the guides, the code and the CSV and Markdown files of ``data/``. It does not
+read short names (``gcdfo:SpawnerAbundance``), which is how the crosswalks write a
+term, nor the other files of ``data/``.
 
 A new term fails here until the list has it. That is the rule for examples: strict
 validation refuses a term that the list does not have.
 
-*The skip retires when* the list is in ``data/`` (hub item B-462), and the skip can
-then be deleted. The list is not read from a metasalmon checkout, because the guide
-is corrected in the same change that adds it. *The test retires when* validation
-reads these files itself.
+*Retires when* validation reads these files itself.
 """
 
 from __future__ import annotations
@@ -42,11 +39,6 @@ NAMESPACES = {"smn": "https://w3id.org/smn/", "gcdfo": "https://w3id.org/gcdfo/s
 
 _IRI = re.compile(r"https?://w3id\.org/(?:smn|gcdfo)[/#][^\s\"'<>`|(){}\[\],;\\]*")
 _CURIE = re.compile(r"(?<![A-Za-z0-9_:/#.-])(smn|gcdfo):([A-Za-z][A-Za-z0-9_-]*)")
-
-needs_list = pytest.mark.skipif(
-    not TERM_LIST.is_file(),
-    reason="the list of smn and gcdfo terms is not shipped yet (hub item B-462)",
-)
 
 
 def _terms_in(text):
@@ -129,7 +121,6 @@ def test_a_name_that_is_not_a_term_is_found():
     assert _problems(fine, terms, ontologies={"https://w3id.org/smn/research"}, data=True) == []
 
 
-@needs_list
 def test_the_readme_the_guides_and_the_docstrings_name_only_terms_that_exist(shipped):
     texts = {
         path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8")
@@ -143,7 +134,6 @@ def test_the_readme_the_guides_and_the_docstrings_name_only_terms_that_exist(shi
     assert problems == []
 
 
-@needs_list
 def test_the_shipped_data_files_name_only_terms_that_exist(shipped):
     suffixes = {".csv", ".json", ".md", ".txt", ".yaml", ".yml"}
     texts = {
@@ -162,7 +152,6 @@ def test_the_shipped_data_files_name_only_terms_that_exist(shipped):
     assert problems == []
 
 
-@needs_list
 @pytest.mark.parametrize(
     "crosswalk",
     [
