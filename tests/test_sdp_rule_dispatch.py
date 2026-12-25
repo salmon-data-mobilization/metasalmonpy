@@ -817,9 +817,9 @@ def test_two_paths_are_one_file_where_the_file_system_says_so(tmp_path, monkeypa
 
 
 def test_a_file_system_that_ignores_case_does_not_lose_a_table(tmp_path, monkeypatch):
-    # As macOS and Windows are by default. Elsewhere the answer of the file system is
-    # replaced, and the two spellings stay two files (hub item B-484). That stand-in
-    # retires when a CI job runs this test on a file system that ignores case.
+    # Hub item B-484. As macOS and Windows are by default, and as the ``macos`` job of
+    # CI runs it. Elsewhere the answer of the file system is replaced, so that the test
+    # says something there too, and the two spellings stay two files.
     real = ignores_case(tmp_path)
     if not real:
         monkeypatch.setattr(

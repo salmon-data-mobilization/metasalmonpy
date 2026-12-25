@@ -55,6 +55,10 @@
 
   To remove a table, take its rows out of `tables`, the dictionary and `codes`. Where `tables.csv` on disk already lists two tables at one file, a call with the data of one of them still replaces it, and validation still warns about the other. `prune=True` still deletes the file.
 
+* **`write_salmon_datapackage(prune=True)` deletes the old files only when the new package is in place** (hub item B-496, the metasalmonpy half of metasalmon's B-494). It deleted them first. A full disk, or a path that the disk cannot hold, such as `data/b.csv/a.csv` beside `data/b.csv`, then left nothing. Now a failed write leaves the package as it was. The disk needs room for the old and the new package at the same time.
+
+* **`tables.csv` gives a folder the name that it has on disk, on macOS and Windows** (hub item B-496, the metasalmonpy half of metasalmon's B-495). Those systems take `data/Sub` and `data/sub` for one folder. A move from one to the other left the old name on disk and put the new one in `tables.csv`, so a copy of the package could not be read on Linux. The writer now keeps the name on disk, and a message says so.
+
 * A table whose `table_id` has a slash and that has no `file_name` keeps the folder of its id, as in metasalmon (hub item B-489). `raw/x` was written to `data/x.csv`, and now goes to `data/raw/x.csv`. Two ids that differ only in the folder, such as `2019/sites` and `2020/sites`, no longer get one path.
 
 * A space before or after a `table_id` or `dataset_id` in a dictionary that you build in memory no longer leaves the columns of the table out of `datapackage.json` (hub item B-489). `write_salmon_datapackage()` dropped them without a message, although a read and a rewrite of the same package listed them.

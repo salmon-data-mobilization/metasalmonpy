@@ -182,3 +182,29 @@ jobs:
         run: pip install -e ".[test]"
       - name: Run the suite as AGENTS.md documents
         run: pytest -q
+
+  # The suite again, on a disk that ignores case, as macOS and Windows have by
+  # default. The jobs above have a disk that respects case, where a package that loses
+  # a table on a Mac passes every test (hub items B-484 and B-488).
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      OPENAI_API_KEY: ""
+      OPENROUTER_API_KEY: ""
+      METASALMON_LLM_API_KEY: ""
+      CHAPI_API_KEY: ""
+    steps:
+      - uses: actions/checkout@v4
+      # On a disk that respects case, this job would say nothing new and stay green.
+      - name: The disk must ignore case
+        run: d=$(mktemp -d) && touch "$d/case" && test -e "$d/CASE"
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install package and test tools
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[test,eml,context,verify]"
+      - name: Run offline suite
+        run: python -m pytest -q

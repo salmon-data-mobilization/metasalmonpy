@@ -3044,8 +3044,8 @@ def create_sdp(
     ``overwrite=True`` replaces only directories recognized as owned package
     directories, and since the 0.2.0 rung it replaces only the files the writer
     owns within them: reviewed sidecars in an existing package survive a
-    rewrite. Pass ``prune=True`` (which requires ``overwrite=True``) for the
-    previous delete-everything behaviour. See
+    rewrite. Pass ``prune=True`` (which requires ``overwrite=True``) to delete
+    everything else, after the new package is in place. See
     :func:`write_salmon_datapackage`.
 
     Returns
