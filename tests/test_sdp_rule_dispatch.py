@@ -818,7 +818,8 @@ def test_two_paths_are_one_file_where_the_file_system_says_so(tmp_path, monkeypa
 
 def test_a_file_system_that_ignores_case_does_not_lose_a_table(tmp_path, monkeypatch):
     # As macOS and Windows are by default. Elsewhere the answer of the file system is
-    # replaced, and the two spellings stay two files (hub item B-484).
+    # replaced, and the two spellings stay two files (hub item B-484). That stand-in
+    # retires when a CI job runs this test on a file system that ignores case.
     real = ignores_case(tmp_path)
     if not real:
         monkeypatch.setattr(
@@ -940,18 +941,21 @@ def test_a_table_read_from_outside_data_does_not_replace_the_persons_file(folder
         rewrite(["raw/a.csv", "data/b.csv"], changed)
 
 
-def test_an_old_file_that_cannot_be_removed_is_named_and_not_called_removed(tmp_path):
+def test_an_old_file_that_cannot_be_removed_is_named_and_not_called_removed(tmp_path, monkeypatch):
     root = tmp_path / "package"
     rewrite = two_table_package(root)
     rewrite(["data/old/a.csv", "data/b.csv"])
-    old = root / "data" / "old"
-    old.chmod(0o555)
-    try:
-        if os.access(old, os.W_OK):
-            pytest.skip("this user can write to every folder")
-        said = rewrite(["data/a.csv", "data/b.csv"])
-    finally:
-        old.chmod(0o755)
+    # In place of a folder that this user cannot change, which Windows and an
+    # administrator do not have.
+    delete = package_io.Path.unlink
+
+    def unlink(path, *args, **kwargs):
+        if path == root / "data" / "old" / "a.csv":
+            raise PermissionError(path)
+        delete(path, *args, **kwargs)
+
+    monkeypatch.setattr(package_io.Path, "unlink", unlink)
+    said = rewrite(["data/a.csv", "data/b.csv"])
     assert "could not be removed: data/old/a.csv" in said
     assert "Removed" not in said
     assert (root / "data" / "a.csv").read_text() == "n\n1\n"
