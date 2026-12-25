@@ -321,3 +321,12 @@ def test_a_tab_before_an_opening_quote_is_the_one_known_trim_mismatch(tmp_path):
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
+
+
+def test_a_line_feed_inside_quotes_is_not_trimmed(tmp_path):
+    # Hub item B-521. Measured with readr 2.2.0:
+    #   readr::read_csv(I('a,b,c\n"x\n","\ny","z\r"\n'), trim_ws = TRUE)
+    # keeps the two line feeds and trims the carriage return.
+    path = tmp_path / "break.csv"
+    path.write_bytes(b'a,b,c\n"x\n","\ny","z\r"\n')
+    assert read_sdp_csv(path).iloc[0].tolist() == ["x\n", "\ny", "z"]

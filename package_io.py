@@ -42,6 +42,7 @@ from .metadata import (
     READR_TRIM_CHARS,
     _absolute_iri_shape,
     _is_review_iri,
+    _quoted_cell,
 )
 from .nuseds import (
     nuseds_enumeration_method_crosswalk,
@@ -3588,7 +3589,7 @@ def _collect_absolute_iri_issues(
             if not _absolute_iri_shape(text):
                 messages.append(
                     f"{source_name} row {position + 1} field {field} is not an "
-                    f"absolute IRI: '{text}'."
+                    f"absolute IRI: {_quoted_cell(text)}."
                 )
     return messages
 
@@ -3655,7 +3656,6 @@ def _collect_placement_iri_issues(
             value = meta[field].iloc[position]
             if _placement_blank(value):
                 continue
-            text = str(value).strip()
             # ``REVIEW:`` markers have their own dedicated reporting path.
             if _is_review_iri(value):
                 continue
@@ -3663,7 +3663,7 @@ def _collect_placement_iri_issues(
                 context = _validation_row_context(meta, position, id_fields)
                 messages.append(
                     f"{source_name} {context} field {field} is not an "
-                    f"absolute IRI: '{text}'."
+                    f"absolute IRI: {_quoted_cell(value)}."
                 )
     return messages
 

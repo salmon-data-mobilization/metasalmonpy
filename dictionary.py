@@ -14,8 +14,10 @@ except ImportError as exc:  # pragma: no cover - import guard
 
 from .metadata import (
     READR_TRIM_CHARS,
+    _READR_FIELD_TRIM_CHARS,
     _absolute_iri_shape,
     _is_review_iri,
+    _quoted_cell,
     _code_list_applies,
     _readr_date_type,
     ensure_resource_mapping,
@@ -737,6 +739,7 @@ def _check_modifier_shape(context: dict) -> None:
 def _assert_dictionary_iri_shape(df: pd.DataFrame, fields: Sequence[str]) -> None:
     """Every populated cell that is not a REVIEW marker is an absolute IRI."""
     malformed_summary = []
+    broken = ""
     for field in fields:
         rows = [
             position + 1
@@ -754,10 +757,16 @@ def _assert_dictionary_iri_shape(df: pd.DataFrame, fields: Sequence[str]) -> Non
         ]
         if rows:
             malformed_summary.append(f"{field} (rows {_collapse_inline(rows)})")
+            for row in rows:
+                if not broken and re.search(r"[\r\n]", str(df[field].iloc[row - 1])):
+                    broken = (
+                        f" The {field} of row {row} holds a line break: "
+                        f"{_quoted_cell(df[field].iloc[row - 1])}."
+                    )
     if malformed_summary:
         raise ValueError(
             "Semantic IRI fields must contain absolute IRIs; invalid in "
-            + "; ".join(malformed_summary) + "."
+            + "; ".join(malformed_summary) + "." + broken
         )
 
 
@@ -797,11 +806,11 @@ def validate_dictionary(dict_df: pd.DataFrame, require_iris: bool = False) -> pd
     # The blank is not unchecked: `_collect_blank_required_metadata_fields()`
     # reports it, and strict validation still refuses it.
     #
-    # `READR_TRIM_CHARS`, not a parameterless `.str.strip()`, and the
+    # `_READR_FIELD_TRIM_CHARS`, not a parameterless `.str.strip()`, and the
     # difference is the whole correctness of this helper. `read_sdp_csv()`
     # trims exactly what `readr`'s `trim_ws = TRUE` trims -- ASCII space, tab,
-    # CR, LF -- so a cell holding only U+00A0 or U+3000 SURVIVES the read in
-    # both implementations and is a real token, not an absent one. A
+    # CR -- so a cell holding only U+00A0, U+3000 or a quoted line feed SURVIVES
+    # the read in both implementations and is a real token, not an absent one. A
     # parameterless `.str.strip()` removes Unicode whitespace too, which made
     # such a cell look absent here while
     # `_collect_blank_required_metadata_fields()` (which does use
@@ -816,7 +825,7 @@ def validate_dictionary(dict_df: pd.DataFrame, require_iris: bool = False) -> pd
     # *Retires when:* `read_sdp_csv()` stops being the single reader, at which
     # point "absent" has to be re-derived from whatever replaces it.
     def _present(series: pd.Series) -> pd.Series:
-        return series.notna() & (series.astype(str).str.strip(READR_TRIM_CHARS) != "")
+        return series.notna() & (series.astype(str).str.strip(_READR_FIELD_TRIM_CHARS) != "")
 
     # Validate value types
     declared_types = df["value_type"].loc[_present(df["value_type"])]
