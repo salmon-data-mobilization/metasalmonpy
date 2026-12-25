@@ -1750,7 +1750,9 @@ def test_b345_q63_excluded_metadata_marker_has_strict_shape_owner(
     try:
         assert not _is_review_iri(value)
         assert read_sdp_csv(csv).loc[0, field] == value
-        message = f"metadata/{file_name} row 1 field {field} is not an absolute IRI: '{value}'."
+        # A line break in the cell is shown as \n (hub item B-521).
+        shown = value.replace("\n", "\\n")
+        message = f"metadata/{file_name} row 1 field {field} is not an absolute IRI: '{shown}'."
         with _no_warnings(), pytest.raises(ValueError) as refused:
             validate_salmon_datapackage(filled_package, require_iris=True)
         assert str(refused.value).count(message) == 1

@@ -13,10 +13,15 @@ from .resource_types import _DATE_RE, parse_datetime_token
 from .sdp_schema import sdp_profile_version
 
 
-# readr's ``trim_ws = TRUE`` and R's ``trimws()`` strip exactly these
-# characters. U+00A0 and U+3000 are deliberately absent: neither R function
-# treats them as whitespace, so neither may this package.
+# R's ``trimws()`` strips exactly these characters, so a cell of only these is
+# blank. U+00A0 and U+3000 are deliberately absent: neither ``trimws()`` nor
+# readr treats them as whitespace, so neither may this package.
 READR_TRIM_CHARS = " \t\r\n"
+
+# What readr's ``trim_ws = TRUE`` strips from a field when it reads a CSV. A line
+# feed is not one of them: ``"x\n"`` in quotes keeps its line break (measured with
+# readr 2.2.0; hub item B-521).
+_READR_FIELD_TRIM_CHARS = " \t\r"
 
 # Q-63 (2026-09-25): ASCII case, spaces and tabs only. Cell and decoded XML
 # value consumers use match(), requiring the marker at the value's start.
@@ -114,7 +119,12 @@ R_CNTRL_CLASS = "\x00-\x1f\x7f-\x9f\u2028\u2029"
 
 
 def _trim_cell(value):
-    return value.strip(READR_TRIM_CHARS) if isinstance(value, str) else value
+    return value.strip(_READR_FIELD_TRIM_CHARS) if isinstance(value, str) else value
+
+
+def _quoted_cell(value) -> str:
+    """A cell's text in quotes, with a line break in it shown as ``\\n``."""
+    return "'" + str(value).replace("\r", "\\r").replace("\n", "\\n") + "'"
 
 
 def csv_na_token() -> str:
@@ -155,9 +165,10 @@ def read_sdp_csv(path: Union[str, Path], **kwargs) -> pd.DataFrame:
 
     * **All-character columns**, mirroring R's
       ``col_types = cols(.default = col_character())``.
-    * **``trim_ws = TRUE``** — ``READR_TRIM_CHARS`` are stripped from every
-      header and every field, inside quotes as well as outside, *before* the
-      missing-value token is matched. ``pandas`` does none of this, so
+    * **``trim_ws = TRUE``** — spaces, tabs and carriage returns are stripped
+      from every header and every field, inside quotes as well as outside,
+      *before* the missing-value token is matched. A line feed inside quotes
+      stays, so an IRI with one is not the IRI. ``pandas`` does none of this, so
       ``a, b`` (a space after the comma) parsed as ``" b"`` here while R read
       ``"b"``.
     * **The empty field is the only missing token** — ``csv_na_token()``,

@@ -254,7 +254,8 @@ def apply_sdp_semantics(
 
 def _read_descriptor(descriptor_path: Path) -> dict:
     try:
-        with descriptor_path.open("r", encoding="utf-8") as stream:
+        # A byte-order mark is read past, as validation reads past it: Notepad adds one.
+        with descriptor_path.open("r", encoding="utf-8-sig") as stream:
             return json.load(stream)
     except json.JSONDecodeError as error:
         # The parser's message quotes the file's own bytes, so it is external

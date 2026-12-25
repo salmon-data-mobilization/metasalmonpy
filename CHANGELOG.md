@@ -94,6 +94,12 @@
 
 * **metasalmonpy is licensed under CC BY 4.0 and has a `CITATION.cff`** (hub item B-459). Releases up to 0.6.3 carried no licence file and no licence in `pyproject.toml`. `LICENSE.md` now holds the CC BY 4.0 legal code, identical to metasalmon's, and `pyproject.toml` declares `CC-BY-4.0`, so the sdist and the wheel carry the licence. Building from source now needs setuptools 77 or later, the first that reads that declaration. `CITATION.cff` gives the title, author, abstract, keywords and licence that GitHub's citation box and a Zenodo archive of a release read; it has no version field, so the version stays where it is kept now. Not a behavioural change: metasalmon took the same licence and citation file in its 0.6.3 (metasalmon pull request #298).
 
+* **Three kinds of file that a spreadsheet or a text editor leaves are read as metasalmon reads them** (hub items B-481, B-521 and B-523).
+
+  - **A byte-order mark no longer stops the observation-structure files or the descriptor.** Excel's "CSV UTF-8" puts one before the first column name, so `observation_structures.csv` and `observation_components.csv` were refused for a missing column. `set_sdp_dataset()`, the other setters and `migrate_sdp_methods()` stopped on a `datapackage.json` that starts with one, which `validate_salmon_datapackage()` reads.
+  - **A line break at the end of a quoted cell is part of the value.** The reader stripped it, so strict validation passed an IRI that ends in one, and metasalmon refused it. Both now refuse it, and the message shows the break as `\n`. A `value_type` or a `column_role` that ends in a line break, or holds only one, is refused in both modes, as in metasalmon. In every other metadata cell the break now stays in the value.
+  - **A byte that is not UTF-8 in an IRI that nobody accepted stops nothing.** In `reviewed_semantic_selections.csv` such a byte in the `iri` of a rejected row stopped the check of the whole ledger, so strict validation passed an invented smn or gcdfo term in an accepted row, with a warning, and `verify_sdp_semantic_iris()` stopped with an error. In an accepted row it still does.
+
 ## 0.6.3
 
 Joint patch with metasalmon 0.6.3. An SSSOM mapping set may record a reviewed non-match with `predicate_modifier` `Not`. A `Not` row is never read as a match, and any other `predicate_modifier` value is refused. The SDP schema pin and the vendored bundle move to `sdp-0.3.3`, so a package written with a blank `spec_version` declares `sdp-0.3.3`, and every semantic-review `packet_id` changes.
