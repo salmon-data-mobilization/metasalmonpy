@@ -10,6 +10,11 @@ Read here: the README, the guides, the docstrings, every text file under ``data/
 and the three NuSEDS crosswalks. Not read: ``CHANGELOG.md``, which names wrong
 terms as history, and comments, which discuss names that are not terms.
 
+Hub item B-462 adds ``test_shared_vocabulary_terms.py``, which checks the full IRIs
+in the README, the guides, the code and the CSV and Markdown files of ``data/``. It
+does not read short names (``gcdfo:SpawnerAbundance``), which is how the crosswalks
+write a term, nor the other files of ``data/``.
+
 A new term fails here until the list has it. That is the rule for examples: strict
 validation refuses a term that the list does not have.
 
