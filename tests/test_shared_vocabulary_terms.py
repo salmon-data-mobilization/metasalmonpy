@@ -275,6 +275,9 @@ def test_another_spelling_of_a_real_term_is_refused_and_the_message_gives_the_ir
         INVENTED,
         "http://w3id.org/smn/NoSuchTerm",
         "smn:NoSuchTerm",
+        # In a CURIE the text after the prefix is one name, so this is not a path below
+        # the namespace.
+        "smn:modules/07-controlled-vocabularies", "smn:0.0.5/Stock",
         "https://w3id.org/smn/./NoSuchTerm",
         "https://w3id.org/smn/NoSuchTerm/",
         "https://w3id.org/smn#NoSuchTerm",
@@ -633,24 +636,34 @@ def test_every_file_that_holds_a_selected_semantic_iri_is_asked_about_and_named(
         return "\t".join([f"https://example.org/subject/{subject}", "skos:closeMatch", modifier,
                           target, "semapv:ManualMappingCuration"])
 
-    source = root / "source.sssom.tsv"
-    source.write_text("\n".join([
-        "# sssom_version: 1.1", "# mapping_set_id: https://example.org/mappings/term-test",
-        "# mapping_set_version: v0", "# license: https://creativecommons.org/licenses/by/4.0/",
-        "# subject_source: https://example.org/subject/", "# subject_source_version: v0",
-        "# object_source: https://w3id.org/smn/", "# object_source_version: v0",
-        "# curie_map:", "#   smn: https://w3id.org/smn/",
-        "\t".join(["subject_id", "predicate_id", "predicate_modifier", "object_id",
-                   "mapping_justification"]),
-        # A rejected candidate, and a CURIE, which is SSSOM's own notation.
-        mapping("S-0001", "Not", no_such("Negated")),
-        mapping("S-0002", "", no_such("Mapped")),
-        mapping("S-0003", "", "smn:NoSuchCurie"),
-    ]) + "\n", encoding="utf-8")
-    write_sdp_sssom(root, source)
-    mapping_set = json.loads(
+    def mapping_set(name, *mappings):
+        source = root / f"{name}.sssom.tsv"
+        source.write_text("\n".join([
+            "# sssom_version: 1.1", f"# mapping_set_id: https://example.org/mappings/{name}",
+            "# mapping_set_version: v0", "# license: https://creativecommons.org/licenses/by/4.0/",
+            "# subject_source: https://example.org/subject/", "# subject_source_version: v0",
+            "# object_source: https://w3id.org/smn/", "# object_source_version: v0",
+            "# curie_map:", "#   smn: https://w3id.org/smn/",
+            "\t".join(["subject_id", "predicate_id", "predicate_modifier", "object_id",
+                       "mapping_justification"]),
+            *mappings,
+        ]) + "\n", encoding="utf-8")
+        return source
+
+    write_sdp_sssom(root, [
+        mapping_set(
+            "term-test-1",
+            # A rejected candidate, and a CURIE, which is SSSOM's own notation.
+            mapping("S-0001", "Not", no_such("Negated")),
+            mapping("S-0002", "", no_such("Mapped")),
+            mapping("S-0003", "", "smn:NoSuchCurie"),
+        ),
+        # Every set that the manifest names is read, and not only the first.
+        mapping_set("term-test-2", mapping("S-0001", "", no_such("MappedInTheSecondSet"))),
+    ])
+    first_set, second_set = [entry["path"] for entry in json.loads(
         (root / "metadata/semantic/mapping-sets.json").read_text(encoding="utf-8")
-    )["mapping_sets"][0]["path"]
+    )["mapping_sets"]]
 
     findings = _shared_term_findings(root)
     # In this order, which is metasalmon's.
@@ -667,7 +680,8 @@ def test_every_file_that_holds_a_selected_semantic_iri_is_asked_about_and_named(
         + no_such("Relation"),
         f"metadata/semantic_vocabulary.csv row 1 field iri: {no_such('VocabularyTerm')}",
         # The number of a row counts the rows that select nothing.
-        f"{mapping_set} row 2 field object_id: {no_such('Mapped')}",
+        f"{first_set} row 2 field object_id: {no_such('Mapped')}",
+        f"{second_set} row 1 field object_id: {no_such('MappedInTheSecondSet')}",
         f"reviewed_semantic_selections.csv row 2 field iri: {no_such('Accepted')}",
     ]
     assert [one["message"].split(" is not in the list of ")[0] for one in findings] == expected
@@ -680,6 +694,32 @@ def test_every_file_that_holds_a_selected_semantic_iri_is_asked_about_and_named(
     assert {one.rsplit(": ", 1)[-1] for one in expected} <= set(selected)
     assert not [iri for iri in selected if re.search(
         "Rejected|Negated|Candidate|SourceDocument|NoSuchCurie", iri)]
+
+
+@pytest.mark.parametrize("space", ["\u00a0", "\f", "\v"])
+def test_the_collectors_trim_only_what_readr_trims(tmp_path, space):
+    # str.strip() removes each of these and readr removes none. So the value is not the
+    # IRI of the term, and it reaches both checks as the cell holds it.
+    root = metadata_without_iris(tmp_path)
+    write_rows(root, "metadata/column_dictionary.csv",
+               table_id=["x", "x"], column_name=["plain", "odd"],
+               constraint_iri=[f" {smn('Stock')} ;\t{smn('Stock')}\n", f"{smn('Stock')}{space}"])
+    (found,) = _shared_term_findings(root)
+    assert found["message"].startswith(
+        "metadata/column_dictionary.csv row 2 (table_id=x, column_name=odd) field "
+        f"constraint_iri: {smn('Stock')}{space} is not in the list of smn terms"
+    )
+    assert _selected_iris(root) == [smn("Stock"), f"{smn('Stock')}{space}"]
+
+
+def test_the_term_findings_follow_the_unresolved_markers(coho):
+    # In metasalmon's order: a REVIEW: marker is what the author still has to decide.
+    set_sdp_column(coho, "WATERBODY", table=TABLE, term_iri=INVENTED, quiet=True)
+    set_sdp_table(coho, TABLE, observation_unit_iri=f"REVIEW:{smn('Stock')}", quiet=True)
+    result, _, _ = validated(coho, False)
+    marker, term = result["semantic_validation"]["issues"]["message"]
+    assert "REVIEW-prefixed" in marker and "observation_unit_iri" in marker
+    assert f"field term_iri: {INVENTED} is not in the list" in term
 
 
 def test_a_package_with_no_metadata_csvs_is_judged_from_its_descriptor(coho):
