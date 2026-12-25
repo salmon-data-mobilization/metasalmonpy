@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import importlib.util
 import io
 import json
 import re
@@ -722,6 +723,28 @@ def test_a_ledger_that_a_sidecar_selects_is_reported_as_not_checked_without_pyya
     assert len(warned) == 1
     assert "The reviewed semantic selections were not checked" in warned[0]
     assert "Install metasalmonpy[eml]" in warned[0]
+
+    # Neither is passed over: a sidecar that names a ledger the package does not have,
+    # which is an error to report with PyYAML, and a ledger that the sidecar does not
+    # name, which is read with PyYAML.
+    ledger, sidecar = coho / LEDGER, coho / "metadata" / "eml-mapping.yml"
+    ledger.rename(coho / "elsewhere.csv")
+    assert "Install metasalmonpy[eml]" in validated(coho, True)[2][0]
+    (coho / "elsewhere.csv").rename(ledger)
+    sidecar.write_text("title: Coho\n", encoding="utf-8")
+    assert "Install metasalmonpy[eml]" in validated(coho, True)[2][0]
+
+
+def test_a_sidecar_in_a_package_with_no_ledger_needs_no_pyyaml(coho, monkeypatch):
+    # Every package with an EML sidecar got the warning of the test above in a core
+    # install, although there was no ledger to check.
+    (coho / "metadata" / "eml-mapping.yml").write_text("title: Coho\n", encoding="utf-8")
+    expected = _selected_iris(coho) if importlib.util.find_spec("yaml") else None
+    monkeypatch.setitem(sys.modules, "yaml", None)
+    for require_iris in (False, True):
+        _, error, warned = validated(coho, require_iris)
+        assert error is None and warned == []
+    assert expected in (None, _selected_iris(coho))
 
 
 def test_an_evidence_file_that_cannot_be_read_is_reported_as_not_checked(coho):

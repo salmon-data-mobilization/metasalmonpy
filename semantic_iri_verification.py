@@ -306,6 +306,12 @@ def _review_ledgers(root) -> List[Tuple[str, Path]]:
     except ModuleNotFoundError as error:
         if error.name != "yaml":
             raise
+        # PyYAML is needed to choose between ledgers, and to report a ledger that the
+        # sidecar names and the package does not have. Both ledger names end with the
+        # text looked for here. With neither, there is no ledger to read.
+        source = Path(mapping_file).read_text(encoding="utf-8", errors="replace")
+        if _LEDGER_NAMES[0] not in source and not any(path.exists() for _, path in fallback):
+            return fallback
         raise ImportError(
             "Reading a mapped semantic-review ledger requires optional PyYAML. "
             "Install metasalmonpy[eml]; packages without a sidecar and injected "

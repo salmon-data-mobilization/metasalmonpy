@@ -4341,7 +4341,9 @@ def validate_salmon_datapackage(
     namespace (such as ``https://w3id.org/smn/modules/01-entity-systematics``), and
     a CURIE in an SSSOM mapping set. The reviewed-selections ledger and
     ``metadata/semantic_vocabulary.csv`` are not compared when they cannot be read,
-    and a warning says so.
+    and a warning says so. A ledger also cannot be read where the package has an EML
+    mapping sidecar, which can name the ledger, and PyYAML is not installed: install
+    ``metasalmonpy[eml]``.
 
     The list is a snapshot. ``data/shared-vocabulary-terms.json`` in the installed
     package names the version of each vocabulary, the files it was built from and
