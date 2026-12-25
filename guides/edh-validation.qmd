@@ -54,13 +54,25 @@ Validation does not report a table's label or description, a date of the tempora
 
 You can skip the rewrite if you made every change with `apply_sdp_semantics()` and the `set_sdp_*()` functions, which keep `datapackage.json` in step.
 
+### Terms that do not exist are refused {#terms-that-do-not-exist}
+
+`https://w3id.org/smn/<name>` and `https://w3id.org/gcdfo/salmon#<name>` answer for any name, so an IRI that opens in a browser is not shown to be a term by that. Validation compares every selected semantic IRI with a list of the two vocabularies' terms that ships with metasalmonpy, and needs no network to do it.
+
+| Message | What it means | What to do |
+|---|---|---|
+| `is not in the list of smn terms` (or `gcdfo`) | The vocabulary has no term of that name | Correct the spelling, or choose a term with `find_terms()` |
+| `is not the exact IRI of a term` | It is another spelling of a real term, such as `http://` for `https://`, another letter case or the CURIE `smn:Stock` | Write the IRI that the message gives |
+| `is a retired term` | The vocabulary has deprecated or removed the term | Choose a current term |
+
+The first two are warnings, and errors under `require_iris=True`. The third is a warning in both modes. The message names the version of the vocabulary that the list was built from. The list is a snapshot, so a term that a vocabulary gained later is refused until metasalmonpy ships a new list.
+
 ### Methods are checked against the published vocabularies
 
 A table's `method_iri`, and the `term_iri` of every code in a `sosa:usedProcedure` column, must name a method that the Salmon Domain Ontology (`smn`) or the DFO Salmon Ontology (`gcdfo`) declares. Validation reads the published vocabulary, so it needs a network connection, and follows `skos:broader` from the term up to something typed `sosa:Procedure`. A `protocol_iri` in either vocabulary must do the same. Validation reports three different problems:
 
 | Message | What it means | What to do |
 |---|---|---|
-| `is absent` | The vocabulary was read and does not contain the IRI | Correct the IRI |
+| `is absent` | The vocabulary was read and does not contain the IRI | Correct the IRI, as the end of the message says |
 | `is unreachable`, or `is a Hyatt estimate type` | The IRI exists and is not a kind of procedure | Choose a method term |
 | `was not checked` | The vocabulary could not be read, or is not one metasalmonpy reads | Try again online, or use an `smn` or `gcdfo` method |
 
