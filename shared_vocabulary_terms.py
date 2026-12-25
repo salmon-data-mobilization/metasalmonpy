@@ -367,6 +367,9 @@ def _shared_term_findings(
     warning in both modes, and the other files are still judged. *That exception
     retires when* validation itself checks the form of both files.
     """
+    # Read before any file, and outside ``judged_if_read()``. A list that is not the
+    # shipped one is an error for every package, and not a file left unchecked.
+    _shared_term_list()
     root = Path(path)
     absent = [one["message"] for one in reported if one["outcome"] == "absent"]
 

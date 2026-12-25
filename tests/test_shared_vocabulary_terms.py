@@ -176,9 +176,17 @@ def test_validation_stops_on_a_list_that_is_not_the_shipped_one(tmp_path, monkey
     package = example(tmp_path)
     monkeypatch.setattr(shared_vocabulary_terms, "_DATA_DIR", tmp_path)
     _shared_term_list.cache_clear()
+    # The list is asked before a file is read: also for a package that selects no IRI,
+    # and for one whose only IRIs are in a file that validation may leave unchecked.
+    no_iris = metadata_without_iris(tmp_path / "no-iris")
+    only_ledger = metadata_without_iris(tmp_path / "only-ledger")
+    write_rows(only_ledger, LEDGER, iri=[smn("NoSuchTerm")], decision=["accepted"])
     try:
         with pytest.raises(RuntimeError, match="is not the one metasalmonpy shipped"):
             validate_salmon_datapackage(package)
+        for root in (no_iris, only_ledger):
+            with pytest.raises(RuntimeError, match="is not the one metasalmonpy shipped"):
+                _shared_term_findings(root)
     finally:
         _shared_term_list.cache_clear()
 
@@ -580,6 +588,14 @@ def write_rows(root: Path, relative: str, **columns) -> Path:
     return target
 
 
+def metadata_without_iris(root: Path) -> Path:
+    """The three metadata files that the collectors need, with no IRI in them."""
+    write_rows(root, "metadata/dataset.csv", dataset_id=["x"])
+    write_rows(root, "metadata/tables.csv", table_id=["x"])
+    write_rows(root, "metadata/column_dictionary.csv", term_iri=[None])
+    return root
+
+
 def test_every_file_that_holds_a_selected_semantic_iri_is_asked_about_and_named(tmp_path):
     root = tmp_path / "package"
 
@@ -904,10 +920,7 @@ def test_a_secret_in_the_reason_a_file_was_not_checked_is_redacted(tmp_path, mon
     def fail(_root):
         raise RuntimeError("could not read it; Authorization: Bearer test-credential")
 
-    root = tmp_path
-    write_rows(root, "metadata/dataset.csv", dataset_id=["x"])
-    write_rows(root, "metadata/tables.csv", table_id=["x"])
-    write_rows(root, "metadata/column_dictionary.csv", term_iri=[None])
+    root = metadata_without_iris(tmp_path)
     monkeypatch.setattr(shared_vocabulary_terms, "_ledger_iri_cells", fail)
     (found,) = _shared_term_findings(root)
     assert found["outcome"] == "unread" and found["level"] == "warning"
