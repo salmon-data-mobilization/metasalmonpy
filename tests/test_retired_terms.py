@@ -15,6 +15,7 @@ from metasalmonpy import apply_semantic_suggestions, find_terms, suggest_semanti
 from metasalmonpy.term_search_smn import (
     _is_retired_term,
     _mark_retired_term,
+    _unmark_retired_term,
     _smn_release_index,
     parse_smn_ttl_modules,
 )
@@ -296,3 +297,16 @@ def test_a_retired_term_is_offered_with_its_notice_and_written_only_by_a_reviewe
         dictionary, suggestions.assign(decision="accept"), strategy="reviewed", roles=["variable"]
     )
     assert reviewed["term_iri"].iloc[0] == f"{GCDFO}OldStatus"
+
+
+def test_the_notice_comes_off_and_the_definition_of_the_vocabulary_is_left():
+    addresses = ["https://w3id.org/smn/New", "http://www.w3.org/ns/sosa/Sample"]
+    for definition in ("", "A status. It has two sentences.", "use this instead. A note."):
+        for count in range(3):
+            for pointer in ("replaced_by", "exact_match", "see_also"):
+                marked = _mark_retired_term(definition, ["true"], **{pointer: addresses[:count]})
+                assert _is_retired_term(marked)
+                assert _unmark_retired_term(marked) == definition
+    # A current term has no notice, and nothing is removed from it.
+    assert _unmark_retired_term("A status.") == "A status."
+    assert _unmark_retired_term("") == ""

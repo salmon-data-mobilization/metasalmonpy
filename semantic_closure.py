@@ -87,6 +87,7 @@ from .sdp_methods import (
 )
 from .term_requests import GAP_COLUMNS, _namespace_scope
 from .term_search import _normalize_explicit_sources, _search_failed_sources, find_terms
+from .term_search_smn import _unmark_retired_term
 from .text_safety import redact_secrets
 
 # The vocabulary evidence fields, in the order the digest hashes them. The order
@@ -570,6 +571,12 @@ def _search_evidence(
                 )
                 for field in _SEARCH_EVIDENCE_FIELDS
             }
+            # The notice on a retired term is this package's sentence, and the
+            # closure records what the vocabulary says. Without this a retired
+            # term that has no definition passes the check for a blank required
+            # field.
+            if "definition" in values:
+                values["definition"] = _unmark_retired_term(values["definition"])
             # Resolved. Whatever else did not answer is moot here: the evidence
             # for THIS IRI is in hand, so there is no gap to misattribute to an
             # outage.

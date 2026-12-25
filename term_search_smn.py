@@ -351,6 +351,31 @@ def _is_retired_term(definition: object) -> bool:
     return isinstance(definition, str) and definition.startswith(_RETIRED_TERM_NOTICE)
 
 
+_RETIRED_TERM_ADDRESS = r'[A-Za-z][A-Za-z0-9+.-]*:[^\s"<>]+'
+_RETIRED_TERM_NOTICE_PATTERN = re.compile(
+    "^"
+    + re.escape(_RETIRED_TERM_NOTICE)
+    + " (?:"
+    + rf"use {_RETIRED_TERM_ADDRESS}(?: or {_RETIRED_TERM_ADDRESS})* instead\.|"
+    + rf"see {_RETIRED_TERM_ADDRESS}(?: and {_RETIRED_TERM_ADDRESS})* \(exact match\)\.|"
+    + "its vocabulary names no term with the same meaning; see "
+    + rf"{_RETIRED_TERM_ADDRESS}(?: and {_RETIRED_TERM_ADDRESS})*\.|"
+    + r"no replacement was found in its vocabulary\."
+    + ") ?"
+)
+
+
+def _unmark_retired_term(definition: str) -> str:
+    """The definition that the vocabulary gives: ``definition`` without the notice.
+
+    The notice is the one that ``_mark_retired_term()`` put first. An address has
+    no space, so each form of the notice ends at its own full stop.
+    ``write_sdp_semantic_closure()`` uses it, because the closure records what the
+    vocabulary says. Mirrors metasalmon's ``.ms_unmark_retired_term()``.
+    """
+    return _RETIRED_TERM_NOTICE_PATTERN.sub("", definition, count=1)
+
+
 def _smn_index_empty() -> pd.DataFrame:
     return pd.DataFrame(columns=list(SMN_INDEX_COLUMNS))
 
