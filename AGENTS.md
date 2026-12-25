@@ -349,10 +349,12 @@ checkout is present (`METASALMON_PATH`, or the `parity` job's clone) and whose
 two cross-language sessions run where a metasalmon with the contract can be run
 (`METASALMON_SRC`, or the metasalmon the `parity` job installs). The two tests
 of `tests/test_shared_vocabulary_terms_parity.py` (hub B-462) also skip in both
-legs, and run where a metasalmon checkout is present. So do the byte
-comparisons of `tests/test_shared_csv_parity.py`. The three of
-`tests/test_crosswalk_parity.py` skip there too, and run where the `parity` job
-installs metasalmon or `METASALMON_SRC` names a source tree. CI's suite jobs also skip a few
+legs, and run where a metasalmon checkout is present. So do the comparisons of
+`tests/test_shared_data_parity.py` (hub B-512), which hold every other file that
+both packages ship to metasalmon's bytes. The three of
+`tests/test_crosswalk_parity.py` (hub B-512) skip there too, and run where the
+`parity` job installs metasalmon or `METASALMON_SRC` names a source tree. CI's suite
+jobs also skip a few
 tests that run elsewhere, so they report a few fewer passes than a local run of
 the same tree: `tests/test_roundtrip.py` needs `Rscript` on `PATH` and an R
 library at `/tmp/metasalmon-lib`, and runs in CI's `parity` job, and the replays
