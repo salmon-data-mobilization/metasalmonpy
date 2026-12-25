@@ -1,0 +1,4 @@
+# The set is compared with the SHA-256 in its manifest
+# (tests/test_sdp_conformance.py, hub stream S-01), so git must not rewrite its
+# line endings. Retires when the suite stops vendoring it.
+*.json -text
