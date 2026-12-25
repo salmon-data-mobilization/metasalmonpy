@@ -15,7 +15,7 @@ import urllib.parse
 import urllib.request
 import warnings
 import xml.etree.ElementTree as ET
-from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Union
+from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Union
 
 try:
     import pandas as pd
@@ -870,6 +870,19 @@ def _parse_salmon_rdfxml(xml_text: str, iri_pattern: str) -> pd.DataFrame:
     about_attr = f"{{{_RDF_NS}}}about"
     ontology_tag = f"{{{_OWL_NS}}}Ontology"
 
+    # A subject can be written as more than one node: gcdfo writes a punned term
+    # as a class, an individual and a description, and the annotations are on one
+    # of them. What the vocabulary says about a retired term is therefore read
+    # from every node of its subject, so that each of its rows has the notice.
+    subject_nodes: Dict[str, List["ET.Element"]] = {}
+    for node in list(root):
+        iri = node.attrib.get(about_attr)
+        if iri and node.tag != ontology_tag:
+            subject_nodes.setdefault(iri, []).append(node)
+
+    def subject_values(iri: str, values: Callable, namespace: str, local: str) -> List[str]:
+        return [value for one in subject_nodes[iri] for value in values(one, namespace, local)]
+
     records: List[dict] = []
     for node in list(root):
         iri = node.attrib.get(about_attr)
@@ -916,11 +929,11 @@ def _parse_salmon_rdfxml(xml_text: str, iri_pattern: str) -> pd.DataFrame:
                 "alt_labels": " | ".join(alt_labels),
                 "definition": _mark_retired_term(
                     definition,
-                    _xml_text_values(node, _OWL_NS, "deprecated"),
-                    _xml_resource_values(node, _DCTERMS_NS, "isReplacedBy")
-                    + _xml_resource_values(node, _OBO_NS, "IAO_0100001"),
-                    _xml_resource_values(node, _SKOS_NS, "exactMatch"),
-                    _xml_resource_values(node, _RDFS_NS, "seeAlso"),
+                    subject_values(iri, _xml_text_values, _OWL_NS, "deprecated"),
+                    subject_values(iri, _xml_resource_values, _DCTERMS_NS, "isReplacedBy")
+                    + subject_values(iri, _xml_resource_values, _OBO_NS, "IAO_0100001"),
+                    subject_values(iri, _xml_resource_values, _SKOS_NS, "exactMatch"),
+                    subject_values(iri, _xml_resource_values, _RDFS_NS, "seeAlso"),
                 ),
                 "resource_kind": _xml_local_tag(node.tag),
                 "in_scheme": " | ".join(in_scheme),

@@ -310,3 +310,43 @@ def test_the_notice_comes_off_and_the_definition_of_the_vocabulary_is_left():
     # A current term has no notice, and nothing is removed from it.
     assert _unmark_retired_term("A status.") == "A status."
     assert _unmark_retired_term("") == ""
+
+
+def test_a_term_written_as_more_than_one_node_has_the_notice_on_each_of_its_rows(monkeypatch):
+    # gcdfo writes a punned term as a class, an individual and a description, and
+    # the annotations are on one of them.
+    index = ts._parse_salmon_rdfxml(
+        f"""<?xml version="1.0"?>
+<rdf:RDF xmlns="{GCDFO}"
+  xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+  xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+  xmlns:owl="http://www.w3.org/2002/07/owl#"
+  xmlns:dcterms="http://purl.org/dc/terms/"
+  xmlns:skos="http://www.w3.org/2004/02/skos/core#">
+  <owl:Class rdf:about="{GCDFO}OldZone">
+    <rdfs:label xml:lang="en">Old zone</rdfs:label>
+    <skos:definition xml:lang="en">A zone.</skos:definition>
+  </owl:Class>
+  <owl:NamedIndividual rdf:about="{GCDFO}OldZone">
+    <owl:deprecated {TRUE}</owl:deprecated>
+    <dcterms:isReplacedBy rdf:resource="{GCDFO}Zone"/>
+    <rdfs:seeAlso rdf:resource="https://example.org/zones"/>
+  </owl:NamedIndividual>
+  <owl:Class rdf:about="{GCDFO}Zone">
+    <rdfs:label xml:lang="en">Zone</rdfs:label>
+    <skos:definition xml:lang="en">An old zone has this name now.</skos:definition>
+  </owl:Class>
+</rdf:RDF>""",
+        iri_pattern=ts._GCDFO_IRI_PATTERN,
+    )
+
+    assert index["definition"].tolist() == [
+        f"RETIRED TERM: use {GCDFO}Zone instead. A zone.",
+        f"RETIRED TERM: use {GCDFO}Zone instead.",
+        "An old zone has this name now.",
+    ]
+
+    monkeypatch.setattr(ts, "_gcdfo_term_index", lambda *args, **kwargs: index)
+    found = find_terms("Old zone", sources=["gcdfo"], expand_query=False)
+    assert found["iri"].tolist() == [f"{GCDFO}Zone", f"{GCDFO}OldZone"]
+    assert found["definition"].map(_is_retired_term).tolist() == [False, True]
