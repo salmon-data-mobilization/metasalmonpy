@@ -1,0 +1,26 @@
+# Temporary, on a wip/ branch only.
+name: os-check
+on:
+  push:
+    branches: ["wip/os-check"]
+permissions:
+  contents: read
+jobs:
+  macos-intel:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      OPENAI_API_KEY: ""
+      OPENROUTER_API_KEY: ""
+      METASALMON_LLM_API_KEY: ""
+      CHAPI_API_KEY: ""
+    steps:
+      - uses: actions/checkout@v4
+      - name: The disk must ignore case
+        run: d=$(mktemp -d) && touch "$d/case" && test -e "$d/CASE"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: python -m pip install --upgrade pip && python -m pip install -e ".[test,eml,context,verify]"
+      - run: python -m pytest -q -rs
