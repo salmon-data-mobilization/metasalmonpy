@@ -1,8 +1,8 @@
 {
   "note": "The SDP conformance set: one package that meets every rule and at least one broken package for each rule, with the expected verdicts. sdp-conformance.json is a byte-for-byte copy of `git cat-file blob <commit>:<path>` in the source repository, and the value beside its path is the SHA-256 of those bytes. metasalmon and metasalmonpy hold the same two files. Re-vendor both files in both packages in the change that moves the SDP bundle to a new tag, and name the commit of that tag here.",
   "source": "https://github.com/salmon-data-mobilization/smn-data-pkg",
-  "commit": "81f69cf03b3c53248f860a4de513a78e7691378b",
+  "commit": "bde0523a5beb8b987d412efdc3cbb9b691cfd79c",
   "files": {
-    "conformance/sdp-conformance.json": "d1d1310ebd4a5fb73c191fdd261c5b4af85b8356c805dab5c21b150b86629b05"
+    "conformance/sdp-conformance.json": "452b7d8022cd08e8ed2cdad0209f1ee03fdb0ac5ffa489b0ac16159e4c23c3d7"
   }
 }

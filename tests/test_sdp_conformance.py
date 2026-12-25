@@ -31,7 +31,20 @@ SET_PATH = "conformance/sdp-conformance.json"
 # refuses its package, so the entry goes in the same change that closes the gap.
 # A gap here that metasalmon does not have is a parity deviation and needs its
 # row in both registers.
-KNOWN_GAPS: dict = {}
+#
+# No hub item asks for these two yet; S-01 is the nearest one. The review of
+# B-48 recorded the second (metasalmon's ``.hub/workpads/B-48.md``).
+KNOWN_GAPS = {
+    "datapackage_consistent_with_csv_metadata__unit_label": (
+        "A field entry of datapackage.json is compared on the keys that "
+        "write_salmon_datapackage() writes, and it does not write unit_label or "
+        "column_role. Retires when a carried one must equal its dictionary cell."
+    ),
+    "datapackage_consistent_with_csv_metadata__unknown_field_key": (
+        "A key of a field entry that is no column of the dictionary is ignored. "
+        "Retires when it is refused, as SPECIFICATION.md asks."
+    ),
+}
 
 
 def read_set() -> dict:
@@ -144,9 +157,11 @@ def test_a_refusal_that_names_no_rule_is_reported(tmp_path):
 
 
 def test_a_known_gap_that_has_closed_or_is_not_a_case_is_reported(tmp_path):
-    gaps = dict.fromkeys(
-        ["table_file_paths_exist", "no_such_case"], "a reason, and the item that retires it"
-    )
+    gaps = {
+        **KNOWN_GAPS,
+        "table_file_paths_exist": "a reason, and the item that retires it",
+        "no_such_case": "a reason, and the item that retires it",
+    }
     assert problems(read_set(), tmp_path, gaps=gaps) == [
         "table_file_paths_exist: refused now, so remove its known gap",
         "no_such_case: a known gap, and not a case",

@@ -344,8 +344,11 @@ tests that run elsewhere, so they report a few fewer passes than a local run of
 the same tree: `tests/test_roundtrip.py` needs `Rscript` on `PATH` and an R
 library at `/tmp/metasalmon-lib`, and runs in CI's `parity` job, and the replays
 of this repository's history in `tests/test_check_changelog_window.py` need a
-full clone with its tags, and run in the `changelog-window` workflow. A skip
-count that moves without a pull request saying why is worth a look.
+full clone with its tags, and run in the `changelog-window` workflow. The two
+tests of `tests/test_sdp_conformance_parity.py` (hub S-01) also skip in both
+legs, and run where a metasalmon checkout that has the conformance set is
+present. A skip count that moves without a pull request saying why is worth a
+look.
 
 **The suite runs from a checkout at any path.** It did not until 2026-09-23
 (hub **B-191**). The root `__init__.py` and a `tests/__init__.py` made pytest
