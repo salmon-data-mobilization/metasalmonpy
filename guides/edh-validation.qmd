@@ -64,7 +64,7 @@ You can skip the rewrite if you made every change with `apply_sdp_semantics()` a
 | `is not the exact IRI of a term` | It is another spelling of a real term, such as `http://` for `https://`, another letter case or the CURIE `smn:Stock` | Write the IRI that the message gives |
 | `is a retired term` | The vocabulary has deprecated or removed the term | Choose a current term |
 
-The first two are warnings, and errors under `require_iris=True`. The third is a warning in both modes. The message names the version of the vocabulary that the list was built from. The list is a snapshot, so a term that a vocabulary gained later is refused until metasalmonpy ships a new list.
+The first two are warnings, and errors under `require_iris=True`. The third is a warning in both modes. There is one exception. A term in a method, a protocol, a statistical modifier or the code of a procedure column is also compared with the published vocabulary, as the next section says. Where that vocabulary can be read and does not declare the term, the term is an error in both modes, and the message says `is absent`. The message names the version of the vocabulary that the list was built from. The list is a snapshot, so a term that a vocabulary gained later is refused until metasalmonpy ships a new list.
 
 ### Methods are checked against the published vocabularies
 
