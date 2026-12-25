@@ -105,19 +105,85 @@ def _smn_expand_curie(term: str, prefixes: Mapping[str, str]) -> Optional[str]:
     return base + local
 
 
-def _smn_literal_values(text: str) -> List[str]:
-    """Extract quoted literal values (dropping any language tag)."""
-    values = re.findall(r'"[^"]+"(?:@[A-Za-z-]+)?', text)
-    out = []
-    for value in values:
-        value = re.sub(r'^"', "", value)
-        value = re.sub(r'"(@[A-Za-z-]+)?$', "", value)
-        out.append(value)
-    return out
+# What a quoted text, an address and a comment look like in Turtle. An address
+# comes before a comment, because an address may hold a `#`. So may a name, as
+# `smn:Run\#2`, and there a backslash comes first.
+_TTL_QUOTED_OR_COMMENT = re.compile(
+    r'"""(?P<long2>[^"\\]*(?:(?:\\.|"(?!""))[^"\\]*)*)"""'
+    r"|'''(?P<long1>[^'\\]*(?:(?:\\.|'(?!''))[^'\\]*)*)'''"
+    r'|"(?P<short2>[^"\\\n]*(?:\\.[^"\\\n]*)*)"'
+    r"|'(?P<short1>[^'\\\n]*(?:\\.[^'\\\n]*)*)'"
+    r'|(?P<kept><[^\x00-\x20<>"{}|^`]*>|\\.)'
+    r"|#[^\n]*",
+    re.DOTALL,
+)
+_TTL_ESCAPE = re.compile(r"\\(?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|(.))", re.DOTALL)
+_TTL_ESCAPED_CHARS = {"t": "\t", "b": "\b", "n": "\n", "r": "\r", "f": "\f"}
+
+
+def _smn_unescape(text: str) -> str:
+    """The characters that the escapes of a Turtle text stand for.
+
+    An escape whose number is no character that metasalmon can hold in a text,
+    such as half of a surrogate pair, stays as it is written.
+    """
+
+    def character(match: "re.Match[str]") -> str:
+        code = match.group(1) or match.group(2)
+        if code:
+            number = int(code, 16)
+            if (
+                number in (0, 0xFFFE, 0xFFFF)
+                or 0xD800 <= number <= 0xDFFF
+                or number > 0x10FFFF
+            ):
+                return match.group(0)
+            return chr(number)
+        return _TTL_ESCAPED_CHARS.get(match.group(3), match.group(3))
+
+    return _TTL_ESCAPE.sub(character, text)
+
+
+def _smn_set_texts_aside(text: str) -> Tuple[str, List[str]]:
+    """
+    Take the quoted texts out of a Turtle document, and its comments.
+
+    A text may hold the semicolon, the comma, the full stop, the blank line and
+    the ``#`` that the reader splits a document at. Each text is replaced by its
+    number in quotes, so that the reader splits at the punctuation of Turtle
+    only, and ``_smn_literal_values()`` puts the text back.
+    """
+    texts: List[str] = []
+
+    def set_aside(match: "re.Match[str]") -> str:
+        if match.group("kept") is not None:
+            return match.group("kept")
+        written = [
+            match.group(name)
+            for name in ("long2", "long1", "short2", "short1")
+            if match.group(name) is not None
+        ]
+        if not written:
+            return ""
+        texts.append(re.sub(r"[ \t\r\n]+", " ", _smn_unescape(written[0])).strip(" "))
+        return f'"{len(texts) - 1}"'
+
+    return _TTL_QUOTED_OR_COMMENT.sub(set_aside, text), texts
+
+
+def _smn_literal_values(chunk: str, texts: Sequence[str]) -> List[str]:
+    """The quoted texts of a predicate value chunk, without a language tag."""
+    values = [texts[int(number)] for number in re.findall(r'"(\d+)"', chunk)]
+    return [value for value in values if value]
 
 
 def _smn_term_values(text: str, prefixes: Mapping[str, str]) -> List[str]:
-    """Extract IRIs and CURIEs from a predicate value chunk, expanded to IRIs."""
+    """
+    Extract IRIs and CURIEs from a predicate value chunk, expanded to IRIs.
+
+    The datatype of a text, as in ``"7"^^xsd:string``, is not a value.
+    """
+    text = re.sub(r'"\d+"\s*\^\^\s*(?:<[^>]*>|[^\s,;]+)', " ", text)
     values = re.findall(r"(<[^>]+>|[A-Za-z][A-Za-z0-9_-]*:[^\s,;]+)", text)
     out = []
     for value in values:
@@ -127,9 +193,10 @@ def _smn_term_values(text: str, prefixes: Mapping[str, str]) -> List[str]:
     return out
 
 
-def _smn_boolean_values(text: str) -> List[str]:
+def _smn_boolean_values(chunk: str, texts: Sequence[str]) -> List[str]:
     """The value of an ``owl:deprecated`` chunk: ``true`` or ``"true"^^xsd:boolean``."""
-    return re.findall(r'^"?(true|false|1|0)\b', text)
+    values = _smn_literal_values(chunk, texts) or [chunk]
+    return re.findall(r"^(true|false|1|0)\b", values[0])
 
 
 def _smn_predicate_chunks(rest: str, predicate: str) -> List[str]:
@@ -344,7 +411,7 @@ def _mark_retired_term(
         advice = f"its vocabulary names no term with the same meaning; see {near}."
     else:
         advice = "no replacement was found in its vocabulary."
-    return f"{_RETIRED_TERM_NOTICE} {advice} {definition}".strip()
+    return f"{_RETIRED_TERM_NOTICE} {advice} {definition}".strip(" \t\r\n")
 
 
 def _is_retired_term(definition: object) -> bool:
@@ -421,9 +488,11 @@ def parse_smn_ttl_modules(texts: Mapping[str, str]) -> pd.DataFrame:
                 f"SMN module '{module_name}' returned non-Turtle content; "
                 "refusing to build a silently partial term index."
             )
-        prefixes = _smn_ttl_prefixes(text)
-        stripped = re.sub(r"^\s*#.*$", "", text, flags=re.MULTILINE)
-        stripped = re.sub(r"^\s*@prefix\s+.*$", "", stripped, flags=re.MULTILINE)
+        without_texts, texts_aside = _smn_set_texts_aside(text)
+        # Read here, so that a line inside a text that looks like a declaration
+        # is not one.
+        prefixes = _smn_ttl_prefixes(without_texts)
+        stripped = re.sub(r"^\s*@prefix\s+.*$", "", without_texts, flags=re.MULTILINE)
         blocks = [block.strip() for block in re.split(r"\n\s*\n+", stripped)]
         blocks = [block for block in blocks if block]
 
@@ -452,19 +521,19 @@ def parse_smn_ttl_modules(texts: Mapping[str, str]) -> pd.DataFrame:
                 [
                     value
                     for chunk in _smn_predicate_chunks(rest, "rdfs:label")
-                    for value in _smn_literal_values(chunk)
+                    for value in _smn_literal_values(chunk, texts_aside)
                 ]
                 + [
                     value
                     for chunk in _smn_predicate_chunks(rest, "skos:prefLabel")
-                    for value in _smn_literal_values(chunk)
+                    for value in _smn_literal_values(chunk, texts_aside)
                 ]
             )
             alt_labels = _unique_preserving_order(
                 [
                     value
                     for chunk in _smn_predicate_chunks(rest, "skos:altLabel")
-                    for value in _smn_literal_values(chunk)
+                    for value in _smn_literal_values(chunk, texts_aside)
                 ]
             )
             definition = _unique_preserving_order(
@@ -472,7 +541,7 @@ def parse_smn_ttl_modules(texts: Mapping[str, str]) -> pd.DataFrame:
                     value
                     for predicate in ("iao:0000115", "skos:definition", "rdfs:comment")
                     for chunk in _smn_predicate_chunks(rest, predicate)
-                    for value in _smn_literal_values(chunk)
+                    for value in _smn_literal_values(chunk, texts_aside)
                 ]
             )
             in_scheme = _unique_preserving_order(
@@ -510,7 +579,7 @@ def parse_smn_ttl_modules(texts: Mapping[str, str]) -> pd.DataFrame:
                     deprecated=[
                         value
                         for chunk in _smn_predicate_chunks(rest, "owl:deprecated")
-                        for value in _smn_boolean_values(chunk)
+                        for value in _smn_boolean_values(chunk, texts_aside)
                     ],
                     replaced_by=[
                         value
