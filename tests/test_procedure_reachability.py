@@ -448,8 +448,9 @@ def test_the_nuseds_method_crosswalks_point_at_published_procedures(monkeypatch)
     """Opt-in, as this suite's other network tests are.
 
     Set ``METASALMONPY_RUN_VOCABULARY_TEST=1`` to run it. *The gate and the skip
-    retire when* pinned smn and gcdfo snapshots ship (hub item B-461): this then
-    reads those.
+    retire when* a pinned snapshot of smn and gcdfo with each term's types and its
+    ``skos:broader`` ships: this then reads that. The term list of hub item B-462 has
+    neither, so it does not retire them.
     """
     if not os.getenv("METASALMONPY_RUN_VOCABULARY_TEST", ""):
         pytest.skip(

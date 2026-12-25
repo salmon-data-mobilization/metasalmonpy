@@ -55,4 +55,8 @@ package-dir = { "metasalmonpy" = ".", "metasalmonpy.data" = "data", "metasalmonp
     # with metasalmon's inst/extdata/semantic-review/.
     "semantic-review/*.json",
     "semantic-review/*.txt",
+    # The manifest of the smn and gcdfo term list, byte-identical with metasalmon's
+    # (hub item B-462). The list itself, shared-vocabulary-terms.csv, is one of the
+    # "*.csv" above. Without either, every package validation fails at runtime.
+    "shared-vocabulary-terms.json",
 ]

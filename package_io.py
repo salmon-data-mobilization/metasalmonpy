@@ -4430,9 +4430,9 @@ def validate_salmon_datapackage(
     shapes in the six dictionary semantic fields and table ``*_iri`` fields,
     ``REVIEW:`` markers,
     unresolved ``MISSING ...:`` placeholders, blank schema-required metadata
-    fields and blank table ``observation_unit_iri`` values (a column a metadata
-    file does not have counts as blank in every row); in the default mode those
-    are reported as warnings.
+    fields, blank table ``observation_unit_iri`` values (a column a metadata
+    file does not have counts as blank in every row) and an ``smn`` or ``gcdfo``
+    IRI that names no term; in the default mode those are reported as warnings.
 
     Mirrors ``validate_salmon_datapackage()`` in metasalmon: every structural
     finding is collected into one typed issue frame (eight ``issue_type``
@@ -4466,6 +4466,48 @@ def validate_salmon_datapackage(
     a method, is an error: nothing reads it there. ``migrate_sdp_methods()`` moves
     it.
 
+    **Terms that smn and gcdfo do not have.** ``https://w3id.org/smn/<name>`` and
+    ``https://w3id.org/gcdfo/salmon#<name>`` answer for any name, so an address
+    that answers does not show that a term exists. Validation therefore compares
+    every selected semantic IRI of the package with a list of the terms of the two
+    vocabularies that metasalmonpy ships, and makes no request to do it. The IRIs
+    are the ones :func:`verify_sdp_semantic_iris` requests: the ``*_iri`` fields of
+    the metadata CSVs, the accepted rows of the reviewed-selections ledger and the
+    IRIs of the reviewed SSSOM mapping sets.
+
+    An ``smn`` or ``gcdfo`` IRI that names no term in the list is a warning, and an
+    error under ``require_iris=True``. The message names the cell, the IRI and the
+    version of the vocabulary that the list was built from. Another spelling of a
+    real term is treated the same, such as ``http://`` for ``https://``, another
+    letter case, ``gcdfo#ConservationUnit`` for ``gcdfo/salmon#ConservationUnit``
+    or the CURIE ``smn:Stock``, and its message gives the exact IRI to write. A term
+    that its vocabulary has deprecated or removed is a warning in both modes,
+    because it was a term when the package was written.
+
+    The fields that a published vocabulary decides (above) are the exception: a
+    table's ``method_iri``, the ``term_iri`` of a code in a ``sosa:usedProcedure``
+    column, and a ``protocol_iri`` or a ``statistical_modifier_iri`` in either
+    vocabulary. An IRI there that the vocabulary, when it can be read, does not
+    declare is an error in both modes, whether the term is invented or retired.
+    That message ends with what the list says: the version of the list, that the
+    term is retired, or the exact IRI to write.
+
+    Not compared: the address of an ontology itself, of a version of it (three
+    numbers, such as ``https://w3id.org/smn/0.0.5``) or of a path below its
+    namespace (such as ``https://w3id.org/smn/modules/01-entity-systematics``), and
+    a CURIE in an SSSOM mapping set. The reviewed-selections ledger and
+    ``metadata/semantic_vocabulary.csv`` are not compared when they cannot be read,
+    and a warning says so. A ledger also cannot be read where the package has an EML
+    mapping sidecar, which can name the ledger, and PyYAML is not installed: install
+    ``metasalmonpy[eml]``.
+
+    The list is a snapshot. ``data/shared-vocabulary-terms.json`` in the installed
+    package names the version of each vocabulary, the files it was built from and
+    their SHA-256 values. A term that a vocabulary gains later is refused until
+    metasalmonpy ships a new list. :func:`find_terms` reads both vocabularies as
+    they are published on the day, so it can offer such a term before the list has
+    it.
+
     **Editing the metadata CSVs by hand.** ``datapackage.json`` repeats part of
     the CSV metadata. When the two disagree, validation warns, and
     ``require_iris=True`` refuses the package. The CSVs are canonical: read the
@@ -4480,6 +4522,7 @@ def validate_salmon_datapackage(
         _rule_hint_lines,
         _rule_id_lines,
     )
+    from .shared_vocabulary_terms import _shared_term_findings
     from .vocabulary_graph import _VocabularyReader
 
     target = Path(path)
@@ -4578,7 +4621,21 @@ def validate_salmon_datapackage(
     malformed = [one for one in rule_findings if one["outcome"] == "malformed"]
     rule_findings = [one for one in rule_findings if one["outcome"] != "malformed"]
     placement_issues = [one["message"] for one in malformed]
-    appended_semantic_issues = metadata_review_issues + placement_issues
+    # An smn or gcdfo IRI that names no term (hub item B-462). The term list that
+    # ships with the package answers, so this makes no request. It is reported
+    # with the semantic issues in every mode, as a REVIEW: marker is, and strict
+    # validation refuses it. A retired term is reported and not refused HERE. In a
+    # field that a rule above holds to the published vocabulary (a method, a
+    # protocol, a statistical modifier, the code of a procedure column), a term
+    # that the vocabulary no longer declares is already in ``rule_findings`` as
+    # absent, refused in every mode, with what the list says at the end of its
+    # message; ``_shared_term_findings()`` does not report that cell again.
+    term_findings = _shared_term_findings(target, package, rule_findings)
+    appended_semantic_issues = (
+        metadata_review_issues
+        + placement_issues
+        + [one["message"] for one in term_findings]
+    )
     if appended_semantic_issues:
         issue_frame = pd.DataFrame({"message": appended_semantic_issues})
         existing = semantic_validation.get("issues")
@@ -4607,6 +4664,9 @@ def validate_salmon_datapackage(
         )
         refused = [one for one in rule_findings if one["level"] != "warning"]
         final_review_issues += [one["message"] for one in refused]
+        final_review_issues += [
+            one["message"] for one in term_findings if one["level"] == "strict"
+        ]
     _report_sdp_rule_findings(rule_findings, require_iris)
     if require_iris:
         if final_review_issues:
@@ -4621,8 +4681,8 @@ def validate_salmon_datapackage(
             lines.append(
                 "Resolve placeholder metadata, blank schema-required fields, "
                 "blank table observation-unit IRIs, malformed metadata IRIs, any "
-                "REVIEW-prefixed IRIs, and every SDP rule finding before strict "
-                "validation."
+                "REVIEW-prefixed IRIs, every smn or gcdfo IRI that names no term, "
+                "and every SDP rule finding before strict validation."
             )
             if total > len(preview):
                 remaining = total - len(preview)
