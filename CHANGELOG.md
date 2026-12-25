@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+* **The NuSEDS crosswalks carry four more code values** (hub item B-439, the metasalmonpy half of metasalmon's B-438). The PSF cleaned NuSEDS release ([doi:10.5281/zenodo.19959144](https://doi.org/10.5281/zenodo.19959144)) holds four values that the three crosswalks did not list. The rows and their strings are the same as metasalmon's.
+  - `nuseds_estimate_method_crosswalk()` maps `Fence Count` to `gcdfo:FixedStationTally`, as it maps `Fixed Site Census`. `create_sdp()` therefore fills a blank `term_iri` for that code in an estimate-method column.
+  - `nuseds_estimate_method_crosswalk()` lists `Aerial Survey` without a term, because `gcdfo:AerialSurveyCount` is an enumeration method, not an estimate method.
+  - `nuseds_estimate_classification_crosswalk()` lists `NO SURVEY` without a term, as it lists `NO SURVEY THIS YEAR`: both mark the absence of an observation.
+  - `nuseds_enumeration_method_crosswalk()` lists `Net` without a term, because the value names no documented gear or procedure.
+
 * **A whole measured quantity is no longer offered as its own property** (hub item B-464, the metasalmonpy half of metasalmon's B-119, metasalmon pull request #311). For "spawner abundance", `find_terms(role="property")` returned `gcdfo:SpawnerAbundance` and `find_terms(role="variable")` did not. The term is the whole quantity, and the property is only the characteristic measured (hub question Q9, ruled 2026-12-23). The variable search now returns `gcdfo:SpawnerAbundance` first, for "spawner abundance" and "spawner count", and the property search returns `smn:Abundance` first. A drafted spawner count gets the same two terms.
 
   - **A gcdfo term that descends from IAO's "measurement datum" is a variable.** The variable search gains 26 terms and loses none, so "survival" and "mortality rate" now find gcdfo's survival and mortality terms. gcdfo's mortality, exploitation and survival terms are found only when the query names one and no count or abundance, so "total catch" and "catch count" do not find a mortality rate whose definition mentions a catch. smn's terms keep the roles that the words in their names, types and parents give them. Its length measurements, such as `smn:TotalLengthMeasurement`, are still found as both a variable and a property.

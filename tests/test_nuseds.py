@@ -68,6 +68,67 @@ class NusedsCrosswalkTests(unittest.TestCase):
             "gcdfo:EstimateType",
         )
 
+    def test_crosswalks_carry_the_four_values_the_cleaned_release_adds(self):
+        # Hub item B-439, the metasalmonpy half of B-438: the PSF cleaned
+        # NuSEDS release (doi:10.5281/zenodo.19959144) holds four values the
+        # crosswalks did not list. Brett ruled the targets on 2026-10-23: one
+        # row maps, and three stay unmapped with a note. Each row is pinned
+        # whole, with the strings metasalmon's
+        # test-nuseds-method-crosswalk.R pins.
+        def row(cross, value):
+            rows = cross.loc[cross["nuseds_value"] == value]
+            self.assertEqual(len(rows), 1, value)
+            return {
+                name: None if pd.isna(cell) else cell
+                for name, cell in rows.iloc[0].items()
+            }
+
+        # An absence-of-observation marker, as NO SURVEY THIS YEAR is.
+        self.assertEqual(
+            row(nuseds_estimate_classification_crosswalk(), "NO SURVEY"),
+            {
+                "nuseds_value": "NO SURVEY",
+                "estimate_type": None,
+                "ontology_term": None,
+                "notes": "Absence-of-observation marker, not an estimate type: no survey happened, so no Hyatt classification applies. Deliberately unmapped.",
+            },
+        )
+        estimate = nuseds_estimate_method_crosswalk()
+        # The concept Fixed Site Census already uses.
+        self.assertEqual(
+            row(estimate, "Fence Count"),
+            {
+                "nuseds_value": "Fence Count",
+                "method_family": "FS",
+                "guidance_interpretation": "Enumeration device/mode (often stored as estimate method)",
+                "ontology_term": "gcdfo:FixedStationTally",
+                "notes": "",
+            },
+        )
+        # A field method in the estimate-method column.
+        # gcdfo:AerialSurveyCount is an enumeration method, so it is not a
+        # target here.
+        self.assertEqual(
+            row(estimate, "Aerial Survey"),
+            {
+                "nuseds_value": "Aerial Survey",
+                "method_family": "unknown",
+                "guidance_interpretation": "Method unknown/administrative label",
+                "ontology_term": None,
+                "notes": "Field method recorded in the estimate-method column, not an estimate method: gcdfo:AerialSurveyCount is an enumeration method. Deliberately unmapped.",
+            },
+        )
+        # No documented gear or procedure stands behind the bare token.
+        self.assertEqual(
+            row(nuseds_enumeration_method_crosswalk(), "Net"),
+            {
+                "nuseds_value": "Net",
+                "method_family": "unknown",
+                "ontology_term": None,
+                "notes": "Names no documented gear or procedure. Treat as method-unknown unless a specific field/analysis method is documented elsewhere.",
+            },
+        )
+
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

@@ -37,6 +37,7 @@ def nuseds_enumeration_method_crosswalk() -> pd.DataFrame:
         "Tag Recovery": "M",
         "Based on Angling Catch": "P",
         "Biologist/Working Group": "unknown",
+        "Net": "unknown",
         "Other": "unknown",
     }
     ontology_term = {
@@ -64,6 +65,7 @@ def nuseds_enumeration_method_crosswalk() -> pd.DataFrame:
         "Tag Recovery": "gcdfo:MarkRecaptureFieldProgram",
         "Based on Angling Catch": "gcdfo:EnumerationMethod",
         "Biologist/Working Group": pd.NA,
+        "Net": pd.NA,
         "Other": pd.NA,
     }
     notes = {
@@ -72,6 +74,7 @@ def nuseds_enumeration_method_crosswalk() -> pd.DataFrame:
         "Trap": "If trap is non-spanning or efficiency-corrected, use T; fully constraining traps may behave more like fixed-site counting.",
         "Based on Angling Catch": "Catch-based index; treat as a CPUE-style index unless more detail is provided.",
         "Biologist/Working Group": "Not a method. Treat as method-unknown unless a specific field/analysis method is documented elsewhere.",
+        "Net": "Names no documented gear or procedure. Treat as method-unknown unless a specific field/analysis method is documented elsewhere.",
         "Other": "Treat as method-unknown unless a specific field/analysis method is documented elsewhere.",
     }
     rows = [
@@ -97,6 +100,7 @@ def nuseds_estimate_method_crosswalk() -> pd.DataFrame:
     """
     rows = [
         ("Fixed Site Census", "FS", "Enumeration device/mode (often stored as estimate method)", "gcdfo:FixedStationTally", ""),
+        ("Fence Count", "FS", "Enumeration device/mode (often stored as estimate method)", "gcdfo:FixedStationTally", ""),
         ("Resistivity Counter", "FS", "Enumeration device/mode (often stored as estimate method)", "gcdfo:FixedStationTally", "Enumerated as a device/mode; ensure bypass/coverage/QA metadata are captured."),
         ("Video Counter", "FS", "Enumeration device/mode (often stored as estimate method)", "gcdfo:FixedStationTally", "Enumerated as a device/mode; ensure QA review rate and uptime/coverage metadata are captured."),
         ("Sonar-ARIS", "S", "Hydroacoustic modelling pipeline", "gcdfo:HydroacousticModelling", ""),
@@ -122,6 +126,7 @@ def nuseds_estimate_method_crosswalk() -> pd.DataFrame:
         ("Other Estimate Method", "unknown", "Method unknown/administrative label", pd.NA, ""),
         ("Not Applicable", "unknown", "Method unknown/administrative label", pd.NA, ""),
         ("Expert Opinion", "unknown", "Method unknown/administrative label", pd.NA, ""),
+        ("Aerial Survey", "unknown", "Method unknown/administrative label", pd.NA, "Field method recorded in the estimate-method column, not an estimate method: gcdfo:AerialSurveyCount is an enumeration method. Deliberately unmapped."),
         ("Cumulative New", "V", "Visual-series estimation (AUC/peak variants and expansions)", "gcdfo:PeakCountAnalysis", "Legacy dictionary label; mapping is provisional pending local confirmation."),
     ]
     return pd.DataFrame(
@@ -141,9 +146,10 @@ def nuseds_estimate_classification_crosswalk() -> pd.DataFrame:
     Two families of values deliberately map to no Type concept, and the
     distinction is recorded here rather than forced:
 
-    * ``NO SURVEY THIS YEAR`` is an absence-of-observation marker, not an
-      estimate type — assigning any Hyatt type would assert a survey quality
-      for a survey that did not happen. It maps to missing with a note.
+    * ``NO SURVEY THIS YEAR`` and ``NO SURVEY`` are absence-of-observation
+      markers, not estimate types — assigning any Hyatt type would assert a
+      survey quality for a survey that did not happen. They map to missing
+      with a note.
       ``UNKNOWN`` likewise stays unmapped as an administrative label.
     * ``RELATIVE: CONSTANT MULTI-YEAR METHODS`` / ``RELATIVE: VARYING
       MULTI-YEAR METHODS`` are real classifications with no released concept
@@ -161,6 +167,10 @@ def nuseds_estimate_classification_crosswalk() -> pd.DataFrame:
         "No released concept for the multi-year relative classifications; "
         "linked at EstimateType scheme level. Mint a specific term before "
         "asserting more."
+    )
+    no_survey_note = (
+        "Absence-of-observation marker, not an estimate type: no survey "
+        "happened, so no Hyatt classification applies. Deliberately unmapped."
     )
     rows = [
         ("TRUE ABUNDANCE (TYPE-1)", "Type-1", "gcdfo:Type1", ""),
@@ -181,14 +191,8 @@ def nuseds_estimate_classification_crosswalk() -> pd.DataFrame:
             "gcdfo:EstimateType",
             multi_year_note,
         ),
-        (
-            "NO SURVEY THIS YEAR",
-            pd.NA,
-            pd.NA,
-            "Absence-of-observation marker, not an estimate type: no survey "
-            "happened, so no Hyatt classification applies. Deliberately "
-            "unmapped.",
-        ),
+        ("NO SURVEY THIS YEAR", pd.NA, pd.NA, no_survey_note),
+        ("NO SURVEY", pd.NA, pd.NA, no_survey_note),
         (
             "UNKNOWN",
             pd.NA,
