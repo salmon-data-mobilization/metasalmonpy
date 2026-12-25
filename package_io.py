@@ -5,6 +5,7 @@ import io
 import json
 import os
 import shutil
+import stat
 import datetime as _dt
 import re
 import tempfile
@@ -794,8 +795,7 @@ def _commit_package_write(
 
     if prune:
         _warn_pruning_recorded_decisions(target, writes)
-        _replace_dir_entries(target, writes)
-        return target
+        return _replace_dir_entries(target, writes)
 
     _install(target, writes)
     left = []
@@ -839,7 +839,7 @@ def _install(root: Path, writes: "Mapping[Path, bytes]") -> None:
     _atomic_write_set({str(path): payload for path, payload in writes.items()})
 
 
-def _replace_dir_entries(target: Path, writes: "Mapping[Path, bytes]") -> None:
+def _replace_dir_entries(target: Path, writes: "Mapping[Path, bytes]") -> Path:
     """Put ``writes`` in the place of everything in the folder ``target``.
 
     Mirrors ``.ms_replace_dir_entries()`` (hub item B-496). The new package is first
@@ -853,27 +853,37 @@ def _replace_dir_entries(target: Path, writes: "Mapping[Path, bytes]") -> None:
         try:
             _move_entry(entry, source, to)
         except OSError as error:
-            # An entry that another program has deleted since is no failure.
-            if entry in os.listdir(source):
+            # An old entry that another program has deleted since is no failure.
+            if source != target or entry in os.listdir(source):
                 raise SdpExtensionError(
                     f"Could not move {entry}, so prune=True deleted nothing: {error}. Close "
-                    "the programs that use it, and make sure that you can change it."
+                    "the programs that use it and make sure that you can change it, or write "
+                    "the package to a new folder."
                 ) from error
 
-    before = os.listdir(target)
-    work = Path(tempfile.mkdtemp(prefix=".sdp-prune-", dir=target))
-    new, old = work / "new", work / "old"
-    staged: list[str] = []
-    done = False
-    try:
-        new.mkdir()
-        old.mkdir()
+    @contextlib.contextmanager
+    def staging():
         try:
-            _install(new, {new / path.relative_to(target): data for path, data in writes.items()})
+            yield
         except (OSError, SdpExtensionError) as error:
             raise SdpExtensionError(
                 f"The new files could not be written, so prune=True deleted nothing: {error}"
             ) from error
+
+    names = {path.relative_to(target): data for path, data in writes.items()}
+    # The working folder of Python can be in the package, and then it moves too.
+    target = target.resolve()
+    before = os.listdir(target)
+    with staging():
+        work = Path(tempfile.mkdtemp(prefix=".sdp-prune-", dir=target))
+    new, old = work / "new", work / "old"
+    staged: list[str] = []
+    done = False
+    try:
+        with staging():
+            new.mkdir()
+            old.mkdir()
+            _install(new, {new / name: data for name, data in names.items()})
         staged = os.listdir(new)
         for entry in before:
             move(entry, target, old)
@@ -890,7 +900,7 @@ def _replace_dir_entries(target: Path, writes: "Mapping[Path, bytes]") -> None:
                 with contextlib.suppress(OSError):
                     _move_entry(entry, old, target)
         if done or not old.is_dir() or not os.listdir(old):
-            shutil.rmtree(work, ignore_errors=True)
+            _delete_folder(work)
             if work.exists():
                 warnings.warn(
                     f"Could not delete the folder {work}. The package does not need it.",
@@ -904,10 +914,27 @@ def _replace_dir_entries(target: Path, writes: "Mapping[Path, bytes]") -> None:
                 UserWarning,
                 stacklevel=4,
             )
+    return target
 
 
 def _move_entry(entry: str, source: Path, to: Path) -> None:
     os.replace(source / entry, to / entry)
+
+
+def _delete_folder(folder: Path) -> None:
+    """Delete ``folder`` as R's ``unlink(force = TRUE)`` does, read-only parts too."""
+    shutil.rmtree(folder, ignore_errors=True)
+    if not folder.exists():
+        return
+    for parent, folders, files in os.walk(folder):
+        # A file that is read-only stops the deletion on Windows only. Elsewhere its
+        # mode can belong to a hard link outside the package.
+        for name in folders + (files if os.name == "nt" else []):
+            path = os.path.join(parent, name)
+            if not os.path.islink(path):
+                with contextlib.suppress(OSError):
+                    os.chmod(path, stat.S_IRWXU)
+    shutil.rmtree(folder, ignore_errors=True)
 
 
 def _spell_folders(target: Path, file_names, on_disk: bool = True) -> list[str]:
@@ -1602,9 +1629,11 @@ def write_salmon_datapackage(
     ``prune=True`` deletes every entry in the directory that this call does not
     write, after the new package is in place. It requires ``overwrite=True``.
 
-    macOS and Windows take ``data/Sub`` and ``data/sub`` for one folder. There the
-    folder keeps the name that it has on disk, and ``tables.csv`` gets that name,
-    with a message, so that the package can also be read on Linux.
+    macOS and Windows take ``data/Sub`` and ``data/sub`` for one folder. There a
+    folder under ``data/`` keeps the name that it has on disk, and ``tables.csv``
+    gets that name, with a message, so that the package can also be read on Linux.
+    With ``prune=True`` no old folder stays, so the first ``file_name`` with the
+    folder gives its name.
 
     **``overwrite`` is about destroying something, so an empty directory does
     not need it.** An existing directory with nothing in it is written into
@@ -1625,10 +1654,11 @@ def write_salmon_datapackage(
     exception in between destroyed the package (hub backlog #96's ordering
     half; metasalmon PR #77).
 
-    That includes ``prune=True``, which deletes the old files only when the new
-    package is in place. Until then they are in a folder in the package whose name
-    starts with ``.sdp-prune-``, and they stay there if Python itself is killed at
-    that moment.
+    ``prune=True`` keeps this guarantee, because it deletes the old files only when
+    the new package is in place. If Python itself is killed while it swaps the two,
+    the old files are in the folder ``old``, inside a folder of the package whose name
+    starts with ``.sdp-prune-``. An interrupt during the deletion at the end leaves
+    that folder too, and the package does not need it.
     """
     if format != "csv":
         raise ValueError("Only CSV format is supported. Use format='csv'.")
@@ -1686,11 +1716,12 @@ def write_salmon_datapackage(
         + [target / name for name in METADATA_CSV_NAMES]
         + [target / "datapackage.json", target / PACKAGE_SENTINEL],
     )
-    resolved_file_names = [
-        table_meta.loc[table_meta["table_id"] == name, "file_name"].iloc[0]
+    given_names = {
+        name: table_meta.loc[table_meta["table_id"] == name, "file_name"].iloc[0]
         for name in resources
         if (table_meta["table_id"] == name).any()
-    ]
+    }
+    resolved_file_names = list(given_names.values())
     managed_paths = _package_managed_paths(target, resolved_file_names)
     previous_tables = _previous_tables(target)
     previous = list(dict.fromkeys(name for _, name in previous_tables))
@@ -1716,12 +1747,6 @@ def write_salmon_datapackage(
     # Tables that this call lists and has no data for keep their files (B-493).
     table_ids = _ids_as_written(table_meta["table_id"])
     has_data = table_meta["table_id"].isin(list(resources))
-    # The folders as they are on disk (B-496). ``prune=True`` leaves none of them.
-    spelled = dict(
-        zip(resolved_file_names, _spell_folders(target, resolved_file_names, on_disk=not prune))
-    )
-    resolved_file_names = [spelled[name] for name in resolved_file_names]
-    table_meta.loc[has_data, "file_name"] = table_meta.loc[has_data, "file_name"].map(spelled)
     keep, kept_rows = [], []
     # New tables with no data and no file.
     empty_tables = []
@@ -1737,9 +1762,6 @@ def write_salmon_datapackage(
         keep += [(table_id, file) for file in files]
         keep += [(at, file) for at, file in listed if at == table_id]
         if files and files[0].is_file():
-            given = file_names.iloc[row]
-            [spelled[given]] = _spell_folders(target, [given])
-            file_names.iloc[row] = spelled[given]
             # Not where the call writes the data of another table to a file of both.
             shared, _ = _other_owners(
                 target, table_ids, file_names, row, previous_tables, files[0]
@@ -1749,7 +1771,17 @@ def write_salmon_datapackage(
                 kept_rows.append(row)
         elif table_id not in listed_ids:
             empty_tables.append(table_id)
-    table_meta["file_name"] = file_names
+
+    # The folders as they are on disk (B-496). ``prune=True`` leaves none of them. First
+    # the tables with data, whose folders this call makes, then the others.
+    given = resolved_file_names + [
+        name
+        for name, has in zip(file_names, has_data)
+        if not has and isinstance(name, str) and _named_paths([""], [name])
+    ]
+    spelled = dict(zip(given, _spell_folders(target, given, on_disk=not prune)))
+    resolved_file_names = [spelled[name] for name in resolved_file_names]
+    table_meta["file_name"] = file_names.map(lambda name: spelled.get(name, name))
 
     orphaned = [
         name
@@ -1818,9 +1850,10 @@ def write_salmon_datapackage(
         first = written_by.setdefault(first_path, resource_name)
         writes.setdefault(file_path, data)
         if writes[first_path] != data:
-            # As text: on Windows two paths that differ only in case are equal.
-            first_name = first_path.relative_to(target).as_posix()
-            second_name = file_path.relative_to(target).as_posix()
+            # As text: on Windows two paths that differ only in case are equal. As the
+            # caller gave them: here the two have one spelling of a folder.
+            first_name = PurePosixPath(given_names[first]).as_posix()
+            second_name = PurePosixPath(given_names[resource_name]).as_posix()
             one_file = "" if first_name == second_name else (
                 f"This file system takes {first_name} and {second_name} for one file, or "
                 f"the writer could not test that in {target}. "
@@ -1982,13 +2015,16 @@ def write_salmon_datapackage(
     # The single destructive step: everything above this line is pure
     # computation over the caller's inputs, everything below it is filesystem
     # installation of already-final bytes.
-    _commit_package_write(
+    installed = _commit_package_write(
         target,
         writes,
         managed_paths=managed_paths,
         keep=[path for _, path in keep],
         prune=prune,
     )
+    # A relative path from a folder that ``prune`` has deleted leads nowhere.
+    if not target.is_dir():
+        target = installed
 
     # Reported only once the replacement is actually installed: before the fix
     # this warned about deletions the caller might never receive a package for.
@@ -2005,8 +2041,9 @@ def write_salmon_datapackage(
         if given != name:
             print(
                 f"This file system takes {given} and {name} for one file, so tables.csv has "
-                f"{name}, as the folder is spelled on disk. To use the other name, rename the "
-                "folder and write the package again."
+                f"{name}, as the folder is spelled on disk. To use another name, give it in the "
+                "file_name of every table in the folder, and rename the folder if it is there "
+                "already."
             )
     for table_id, file_name in kept:
         print(f"This call has no data for table {table_id!r}, so {file_name} stays as before.")

@@ -187,7 +187,10 @@ jobs:
   # default. The jobs above have a disk that respects case, where a package that loses
   # a table on a Mac passes every test (hub items B-484 and B-488).
   macos:
-    runs-on: macos-latest
+    # An Intel machine. On 2026-12-25, 6 of 14 jobs on `macos-latest` got no machine,
+    # because GitHub had too few with Apple silicon, and failed after 15 minutes.
+    # *Retires when:* GitHub has enough of them, or stops `macos-15-intel`.
+    runs-on: macos-15-intel
     timeout-minutes: 30
     env:
       OPENAI_API_KEY: ""

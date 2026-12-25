@@ -418,11 +418,11 @@ uv pip install --python /tmp/coreenv/bin/python -e .
 `python` matrix in
 `.github/workflows/parity.yml`: *core dependencies only* installs `.[test]` and
 is the run this recipe describes; *with `[eml]` and `[context]` extras* installs
-`.[test,eml,context]` and is the only run that executes the extras-gated tests
-at all. Each leg begins by asserting its own dependency configuration —
-the core leg fails if `yaml`, `lxml`, `openpyxl`, `pypdf` or `xlrd` is
-importable, the extras leg fails if any of them is not — so neither can quietly
-become a copy of the other.
+`.[test,eml,context,verify]` and runs the extras-gated tests. The `macos` job
+runs them too, on a disk that ignores case. Each leg begins by asserting its own
+dependency configuration — the core leg fails if `yaml`, `lxml`, `openpyxl`,
+`pypdf` or `xlrd` is importable, the extras leg fails if any of them is not — so
+neither can quietly become a copy of the other.
 
 That verification step is the point of the pairing, not decoration. Until
 2026-08-21 there was a single job installing `.[test]`, which is `build` plus

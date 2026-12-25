@@ -19,6 +19,8 @@ from __future__ import annotations
 import copy
 import datetime
 import enum
+import errno
+import io
 import json
 import os
 import re
@@ -923,10 +925,23 @@ def test_a_folder_has_one_name_on_a_file_system_that_ignores_case(
         out = said(["data/sub/a.csv", "data/b.csv"], {"b": pd.DataFrame({"n": [2]})})
         assert "tables.csv has data/Sub/a.csv" in out
         assert_paths("data/Sub/a.csv", "data/b.csv")
+    # Two tables in one file: the message has the names that the caller gave.
+    with pytest.raises(ValueError, match="takes data/sub/x.csv and data/Sub/x.csv for one file"):
+        rewrite(["data/sub/x.csv", "data/Sub/x.csv"])
     # Two names in one call, with nothing on disk. ``prune`` leaves no old folder.
     out = said(["data/sub/x/a.csv", "data/SUB/X/b.csv"], prune=True)
     assert "tables.csv has data/sub/x/b.csv" in out
     assert_paths("data/sub/x/a.csv", "data/sub/x/b.csv")
+    # A table that has no data and no file yet, with and without ``prune``.
+    for prune in (True, False):
+        only_a = {"a": pd.DataFrame({"n": [1]})}
+        rewrite(["data/sub/a.csv", "data/SUB/b.csv"], only_a, prune=prune)
+        assert listed_paths(root) == ["data/sub/a.csv", "data/sub/b.csv"]
+    # ``data`` keeps its name in ``tables.csv``, because the readers use it.
+    if real:
+        (root / "data").rename(root / "DATA")
+        rewrite(["data/sub/a.csv", "data/b.csv"])
+        assert data_resources(root) == {"a": "data/sub/a.csv", "b": "data/b.csv"}
 
 
 def everything_in(root):
@@ -954,11 +969,14 @@ def test_prune_changes_nothing_when_the_new_files_cannot_be_installed(tmp_path, 
         assert everything_in(root) == before
 
     # A move that fails, whichever it is. A program on Windows can hold a file open.
-    moves, failing = [], set()
+    moves, failing, vanishing = [], set(), set()
     move_entry = package_io._move_entry
 
     def move(entry, source, to):
         moves.append(entry)
+        if len(moves) in vanishing:
+            path = source / entry
+            shutil.rmtree(path) if path.is_dir() else path.unlink()
         if len(moves) in failing:
             raise PermissionError(entry)
         move_entry(entry, source, to)
@@ -976,6 +994,24 @@ def test_prune_changes_nothing_when_the_new_files_cannot_be_installed(tmp_path, 
         with pytest.raises(ValueError, match="deleted nothing"):
             rewrite(["data/new.csv", "data/b.csv"], prune=True)
         assert everything_in(root) == before, one
+    # An entry that is gone when it must move: an old one is no loss, a new one is.
+    moves.clear()
+    failing, vanishing = set(), {5}
+    with pytest.raises(ValueError, match="deleted nothing"):
+        rewrite(["data/new.csv", "data/b.csv"], prune=True)
+    assert everything_in(root) == before
+    moves.clear()
+    vanishing = {1}
+    rewrite(["data/a.csv", "data/b.csv"], prune=True)
+    assert everything_in(root) == before
+    # The old files that cannot be deleted are named, and the new package is in place.
+    vanishing = set()
+    with monkeypatch.context() as patched:
+        patched.setattr(package_io, "_delete_folder", lambda folder: None)
+        assert "Could not delete the folder" in rewrite(["data/a.csv", "data/b.csv"], prune=True)
+    assert (root / "data" / "a.csv").read_text() == "n\n1\n"
+    rewrite(["data/a.csv", "data/b.csv"], prune=True)
+    assert everything_in(root) == before
     # If the old files cannot move back either, the message says where they are.
     moves.clear()
     failing = set(range(5, 20))
@@ -984,6 +1020,65 @@ def test_prune_changes_nothing_when_the_new_files_cannot_be_installed(tmp_path, 
             package_io._replace_dir_entries(root, {root / "data" / "new.csv": b"n"})
     [work] = root.glob(".sdp-prune-*")
     assert everything_in(work / "old") == before
+
+
+def test_a_full_disk_changes_nothing(tmp_path, monkeypatch):
+    # Hub item B-496, with and without ``prune``.
+    root = tmp_path / "package"
+    rewrite = two_table_package(root)
+    before = everything_in(root)
+
+    class FullDisk(io.FileIO):
+        def write(self, data):
+            super().write(data[:1])
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(os, "fdopen", FullDisk)
+    for prune in (False, True):
+        with pytest.raises(ValueError, match="No space left"):
+            rewrite(["data/new.csv", "data/b.csv"], prune=prune)
+        assert everything_in(root) == before
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows cannot move the working folder")
+def test_prune_works_from_a_folder_inside_the_package(tmp_path, monkeypatch):
+    # Hub item B-496. That folder moves with the old package, and a relative path
+    # moves with it.
+    root = tmp_path / "package"
+    rewrite = two_table_package(root)
+    (root / "scripts").mkdir()
+    monkeypatch.chdir(root / "scripts")
+    rewrite(["data/new.csv", "data/b.csv"], prune=True, path="../../package")
+    assert {path.name for path in root.iterdir()} == {
+        ".sdp-package", "data", "datapackage.json", "metadata"
+    }
+    assert (root / "data" / "new.csv").read_text() == "n\n1\n"
+    # ``create_sdp()`` writes its own files after the swap.
+    (root / "scripts").mkdir()
+    monkeypatch.chdir(root / "scripts")
+    quietly(
+        create_sdp, {"a": pd.DataFrame({"n": [1]})}, path="../../package", dataset_id="d",
+        seed_semantics=False, overwrite=True, prune=True,
+    )
+    assert {path.name for path in root.iterdir()} == {
+        ".sdp-package", "README-review.txt", "data", "datapackage.json", "metadata"
+    }
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no such folders")
+def test_prune_deletes_a_folder_that_is_read_only(tmp_path):
+    # Hub item B-496. metasalmon does too.
+    root = tmp_path / "package"
+    rewrite = two_table_package(root)
+    for mode in (0o555, 0o000):
+        inner = root / "notes" / "inner"
+        inner.mkdir(parents=True)
+        (inner / "mine.txt").write_text("the person's own file")
+        inner.chmod(mode)
+        rewrite(["data/a.csv", "data/b.csv"], prune=True)
+        assert {path.name for path in root.iterdir()} == {
+            ".sdp-package", "data", "datapackage.json", "metadata"
+        }
 
 
 @pytest.mark.parametrize("error", [KeyboardInterrupt, MemoryError])
