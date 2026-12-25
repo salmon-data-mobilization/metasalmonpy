@@ -71,6 +71,8 @@ MANIFEST = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
 TERMS_PATH = MANIFEST_PATH.parent / MANIFEST["terms_file"]
 
 TABLE = "nuseds_fraser_coho"
+LEDGER = "reviewed_semantic_selections.csv"
+EVIDENCE = "metadata/semantic_vocabulary.csv"
 INVENTED = smn("SpawnerAbundance")
 
 
@@ -735,8 +737,9 @@ def test_an_evidence_file_that_cannot_be_read_is_reported_as_not_checked(coho):
         in error
     )
 
-    # As a file saved in Windows-1252 has it.
-    evidence.write_bytes("iri,label\nhttps://example.org/cafe,Café\n".encode("cp1252"))
+    # As a file saved in Windows-1252 has it, in the IRI itself. The two tests below have
+    # the byte in another column, which hides no IRI.
+    evidence.write_bytes("iri,label\nhttps://example.org/café,Coffee\n".encode("cp1252"))
     for require_iris in (False, True):
         _, error, warned = validated(coho, require_iris)
         assert error is None
@@ -751,6 +754,127 @@ def test_an_evidence_file_that_cannot_be_read_is_reported_as_not_checked(coho):
     # The dereference report keeps its own behaviour for the same file: it stops.
     with pytest.raises(UnicodeDecodeError):
         _selected_iris(coho)
+
+
+# Nothing else in validation reads these two files. So a row that the reader moves or
+# leaves out is an invented term that passes strict validation.
+
+
+@pytest.mark.parametrize("before", ["", f"{TABLE},SPECIES,{smn('Stock')},accepted,fine\n"])
+@pytest.mark.parametrize("reason", ["fits well, reviewed", "fits well,", "a, b, c"])
+def test_a_ledger_row_with_a_comma_too_many_is_judged(coho, before, reason):
+    # pandas takes the first column for an index when the FIRST row is the long one, and
+    # moves every value one column left. It stops at a long row further down. readr
+    # reads the row in both places.
+    (coho / LEDGER).write_text(
+        "table_id,column_name,iri,decision,decision_reason\n" + before
+        + f"{TABLE},WATERBODY,{smn('NoSuchTerm')},accepted,{reason}\n", encoding="utf-8"
+    )
+    row = 2 if before else 1
+    message = (
+        f"{LEDGER} row {row} (table_id={TABLE}, column_name=WATERBODY) field iri: "
+        f"{smn('NoSuchTerm')} is not in the list of smn terms"
+    )
+    _, error, warned = validated(coho, True)
+    assert message in error and "failed with 1 unresolved review issue" in error
+    # The rest of the row is not read, and the reader learns which line it is.
+    assert len(warned) == 1 and f"{LEDGER} has more fields than its header in line {row + 1}." in warned[0]
+    assert message in validated(coho, False)[2][-1]
+
+
+def test_a_comma_that_moves_the_iri_is_reported(coho):
+    # The comma is in front of the IRI, so the row selects nothing in either package.
+    # Without the warning nothing would say so.
+    (coho / LEDGER).write_text(
+        "column_name,reason,iri,decision\n"
+        f"SPECIES,fine,{smn('Stock')},accepted\n\n"
+        f"WATERBODY,fits well, reviewed,{smn('NoSuchTerm')},accepted\n", encoding="utf-8"
+    )
+    _, error, warned = validated(coho, True)
+    assert error is None
+    assert len(warned) == 1 and "has more fields than its header in line 4." in warned[0]
+
+
+@pytest.mark.parametrize("text", [
+    # A blank line first, and one between two rows.
+    f"\niri,decision,reason\n\n{smn('NoSuchTerm')},accepted,fine\n",
+    # A byte-order mark in front of a quoted header, and a space in front of a quoted value.
+    f'\ufeff"reason, or why",iri,decision\n "fits well, reviewed",{smn("NoSuchTerm")},accepted\n',
+])
+def test_a_row_of_the_right_length_gives_no_warning(coho, text):
+    (coho / LEDGER).write_text(text, encoding="utf-8")
+    _, error, warned = validated(coho, True)
+    assert f"{LEDGER} row 1 field iri: {smn('NoSuchTerm')} is not in the list" in error
+    assert warned == []
+
+
+def test_the_evidence_file_with_a_comma_too_many_is_judged(coho):
+    (coho / EVIDENCE).write_text(f"iri,label\n{smn('NoSuchTerm')},x,\n", encoding="utf-8")
+    _, error, warned = validated(coho, True)
+    assert f"{EVIDENCE} row 1 field iri: {smn('NoSuchTerm')} is not in the list" in error
+    assert len(warned) == 1 and "has more fields than its header in line 2." in warned[0]
+
+
+def test_a_byte_that_is_not_utf_8_hides_no_iri_in_another_column(coho):
+    # A spreadsheet can save a CSV as Windows-1252, and a reason or a label can hold an
+    # accent. readr reads the IRI beside it.
+    (coho / LEDGER).write_bytes((
+        "table_id,column_name,iri,decision,decision_reason\r\n"
+        f"{TABLE},WATERBODY,{smn('NoSuchTerm')},accepted,Rivière Nass – ok\r\n"
+    ).encode("cp1252"))
+    (coho / EVIDENCE).write_bytes(
+        f"iri,étiquette\r\n{smn('NoSuchLabel')},Rivière\r\n".encode("cp1252"))
+    _, error, warned = validated(coho, True)
+    assert (
+        f"{LEDGER} row 1 (table_id={TABLE}, column_name=WATERBODY) field iri: "
+        f"{smn('NoSuchTerm')} is not in the list" in error
+    )
+    assert f"{EVIDENCE} row 1 field iri: {smn('NoSuchLabel')} is not in the list" in error
+    assert warned == []
+    # The dereference report reads the same cells.
+    assert {smn("NoSuchTerm"), smn("NoSuchLabel")} <= set(_selected_iris(coho))
+
+
+@pytest.mark.parametrize("text, refused, said", [
+    # An extra field is not read here, and readr joins it to the last column. There, the
+    # first decision is "accepted,", which selects nothing, and the second IRI is
+    # "<Stock>,", which names no term.
+    (f"iri,decision\n{smn('NoSuchTerm')},accepted,\n", " row 1 field iri: ", "line 2"),
+    (f"decision,iri\naccepted,{smn('Stock')},\n", None, "line 2"),
+    # A row whose name is not UTF-8 is refused, with a mark in place of the byte.
+    # metasalmon stops on the name and reports the ledger as not checked.
+    (f"table_id,column_name,iri,decision\n{TABLE},année,{smn('NoSuchTerm')},accepted\n",
+     f"row 1 (table_id={TABLE}, column_name=ann\ufffde) field iri: ", None),
+    # A quote that is never closed stops pandas. readr reads the rows before it.
+    (f"iri,decision,reason\n{smn('NoSuchTerm')},accepted,\"fits\n", None, "were not checked"),
+])
+def test_a_ledger_that_readr_reads_in_another_way(coho, text, refused, said):
+    # PARITY.md row 69, (b) to (d).
+    (coho / LEDGER).write_bytes(text.encode("cp1252"))
+    _, error, warned = validated(coho, True)
+    if refused is None:
+        assert error is None
+    else:
+        assert f"{refused}{smn('NoSuchTerm')} is not in the list" in error
+    assert len(warned) == (said is not None) and all(said in one for one in warned)
+
+
+@pytest.mark.parametrize("data", [
+    # In the IRI column, also of a row that is not accepted, as in metasalmon.
+    f"iri,decision\n{smn('Stöck')},accepted\n".encode("cp1252"),
+    f"iri,decision\n{smn('Stock')},accepted\n{smn('Stöck')},rejected\n".encode("cp1252"),
+    f"iri,decision\n{smn('NoSuchTerm')},accepted\n".encode("utf-16"),
+])
+def test_a_file_whose_iris_are_not_utf_8_is_reported_as_not_checked(coho, data):
+    for relative in (LEDGER, EVIDENCE):
+        (coho / relative).write_bytes(data)
+        _, error, warned = validated(coho, True)
+        assert error is None
+        assert len(warned) == 1 and "not checked against the smn and gcdfo term lists" in warned[0]
+        assert "'utf-8' codec can't decode byte" in warned[0]
+        with pytest.raises(UnicodeDecodeError):
+            _selected_iris(coho)
+        (coho / relative).unlink()
 
 
 def test_a_secret_in_the_reason_a_file_was_not_checked_is_redacted(tmp_path, monkeypatch):

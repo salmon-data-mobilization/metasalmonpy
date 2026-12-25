@@ -11,12 +11,15 @@ The pending R verifier has the same obligation; no conditional shim is added.
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 from importlib import import_module
 import re
 import subprocess
 import sys
 import time
+import warnings
 from pathlib import Path
 from typing import Callable, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union
 
@@ -24,7 +27,7 @@ import pandas as pd
 import requests
 
 from .atomic_io import atomic_write
-from .metadata import READR_TRIM_CHARS
+from .metadata import READR_TRIM_CHARS, read_sdp_csv
 from .package_io import (
     _metadata_path,
     _package_metadata_frames,
@@ -240,6 +243,42 @@ def _iri_cells_of_csv(path: Path, source: str, **options) -> List[_IriCell]:
     return _iri_cells(_read_metadata_csv(path), source, **options) if path.exists() else []
 
 
+def _read_review_csv(path: Path) -> pd.DataFrame:
+    """The reviewed-selections ledger or ``metadata/semantic_vocabulary.csv``.
+
+    Nothing else in validation reads these two files. In every other metadata file, a
+    row that is out of place breaks a check that owns the file. Here a row that the
+    reader moves, or a file that it stops on, takes an invented IRI through strict
+    validation. So this reads each row that ``readr`` reads (PARITY.md row 69):
+
+    * **A row with more fields than the header stays in its columns.** Where the first
+      row is such a row, pandas takes the first column for an index and moves every
+      value one column left; ``index_col=False`` prevents that. It stops at such a row
+      further down, unless ``usecols`` is given. The extra fields are not read, and a
+      warning names the line, because the comma may stand before the IRI and move it.
+    * **A byte that is not UTF-8 stops the read only in the ``iri`` column**, or where
+      there is no such column. A reason or a label can hold one: a spreadsheet can save
+      a CSV as Windows-1252.
+    """
+    rows = read_sdp_csv(path, index_col=False, usecols=lambda name: True,
+                        encoding_errors="replace")
+    if "iri" not in rows.columns or any("\ufffd" in str(iri) for iri in rows["iri"]):
+        path.read_text(encoding="utf-8")  # Raises where the file is not UTF-8.
+    text = path.read_text(encoding="utf-8-sig", errors="replace").replace("\0", "")
+    table = csv.reader(io.StringIO(text, newline=""), skipinitialspace=True)
+    lengths = [(table.line_num, len(row)) for row in table if row]
+    long = [str(line) for line, length in lengths if length > lengths[0][1]]
+    if long:
+        warnings.warn(
+            f"{path} has more fields than its header in line{'s' if len(long) > 1 else ''} "
+            f"{', '.join(long[:5])}{', ...' if len(long) > 5 else ''}. The extra fields were not "
+            "read. Put a value that holds a comma in double quotes.",
+            UserWarning,
+            stacklevel=2,
+        )
+    return rows
+
+
 def _is_http_iri(iri: str) -> bool:
     return re.match(r"^https?://", iri, re.IGNORECASE) is not None
 
@@ -340,7 +379,10 @@ def _vocabulary_iri_cells(root: Path) -> List[_IriCell]:
     report stops.
     """
     relative = "metadata/semantic_vocabulary.csv"
-    return _iri_cells_of_csv(root / relative, relative, fields=["iri"], separator=None)
+    path = root / relative
+    if not path.exists():
+        return []
+    return _iri_cells(_read_review_csv(path), relative, fields=["iri"], separator=None)
 
 
 def _ledger_iri_cells(root: Path) -> List[_IriCell]:
@@ -349,7 +391,7 @@ def _ledger_iri_cells(root: Path) -> List[_IriCell]:
     for name, path in _review_ledgers(root):
         if not path.exists():
             continue
-        rows = _read_metadata_csv(path)
+        rows = _read_review_csv(path)
         if not {"decision", "iri"} <= set(rows.columns):
             raise ValueError(f"Reviewed semantic selections need decision and iri in {path}.")
         cells.extend(_iri_cells(rows, name, fields=["iri"], separator=None,
