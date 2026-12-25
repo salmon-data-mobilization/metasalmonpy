@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 import xml.etree.ElementTree as ET
-from typing import Dict, List, Mapping, Optional, Tuple, Union
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 try:
     import pandas as pd
@@ -125,6 +125,11 @@ def _smn_term_values(text: str, prefixes: Mapping[str, str]) -> List[str]:
         if expanded:
             out.append(expanded)
     return out
+
+
+def _smn_boolean_values(text: str) -> List[str]:
+    """The value of an ``owl:deprecated`` chunk: ``true`` or ``"true"^^xsd:boolean``."""
+    return re.findall(r'^"?(true|false|1|0)\b', text)
 
 
 def _smn_predicate_chunks(rest: str, predicate: str) -> List[str]:
@@ -281,6 +286,61 @@ def _smn_role_hints(role_flags: Mapping[str, bool]) -> str:
     return "|".join(hints)
 
 
+# A term that smn or gcdfo has deprecated stays in the file that the readers
+# index, so a search still finds it. Three things follow, and all of them read
+# this one notice at the start of its definition:
+#
+# * ``term_search._score_and_rank_terms()`` ranks it below every current term, by
+#   a penalty that no other part of the score can reach;
+# * ``semantics.apply_semantic_suggestions()`` never drafts it without a person's
+#   decision;
+# * a reader of any candidate table sees it.
+#
+# THE NOTICE IS IN THE DEFINITION, and not in a column of its own, because a
+# candidate row passes through the review packet, ``semantic_suggestions.csv``
+# and the review console, whose columns are contracts with metasalmon and with
+# the harness. Each of them already shows the definition to the person or the
+# model that chooses. The text a query is matched with (``search_text``) does not
+# have the notice, so a search for "retired" does not find these terms.
+# Retires when: the two vocabularies stop publishing the terms they deprecate.
+# Mirrors metasalmon's ``.ms_mark_retired_term()``.
+_RETIRED_TERM_NOTICE = "RETIRED TERM:"
+_RETIRED_TERM_PENALTY = 100
+
+
+def _mark_retired_term(
+    definition: str,
+    deprecated: Sequence[str],
+    replaced_by: Sequence[str] = (),
+    see_also: Sequence[str] = (),
+) -> str:
+    """``definition``, with the notice first when the vocabulary has retired the term.
+
+    ``replaced_by`` is what the vocabulary says replaces the term
+    (``dcterms:isReplacedBy``, or OBO's ``IAO_0100001``). ``see_also`` is where
+    smn points when no term has the same meaning (its CONVENTIONS.md, section 9),
+    and only smn and gcdfo terms are read from it, because ``rdfs:seeAlso`` can
+    also name a web page.
+    """
+    if not any(value.strip().lower() in ("true", "1") for value in deprecated):
+        return definition
+    replaced_by = _unique_preserving_order(list(replaced_by))
+    see_also = _unique_preserving_order(
+        [iri for iri in see_also if re.search(r"^https?://w3id\.org/(smn/|gcdfo/salmon#).", iri)]
+    )
+    if replaced_by:
+        advice = f"use {' or '.join(replaced_by)} instead."
+    elif see_also:
+        advice = f"no term has the same meaning; see {' and '.join(see_also)}."
+    else:
+        advice = "its vocabulary names no replacement."
+    return f"{_RETIRED_TERM_NOTICE} {advice} {definition}".strip()
+
+
+def _is_retired_term(definition: object) -> bool:
+    return isinstance(definition, str) and definition.startswith(_RETIRED_TERM_NOTICE)
+
+
 def _smn_index_empty() -> pd.DataFrame:
     return pd.DataFrame(columns=list(SMN_INDEX_COLUMNS))
 
@@ -412,6 +472,22 @@ def parse_smn_ttl_modules(texts: Mapping[str, str]) -> pd.DataFrame:
                     parents=parents,
                     module_name=module_name,
                     search_module=module_name,
+                    deprecated=[
+                        value
+                        for chunk in _smn_predicate_chunks(rest, "owl:deprecated")
+                        for value in _smn_boolean_values(chunk)
+                    ],
+                    replaced_by=[
+                        value
+                        for predicate in ("dcterms:isReplacedBy", "iao:0100001")
+                        for chunk in _smn_predicate_chunks(rest, predicate)
+                        for value in _smn_term_values(chunk, prefixes)
+                    ],
+                    see_also=[
+                        value
+                        for chunk in _smn_predicate_chunks(rest, "rdfs:seeAlso")
+                        for value in _smn_term_values(chunk, prefixes)
+                    ],
                 )
             )
 
@@ -433,6 +509,9 @@ def _smn_index_row(
     parents: List[str],
     module_name: str,
     search_module: Optional[str] = None,
+    deprecated: Sequence[str] = (),
+    replaced_by: Sequence[str] = (),
+    see_also: Sequence[str] = (),
 ) -> dict:
     """One row of the smn term index, and the one place its role hints are emitted.
 
@@ -443,6 +522,11 @@ def _smn_index_row(
     ``search_module`` is the module name the module reader also folds into
     ``search_text`` (the release reader has none to fold). Mirrors metasalmon's
     ``.smn_index_row()``.
+
+    ``deprecated``, ``replaced_by`` and ``see_also`` are what the vocabulary says
+    about a term it has retired. They change the definition that a person reads
+    (``_mark_retired_term()``), and not the hints or the text a query is matched
+    with, which are made from the vocabulary's own definition.
     """
     label = labels[0] if labels else _smn_subject_local_name(iri)
     definition_text = " | ".join(definition) if definition else ""
@@ -472,7 +556,7 @@ def _smn_index_row(
         "iri": iri,
         "label": label,
         "alt_labels": " | ".join(alt_labels),
-        "definition": definition_text,
+        "definition": _mark_retired_term(definition_text, deprecated, replaced_by, see_also),
         "resource_kind": resource_kind if resource_kind is not None else "Resource",
         "in_scheme": " | ".join(in_scheme),
         "parent_iris": " | ".join(parents),
@@ -508,6 +592,10 @@ _RELEASE_PREDICATES: Tuple[Tuple[str, str, bool], ...] = (
     ("broader", f"{{{_SKOS_NS}}}broader", True),
     ("equivalent_class", f"{{{_OWL_NS}}}equivalentClass", True),
     ("sub_property_of", f"{{{_RDFS_NS}}}subPropertyOf", True),
+    ("deprecated", f"{{{_OWL_NS}}}deprecated", False),
+    ("replaced_by", f"{{{_DCTERMS_NS}}}isReplacedBy", True),
+    ("obo_replaced_by", f"{{{_OBO_NS}}}IAO_0100001", True),
+    ("see_also", f"{{{_RDFS_NS}}}seeAlso", True),
 )
 
 
@@ -620,6 +708,9 @@ def _smn_release_index(xml_text: Union[str, bytes]) -> pd.DataFrame:
                     + gathered["sub_property_of"]
                 ),
                 module_name=module_name,
+                deprecated=gathered["deprecated"],
+                replaced_by=gathered["replaced_by"] + gathered["obo_replaced_by"],
+                see_also=gathered["see_also"],
             )
         )
 
