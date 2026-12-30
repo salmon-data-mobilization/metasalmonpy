@@ -19,7 +19,10 @@ re-captured once more under B-327, when the retriever took R's rule for which
 target columns a candidate row is stamped with -- the frozen 19, where it had
 copied every key of the target, so a measurement target's ``unit_label`` rode
 onto each of its candidates and into the review packet's candidate record: the
-only difference is that the suggestions lost that column. To
+only difference is that the suggestions lost that column. It was re-captured
+under B-598, when controlled columns took metasalmon's queries and roles: a
+life stage is searched as a constraint, a species as an entity, and an attribute
+that names a place is searched too. To
 regenerate the pin deliberately (a ruled change to retrieval, not a drift),
 write ``run_pinned_cases()``'s result to that file through the package-binding
 route ``tests/conftest.py`` documents, and say in the commit which behaviour

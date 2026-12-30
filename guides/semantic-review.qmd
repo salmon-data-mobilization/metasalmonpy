@@ -229,6 +229,48 @@ marker is gone.
 Use `set_sdp_column(..., term_iri="…")` for a slot retrieval found no candidate
 for, and `accept_suggestion()` when there is a shortlist to choose from.
 
+### Definitions you already have in a table {#definitions-from-a-table}
+
+Many projects keep a data dictionary with one row per column: a term and its
+definition. Create the package first, then copy each definition to the column
+of the same name:
+
+```python
+import pandas as pd
+from metasalmonpy import read_salmon_datapackage, set_sdp_column
+
+definitions = pd.read_csv("data-dictionary.csv")  # columns: term, definition
+definitions = definitions.dropna(subset=["term", "definition"]).drop_duplicates()
+
+repeated = definitions.loc[definitions["term"].duplicated(), "term"].unique()
+if len(repeated):
+    raise ValueError(f"More than one definition for: {', '.join(repeated)}")
+
+table = "spawners"
+dictionary = read_salmon_datapackage(package_path)["dictionary"]
+columns = dictionary.loc[dictionary["table_id"] == table, "column_name"]
+
+for row in definitions[definitions["term"].isin(columns)].itertuples():
+    set_sdp_column(
+        package_path,
+        row.term,
+        table=table,
+        column_description=row.definition,
+        quiet=True,
+    )
+
+print("Columns without a definition:", sorted(set(columns) - set(definitions["term"])))
+print("Terms that name no column:", sorted(set(definitions["term"]) - set(columns)))
+```
+
+The names must match exactly, including upper and lower case. This replaces a
+description that is already there, and leaves your term decisions alone. Run it
+again after `create_sdp(..., overwrite=True)`, which starts the descriptions
+afresh.
+
+`apply_salmon_dictionary()` is not for this. It renames, types and labels a data
+frame from a finished SDP dictionary, and never changes a package.
+
 ### Then strict validation passes
 
 When `review_metadata()` reports nothing outstanding:

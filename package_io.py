@@ -32,6 +32,7 @@ from .metadata import (
     infer_dataset_metadata_from_resources,
     infer_table_metadata_from_resources,
     is_review_placeholder,
+    is_text_like_field_name,
     normalize_codes,
     normalize_dataset_meta,
     normalize_dictionary,
@@ -1036,12 +1037,7 @@ def _is_semantic_code_candidate(column_name: str, series: pd.Series) -> bool:
         or isinstance(series.dtype, pd.CategoricalDtype)
     ):
         return False
-    if re.search(
-        r"comment|note|remark|description|details?|memo|narrative|summary|"
-        r"reason|explanation|text",
-        str(column_name),
-        flags=re.I,
-    ):
+    if is_text_like_field_name(column_name):
         return False
     values = series.dropna().astype(str).str.strip()
     values = values[values != ""]

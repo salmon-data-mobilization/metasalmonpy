@@ -1014,6 +1014,15 @@ def apply_salmon_dictionary(
     """
     Rename columns, coerce types, and apply codes using a validated dictionary.
 
+    This returns a changed copy of ``df``. It writes nothing to a package, so it
+    does not load definitions into ``metadata/column_dictionary.csv``: use
+    :func:`set_sdp_column` for that. ``dict_df`` is an SDP column dictionary,
+    with one row per column of the data and the fields ``dataset_id``,
+    ``table_id``, ``column_name``, ``column_label``, ``column_description``,
+    ``column_role``, ``value_type`` and ``required``. :func:`infer_dictionary`
+    makes one, and :func:`create_sdp` writes one. A table that has only terms
+    and definitions is not one.
+
     A column a code list applies to becomes a Categorical whose categories are
     the list's labels, from ``code_label``, as metasalmon's ``factor(levels =
     code_value, labels = code_label)`` gives them: two codes sharing a label
