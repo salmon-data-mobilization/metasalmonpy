@@ -76,9 +76,6 @@ warnings, structural credential redaction — **has landed**. What remains:
   activity, deliberately not a metasalmonpy CI job.
 - **Only the 30-row Fraser coho example ships here**, not the 173-row
   starter package.
-- **No migration or tidy-data guide.** metasalmon 0.4.0 added two
-  vignettes (`migrating-to-sdp-0-3-0`, `tidy-data-for-sdp`) whose behaviour
-  exists here but whose prose has no counterpart yet.
 - `ms_setup_github()` differs by design: Python cannot create or store a
   PAT for you — it verifies discovery only.
 
