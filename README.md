@@ -99,8 +99,19 @@ Python, and nothing is written until you apply the decisions:
 from metasalmonpy import (
     accept_suggestion,
     apply_sdp_semantics,
+    create_sdp,
     review_metadata,
     review_semantics,
+)
+
+# Create the package again, this time with a search for candidate terms.
+package_path = create_sdp(
+    df,
+    path="demo-sdp",
+    dataset_id="demo",
+    table_id="observations",
+    semantic_sources=["smn", "gcdfo"],
+    overwrite=True,
 )
 
 review = review_semantics(package_path)
