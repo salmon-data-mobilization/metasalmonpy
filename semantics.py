@@ -691,6 +691,18 @@ def _retrieve_semantic_target_candidates(
         res = res[candidate_sources.isin(allowed) & (candidate_sources != "")].copy()
         if res.empty:
             return pd.DataFrame()
+    # A candidate is ranked on these four columns and identified by two of
+    # them, so a ``search_fn`` that leaves one out is told which (hub B-611).
+    # It used to reach the sort below and raise ``KeyError: 'ontology'``.
+    absent = [key for key in ("source", "ontology", "label", "iri") if key not in res.columns]
+    if absent:
+        noun = "column" if len(absent) == 1 else "columns"
+        raise ValueError(
+            f"`search_fn` returned candidates without the {noun} "
+            + ", ".join(f"`{key}`" for key in absent)
+            + ". Each candidate needs `iri`, `label`, `source` and `ontology`; "
+            "`find_terms()` returns all four."
+        )
     if "role_hints" not in res.columns:
         res["role_hints"] = pd.NA
     identities = pd.Series(

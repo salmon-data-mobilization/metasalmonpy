@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime as _dt
 import math
 import re
 from collections.abc import Mapping
@@ -878,11 +879,85 @@ def infer_codes_from_resources(resources: Mapping[str, pd.DataFrame], dataset_id
     return out if out is not None else pd.DataFrame(columns=CODES_COLUMNS)
 
 
-def _parse_dates(series: pd.Series) -> pd.Series:
-    if pd.api.types.is_datetime64_any_dtype(series):
-        return pd.to_datetime(series.dropna(), errors="coerce").dropna().dt.date
-    parsed = pd.to_datetime(series.dropna().astype(str), errors="coerce")
-    return parsed.dropna().dt.date
+# The spellings of a calendar date that temporal coverage reads from text, the
+# same five that metasalmon's ``infer_dataset_metadata_from_resources()`` reads.
+# Each is matched at the start of the value, so a time of day may follow, and
+# each has a year of four digits or of exactly two: ``25/12/2001`` is no
+# year-month-day date, and read as one it gave the year 25.
+_MONTH_ABBREVIATIONS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_TEXT_DATE_SPELLINGS = (
+    (re.compile(r"(?P<y>\d{4})-(?P<m>\d{1,2})-(?P<d>\d{1,2})(?!\d)", re.ASCII), False),
+    (re.compile(r"(?P<m>\d{1,2})/(?P<d>\d{1,2})/(?P<y>\d{4})(?!\d)", re.ASCII), False),
+    (re.compile(r"(?P<y>\d{4})/(?P<m>\d{1,2})/(?P<d>\d{1,2})(?!\d)", re.ASCII), False),
+    (re.compile(r"(?P<d>\d{1,2})-(?P<b>[A-Za-z]{3})-(?P<y>\d{4})(?!\d)", re.ASCII), False),
+    (re.compile(r"(?P<d>\d{1,2})-(?P<b>[A-Za-z]{3})-(?P<y>\d{2})(?!\d)", re.ASCII), True),
+)
+
+
+def _text_date(text: str):
+    """The calendar date a text value starts with, or ``None``.
+
+    What follows the date, a time or a zone, is not read. A value that names
+    no real calendar day gives ``None``, as does a day-first ``25/12/2001``:
+    ``03/04/2001`` could not be told from a month-first date.
+    """
+    # The leading whitespace metasalmon's twin strips; a trailing part is
+    # never read, so only the start matters.
+    text = text.lstrip(" \t\r\n")
+    for pattern, two_digit_year in _TEXT_DATE_SPELLINGS:
+        found = pattern.match(text)
+        if not found:
+            continue
+        parts = found.groupdict()
+        year = int(parts["y"])
+        if two_digit_year:
+            # As ``%y`` reads it in R and in C: 69 to 99 are in the 1900s.
+            year += 1900 if year >= 69 else 2000
+        if "b" in parts:
+            abbreviation = parts["b"].lower()
+            if abbreviation not in _MONTH_ABBREVIATIONS:
+                return None
+            month = _MONTH_ABBREVIATIONS.index(abbreviation) + 1
+        else:
+            month = int(parts["m"])
+        try:
+            return _dt.date(year, month, int(parts["d"]))
+        except ValueError:
+            return None
+    return None
+
+
+def _parse_dates(series: pd.Series) -> list:
+    """The calendar dates of one column, for temporal coverage.
+
+    A date or date-time column gives its dates. A text column gives the dates
+    of the values that are spelled as one of :data:`_TEXT_DATE_SPELLINGS`. A
+    number is not a date: until hub item B-606 a number column whose name held
+    ``survey``, ``time`` or ``year`` was read as text, so a count of 1200 made
+    the coverage start in the year 1200, a time of day gave the day of the
+    run, and a negative number stopped ``create_sdp()`` with ``year -110 is
+    out of range``. metasalmon reads the same values (B-607).
+    """
+    present = pd.Series(series).dropna()
+    dtype = present.dtype
+    if pd.api.types.is_datetime64_any_dtype(dtype):
+        # A calendar date has a year from 1 to 9999, and a coarse-unit column
+        # can hold others, which ``.dt.date`` refuses.
+        present = present[present.dt.year.between(1, 9999)]
+        return list(present.dt.date)
+    if pd.api.types.is_bool_dtype(dtype) or pd.api.types.is_numeric_dtype(dtype):
+        return []
+    dates = []
+    for value in present:
+        if isinstance(value, _dt.datetime):
+            dates.append(value.date())
+        elif isinstance(value, _dt.date):
+            dates.append(value)
+        elif isinstance(value, str):
+            found = _text_date(value)
+            if found is not None:
+                dates.append(found)
+    return dates
 
 
 # The words that make a date column administrative: it records when a row was
@@ -1033,7 +1108,7 @@ def infer_dataset_metadata_from_resources(resources: Mapping[str, pd.DataFrame],
             if re.search(
                 r"date|time|timestamp|dtt|obsdate|survey|year", lower
             ) and not _is_administrative_date_column(col):
-                dates.extend(_parse_dates(df[col]).tolist())
+                dates.extend(_parse_dates(df[col]))
             if re.search(r"(^|_)lat(itude)?($|_)", lower):
                 lat_values.extend(pd.to_numeric(df[col], errors="coerce").dropna().tolist())
             if re.search(r"(^|_)lon|(^|_)long(itude)?($|_)", lower):
