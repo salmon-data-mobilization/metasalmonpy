@@ -9,6 +9,7 @@
   - This sends one more search for each such column, so twice as many for `term_iri`. There is no second search where the name gives the same query as the definition.
   - A match for the name counts only when its label has a word of the name, singular or plural. So `esc` does not bring in "Escapement", and a short name such as `fl` changes nothing.
   - On two sets of test columns, with smn and gcdfo only, the right term came first for 21 of 37, where it came first for 8, and for 19 of 28, where it came first for 7. The columns were written for the test, so this is a guide.
+  - A name that is one common word can still displace the right term. `rate`, with the definition "Ocean mortality rate", now gives "Exploitation rate" first (hub item B-605).
 
   metasalmon makes the same change under B-601.
 
