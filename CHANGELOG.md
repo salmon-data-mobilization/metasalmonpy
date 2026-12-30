@@ -16,6 +16,8 @@
 
   PARITY.md row 32 has the differences from metasalmon. One changes a common search: with the default sources metasalmon leads the property search for "spawner count" with ZOOMA's "foam row count", and metasalmonpy leads it with `smn:Abundance`.
 
+* **`metasalmonpy.scripts.add_exec_summary` is no longer installed.** It was a script from another project: it edited a file that this repository does not have, so importing it raised `FileNotFoundError`. Six internal helpers that nothing called went with it, and no function of the package behaves differently.
+
 * **`validate_salmon_datapackage()` checks every rule the specification declares** (hub item B-463, the metasalmonpy half of metasalmon's B-48, metasalmon pull request #312). It now runs one check for each rule id in the bundled `sdp.rules.yaml`, read without PyYAML. An error from a rule carries the rule's id in its `sdp_rule_ids` attribute. Each such error is still a `ValueError`. A package that passed before can now be refused:
 
   - A dictionary with a `categorical` column needs a `metadata/codes.csv`.

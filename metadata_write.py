@@ -39,7 +39,6 @@ from .review_console import (
     review_decisions,
     review_target_keys,
 )
-from .semantics import _infer_term_type
 
 __all__ = ["apply_sdp_semantics"]
 

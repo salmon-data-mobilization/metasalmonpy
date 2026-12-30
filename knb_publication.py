@@ -41,7 +41,6 @@ import hashlib
 import json
 import os
 import re
-import tempfile
 import warnings
 import xml.etree.ElementTree as ET
 from datetime import datetime
@@ -728,10 +727,6 @@ def _sha256_raw(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
-def _sha256_text(value: object) -> str:
-    return hashlib.sha256(str(value).encode("utf-8")).hexdigest()
-
-
 def _resolve_url(pid: str, config: Dict[str, object]) -> str:
     """Mirror ``.ms_knb_resolve_url`` (R's ``URLencode(reserved = TRUE)``)."""
     return str(config["resolver"]) + quote(str(pid), safe="")
@@ -1173,13 +1168,6 @@ def _plan_fingerprint(plan: Dict[str, object]) -> str:
 def _status_rank(status: object) -> int:
     """Mirror ``.ms_knb_status_rank``."""
     return _STATUS_RANKS.get(str(status), 0)
-
-
-def _advance_status(current: object, candidate: object) -> object:
-    """Mirror ``.ms_knb_advance_status``."""
-    if _status_rank(current) >= _status_rank(candidate):
-        return current
-    return candidate
 
 
 def _manifest(
@@ -3343,11 +3331,6 @@ class DataOneRestAdapter:
     timeout = 30
 
     # -- transport ---------------------------------------------------------
-
-    def _session(self):
-        import requests
-
-        return requests.Session()
 
     def _token(self, config: Optional[Dict[str, object]] = None) -> str:
         """The JWT for one environment. Neither token falls back to the other."""

@@ -188,11 +188,6 @@ def _meta_scalar_present(value) -> bool:
     return bool(str(rendered).strip())
 
 
-def _csv_value(value):
-    cleaned = _clean(value)
-    return "" if cleaned is None else cleaned
-
-
 def _metadata_csv_bytes(df: pd.DataFrame) -> bytes:
     """Render one SDP metadata CSV to bytes, installed later by the commit step.
 

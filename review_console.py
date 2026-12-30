@@ -47,7 +47,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Iterable, Mapping, Optional, Sequence, Union
+from typing import Iterable, Mapping, Optional, Sequence
 
 import pandas as pd
 
