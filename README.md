@@ -25,6 +25,16 @@ changes even while reporting the released version. The tagged archive pins the
 package source; no wheel release asset or local Git installation is required.
 Lock dependencies separately when reproducing a complete environment.
 
+This documentation describes the `main` branch, which can be ahead of the
+release. The [changelog](https://github.com/salmon-data-mobilization/metasalmonpy/blob/main/CHANGELOG.md)
+lists what is on `main` only, under *Unreleased*. To use it before the next
+release, install `main` instead:
+
+```bash
+python -m pip install \
+  "metasalmonpy @ https://github.com/salmon-data-mobilization/metasalmonpy/archive/refs/heads/main.tar.gz"
+```
+
 For development:
 
 ```bash
@@ -81,31 +91,33 @@ compatibility aliases.
 
 ## Semantic review
 
-Deterministic retrieval remains the default. LLM review is strictly opt-in:
-context files never enable it by themselves, and context inputs must be local
-paths rather than parsed pandas/XML objects.
+`create_sdp()` searches the vocabularies for candidate terms by default (the
+quickstart turns that off with `seed_semantics=False`). You decide each one in
+Python, and nothing is written until you apply the decisions:
 
 ```python
-from metasalmonpy import infer_dictionary, suggest_semantics
-
-dictionary = infer_dictionary(
-    df,
-    dataset_id="demo",
-    table_id="observations",
+from metasalmonpy import (
+    accept_suggestion,
+    apply_sdp_semantics,
+    review_metadata,
+    review_semantics,
 )
 
-reviewed = suggest_semantics(
-    df,
-    dictionary,
-    sources=["smn"],  # Explicit sources are a strict allowlist, including retries.
-    llm_assess=True,
-    llm_provider="openrouter",
-    llm_context_files=["data-dictionary.csv"],
-)
+review = review_semantics(package_path)
+review  # prints each open slot, its candidates, and the call that decides it
 
-suggestions = reviewed.attrs["semantic_suggestions"]
-assessments = reviewed.attrs["semantic_llm_assessments"]
+review = accept_suggestion(review, "count", "variable", rank=1)
+apply_sdp_semantics(package_path, review)
+
+review_metadata(package_path)  # prints what is still missing
 ```
+
+If you want a model's opinion, `write_semantic_review_packet()` writes the
+shortlists to a file that your own tool judges, and
+`ingest_semantic_assessments()` reads the answers back. metasalmonpy calls no
+model in either step. The older in-package call (`llm_assess=True`, the `llm_*`
+arguments and `chat_decomposition()`) is deprecated and is removed in 0.7.0. The
+[semantic review guide](guides/semantic-review.qmd) covers all of this.
 
 Measurement candidates are reviewed as six-slot bundles: variable, property,
 entity, unit, constraint, and statistical modifier. (sdp-0.3.0 removed the
@@ -118,8 +130,13 @@ acceptances without inventing or substituting terms.
 Use `detect_semantic_term_gaps()` to combine candidate gaps with final
 `request_new_term` decisions. `render_ontology_term_request()` supports SMN,
 GCDFO, and local-profile routing; submission always requires explicit curator
-confirmation. `chat_decomposition()` provides a resumable interactive review
-for a measurement column.
+confirmation.
+
+## Publishing
+
+`write_eml_from_sdp()` writes reviewed EML, and `publish_sdp_to_knb()` plans and
+makes a deposit in the Knowledge Network for Biocomplexity. Start with
+[Publishing to EML and KNB](guides/publishing-eml-knb.qmd).
 
 The optional `context` extra adds Excel and PDF context readers:
 
@@ -202,5 +219,6 @@ The source site is `_quarto.yml`, `index.qmd`, `getting-started.qmd`,
 ## Releasing
 
 The public distribution currently uses GitHub Releases rather than PyPI.
-Release tags match the package version and include both the source distribution
-and wheel produced by `python -m build`.
+Each release is a tag that matches the package version, with its changelog entry
+as the release notes. Releases carry no wheel or source distribution, so install
+from the tag's source archive as shown above.
