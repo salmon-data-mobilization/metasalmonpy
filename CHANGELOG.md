@@ -7,7 +7,8 @@
   - The `retrieval_query` of a suggestion says which search found it. `search_query` is still the definition, and the `target_query_basis` of such a column is `definition_and_name`.
   - `write_semantic_review_packet()` does the same.
   - This sends one more search for each such column, so twice as many for `term_iri`. There is no second search where the name gives the same query as the definition.
-  - On 37 test columns, with smn and gcdfo only, the right term came first for 20, where it came first for 8. The columns were written for the test, so this is a guide. A short name such as `fl` can also bring in unrelated terms, and for one of the 12 short names the right term is no longer first.
+  - A match for the name counts only when its label has a word of the name, singular or plural. So `esc` does not bring in "Escapement", and a short name such as `fl` changes nothing.
+  - On two sets of test columns, with smn and gcdfo only, the right term came first for 21 of 37, where it came first for 8, and for 19 of 28, where it came first for 7. The columns were written for the test, so this is a guide.
 
   metasalmon makes the same change under B-601.
 

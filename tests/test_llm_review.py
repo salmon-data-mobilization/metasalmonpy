@@ -617,8 +617,8 @@ def test_provider_failure_preserves_deterministic_suggestions():
 
     suggestions = result.attrs["semantic_suggestions"]
     assessments = result.attrs["semantic_llm_assessments"]
-    # One candidate for each of the six searches of the five slots (B-602).
-    assert len(suggestions) == 6
+    # The search for the column's name adds nothing: no label has a word of it.
+    assert len(suggestions) == 5
     assert assessments["llm_error"].str.contains(
         "provider unavailable",
         na=False,

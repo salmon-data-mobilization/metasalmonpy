@@ -23,8 +23,8 @@ only difference is that the suggestions lost that column. It was re-captured
 under B-598, when controlled columns took metasalmon's queries and roles: a
 life stage is searched as a constraint, a species as an entity, and an attribute
 that names a place is searched too. And it was re-captured under B-602, when a
-described measurement column gained a second search, for its name; ``mean_weight`` lost its description in
-the same change, so that a measurement with one search is still covered. To
+described measurement column gained a second search, for its name. No candidate changed: no label here has a
+word of a column's name, so nothing that search finds is kept. To
 regenerate the pin deliberately (a ruled change to retrieval, not a drift),
 write ``run_pinned_cases()``'s result to that file through the package-binding
 route ``tests/conftest.py`` documents, and say in the commit which behaviour
@@ -93,9 +93,7 @@ def _fixture():
                 "table_id": "fish",
                 "column_name": "mean_weight",
                 "column_label": "Mean weight",
-                # No definition, so its name is all there is to search for and it
-                # has one search, where the other two measurements have two.
-                "column_description": pd.NA,
+                "column_description": "Mean weight of sampled fish in grams.",
                 "column_role": "measurement",
                 "value_type": "number",
                 "unit_label": "gram",

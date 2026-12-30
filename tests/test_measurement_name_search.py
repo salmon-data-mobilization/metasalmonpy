@@ -4,6 +4,7 @@ import pandas as pd
 import pytest
 
 from metasalmonpy import suggest_semantics, write_semantic_review_packet
+from metasalmonpy.semantics import _shares_a_word
 
 TERMS = {"spawner abundance": "SpawnerAbundance", "exploitation rate": "ExploitationRate"}
 
@@ -13,7 +14,12 @@ def _search(calls):
         if role != "variable":
             return pd.DataFrame()
         calls.append(query)
-        hit = next((term for words, term in TERMS.items() if words in query.lower()), None)
+        if query == "Nothing here":
+            return pd.DataFrame()
+        if query == "er":
+            hit = "SpawnerAbundance"
+        else:
+            hit = next((term for words, term in TERMS.items() if words in query.lower()), None)
         return pd.DataFrame(
             {
                 "label": [hit or "Unrelated"],
@@ -23,7 +29,7 @@ def _search(calls):
                 "role": [role],
                 "match_type": ["label"],
                 "definition": [""],
-                "score": [2.0 if hit else 0.5],
+                "score": [9.0 if query == "er" else 2.0 if hit else 0.5],
             }
         )
 
@@ -50,27 +56,45 @@ def _suggest(name, description, label=None, role="measurement", **kwargs):
     return result, result.attrs["semantic_suggestions"], calls
 
 
+def test_a_name_finds_what_a_definition_does_not():
+    definition = "Proportion of the run that was caught"
+    _, suggestions, calls = _suggest("exploitation_rate", definition)
+
+    assert calls == [definition, "exploitation rate"]
+    assert suggestions["label"].tolist() == ["ExploitationRate", "Unrelated"]
+    # The target has one query, and each candidate says which search found it.
+    assert set(suggestions["search_query"]) == {definition}
+    assert suggestions["retrieval_query"].tolist() == ["exploitation rate", definition]
+    assert set(suggestions["retrieval_pass"]) == {1}
+
+
+def test_a_short_name_inside_another_word_is_not_a_match():
+    # "er" is in "SpawnerAbundance", with a better score than the right term.
+    _, suggestions, calls = _suggest("er", "Exploitation rate in all fisheries")
+
+    assert calls == ["Exploitation rate in all fisheries", "er"]
+    assert suggestions["label"].tolist() == ["ExploitationRate"]
+
+
+def test_a_wrong_match_for_a_short_name_does_not_fill_an_empty_shortlist():
+    _, suggestions, calls = _suggest("er", "Nothing here")
+
+    assert calls == ["Nothing here", "er"]
+    assert suggestions.empty
+
+
 @pytest.mark.parametrize(
-    "name, description, term, queries",
+    "query, label, shared",
     [
-        (
-            "exploitation_rate",
-            "Proportion of the run that was caught",
-            "ExploitationRate",
-            ["Proportion of the run that was caught", "exploitation rate"],
-        ),
-        ("er", "Exploitation rate in all fisheries", "ExploitationRate", ["Exploitation rate in all fisheries", "er"]),
+        ("m", "Abundance", False),
+        ("esc", "Escapement", False),
+        ("spawners", "Spawner abundance", True),
+        ("recruit abundance", "RecruitAbundance", True),
+        ("fork length", pd.NA, False),
     ],
 )
-def test_the_best_match_of_both_searches_comes_first(name, description, term, queries):
-    _, suggestions, calls = _suggest(name, description)
-
-    assert calls == queries
-    assert suggestions["label"].tolist() == [term, "Unrelated"]
-    # The target has one query, and each candidate says which search found it.
-    assert set(suggestions["search_query"]) == {queries[0]}
-    assert set(suggestions["retrieval_query"]) == set(queries)
-    assert set(suggestions["retrieval_pass"]) == {1}
+def test_a_match_shares_a_whole_word(query, label, shared):
+    assert _shares_a_word(query, label) is shared
 
 
 def test_the_label_is_used_before_the_name_and_the_cap_covers_both_searches():

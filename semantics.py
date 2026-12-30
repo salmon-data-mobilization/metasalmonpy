@@ -811,6 +811,19 @@ def _measurement_name_query(target) -> str:
     return _measurement_query(row, "variable", query)[0] if query else ""
 
 
+def _shares_a_word(query, label) -> bool:
+    """Whether a word of the query is a word of the label, singular or plural.
+
+    A search can match a short name inside another word, such as "m" in
+    "Abundance" or "esc" in "Escapement", and that match says nothing.
+    """
+    def words(value) -> set:
+        found = re.findall(r"[a-z0-9]+", _clean_measurement_text(value).lower())
+        return {word[:-1] if len(word) > 3 and word.endswith("s") else word for word in found}
+
+    return not words(query).isdisjoint(words(label))
+
+
 def _retrieve_semantic_target_candidates(
     target,
     source_policy: dict,
@@ -823,7 +836,8 @@ def _retrieve_semantic_target_candidates(
 
     A measurement column with a definition is searched for the definition and
     for its name, and the shortlist holds the best scores of both (hub item
-    B-602). A given ``query`` is searched alone.
+    B-602). A match for the name counts only when its label has a word of the
+    name. A given ``query`` is searched alone.
     """
     found = _search_semantic_target(target, source_policy, max_per_role, search_fn, query, retrieval_pass)
     if query is not None or _scalar_text(target.get("target_query_basis")) != _DEFINITION_AND_NAME:
@@ -831,7 +845,14 @@ def _retrieve_semantic_target_candidates(
     name_query = _measurement_name_query(target)
     if not name_query or name_query.lower() == _scalar_text(target.get("search_query")).lower():
         return found
-    by_name = _search_semantic_target(target, source_policy, max_per_role, search_fn, name_query, retrieval_pass)
+
+    def search_name(query, role=None, sources=None):
+        answer = search_fn(query, role=role, sources=sources)
+        if answer is None or answer.empty or "label" not in answer.columns:
+            return answer
+        return answer[[_shares_a_word(query, label) for label in answer["label"]]]
+
+    by_name = _search_semantic_target(target, source_policy, max_per_role, search_name, name_query, retrieval_pass)
     if by_name.empty:
         return found
     return by_name if found.empty else _merge_semantic_target_candidates(found, by_name, max_per_role)
