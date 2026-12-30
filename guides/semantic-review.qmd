@@ -240,7 +240,7 @@ import pandas as pd
 from metasalmonpy import read_salmon_datapackage, set_sdp_column
 
 definitions = pd.read_csv("data-dictionary.csv")  # columns: term, definition
-definitions = definitions.dropna(subset=["term", "definition"]).drop_duplicates()
+definitions = definitions[["term", "definition"]].dropna().drop_duplicates()
 
 repeated = definitions.loc[definitions["term"].duplicated(), "term"].unique()
 if len(repeated):
