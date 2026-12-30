@@ -201,6 +201,17 @@ def test_each_distinct_query_role_and_sources_tuple_is_searched_once(monkeypatch
     )
 
 
+def _searches(result) -> int:
+    """How many searches the targets ask for: one each, and two for the term of
+    a described measurement column whose name gives another query (B-602)."""
+    from metasalmonpy.semantics import _measurement_name_query
+
+    targets = result.attrs["semantic_targets"]
+    described = targets[targets["target_query_basis"] == "definition_and_name"]
+    names = [_measurement_name_query(row) for _, row in described.iterrows()]
+    return len(targets) + sum(a.lower() != b.lower() for a, b in zip(names, described["search_query"]))
+
+
 def test_a_degraded_answer_is_never_served_to_another_target(monkeypatch):
     # First search of each tuple degraded, every later one answered in full.
     search_fn, keys = _counting_search(lambda n: "partial" if n == 1 else "full")
@@ -223,7 +234,7 @@ def test_a_degraded_answer_is_never_served_to_another_target(monkeypatch):
         ].str.endswith("/partial").any()
         for target in targets.itertuples(index=False)
     ]
-    assert len(got_partial) == len(res.attrs["semantic_targets"])
+    assert len(got_partial) == _searches(res)
     assert got_partial == first_of_tuple.tolist()
 
     # An outage that lasts: every target searches for itself, nothing is
@@ -232,7 +243,7 @@ def test_a_degraded_answer_is_never_served_to_another_target(monkeypatch):
     outage_fn, outage_keys = _counting_search(lambda n: "partial")
     outage = _suggest(outage_fn)
     reference, reference_keys = _per_target_reference(monkeypatch, lambda n: "partial")
-    assert len(outage_keys) == len(outage.attrs["semantic_targets"])
+    assert len(outage_keys) == _searches(outage)
     assert collections.Counter(outage_keys) == collections.Counter(reference_keys)
     _assert_same_result(outage, reference)
     outage_iris = outage.attrs["semantic_suggestions"]["iri"]
@@ -244,7 +255,7 @@ def test_a_degraded_answer_is_never_served_to_another_target(monkeypatch):
     empty_fn, empty_keys = _counting_search(lambda n: "outage")
     empty = _suggest(empty_fn)
     reference, reference_keys = _per_target_reference(monkeypatch, lambda n: "outage")
-    assert len(empty_keys) == len(empty.attrs["semantic_targets"])
+    assert len(empty_keys) == _searches(empty)
     assert collections.Counter(empty_keys) == collections.Counter(reference_keys)
     _assert_same_result(empty, reference)
     assert empty.attrs["semantic_suggestions"].empty

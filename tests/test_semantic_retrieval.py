@@ -22,7 +22,9 @@ onto each of its candidates and into the review packet's candidate record: the
 only difference is that the suggestions lost that column. It was re-captured
 under B-598, when controlled columns took metasalmon's queries and roles: a
 life stage is searched as a constraint, a species as an entity, and an attribute
-that names a place is searched too. To
+that names a place is searched too. And it was re-captured under B-602, when a
+described measurement column gained a second search, for its name; ``mean_weight`` lost its description in
+the same change, so that a measurement with one search is still covered. To
 regenerate the pin deliberately (a ruled change to retrieval, not a drift),
 write ``run_pinned_cases()``'s result to that file through the package-binding
 route ``tests/conftest.py`` documents, and say in the commit which behaviour
@@ -91,7 +93,9 @@ def _fixture():
                 "table_id": "fish",
                 "column_name": "mean_weight",
                 "column_label": "Mean weight",
-                "column_description": "Mean weight of sampled fish in grams.",
+                # No definition, so its name is all there is to search for and it
+                # has one search, where the other two measurements have two.
+                "column_description": pd.NA,
                 "column_role": "measurement",
                 "value_type": "number",
                 "unit_label": "gram",
@@ -428,7 +432,7 @@ def test_suggest_semantics_delegates_to_the_retrieval_function(monkeypatch):
     monkeypatch.setattr(semantics, "_retrieve_semantic_target_candidates", spy)
     resources, dictionary, codes, table_meta, dataset_meta = _fixture()
     calls = []
-    suggest_semantics(
+    result = suggest_semantics(
         resources,
         dictionary,
         max_per_role=2,
@@ -437,7 +441,11 @@ def test_suggest_semantics_delegates_to_the_retrieval_function(monkeypatch):
         table_meta=table_meta,
         dataset_meta=dataset_meta,
     )
-    assert len(seen) == len(calls)
+    # One call for each target, which searches twice for a described
+    # measurement column (hub item B-602).
+    targets = result.attrs["semantic_targets"]
+    assert len(seen) == len(targets)
+    assert len(calls) == len(targets) + (targets["target_query_basis"] == "definition_and_name").sum()
     assert all(query is None and retrieval_pass == 1 and depth == 2 for _, query, retrieval_pass, depth in seen)
 
 
