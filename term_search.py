@@ -1795,7 +1795,9 @@ def find_terms(
     Parameters
     ----------
     query
-        Search text.
+        Search text. One value: a missing value returns no rows, and a list or
+        a tuple raises ``ValueError``, so call ``find_terms()`` once for each
+        term.
     role
         Optional I-ADOPT role. It shapes ranking and, when ``sources`` is
         ``None``, chooses the sources searched.
