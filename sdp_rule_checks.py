@@ -489,10 +489,23 @@ def _dataset_differences(descriptor: dict, dataset: pd.Series) -> List[str]:
     elif not license_text and entries:
         add("licenses", "license")
 
+    # The dataset.csv columns that an entry of `contributors` is built from
+    # (`_descriptor_apply_dataset_meta()`): the message names those, and
+    # dataset.csv has no column called `contact`.
+    contact_columns = {
+        "title": "contact_name", "email": "contact_email", "organization": "contact_org"
+    }
     contributors = _descriptor_objects(descriptor.get("contributors"))
     for contributor in expected.get("contributors", []):
         if not any(carries(entry, contributor) for entry in contributors):
-            add("contributors", contributor["role"])
+            columns = (
+                ["creator"]
+                if contributor["role"] == "creator"
+                else [name for key, name in contact_columns.items() if key in contributor]
+            )
+            # "contact_name", or "contact_name, contact_email and contact_org".
+            named = [", ".join(columns[:-1]), columns[-1]]
+            add("contributors", " and ".join(one for one in named if one))
 
     # Carrying no temporal coverage is an omission; carrying another one is not.
     # Each bound is compared with its own cell and not with the builder's block,

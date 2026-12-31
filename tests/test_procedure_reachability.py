@@ -24,6 +24,7 @@ from metasalmonpy import (
     nuseds_enumeration_method_crosswalk,
     nuseds_estimate_method_crosswalk,
     ontology_fetch,
+    review_metadata,
     set_sdp_column,
     set_sdp_dataset,
     vocabulary_graph,
@@ -35,6 +36,13 @@ from sdp_rule_packages import (
     set_cell,
     smn,
     warned,
+)
+from vocabulary_answers import (
+    NOT_THE_VOCABULARY,
+    RESTATED,
+    declares_no_term,
+    extract,
+    is_another_ontology,
 )
 
 PROCEDURE = "http://www.w3.org/ns/sosa/Procedure"
@@ -338,6 +346,90 @@ def test_a_vocabulary_a_search_downloaded_serves_when_the_network_is_lost(
     assert "is absent" in str(refusal(refused, require_iris=False))
 
 
+@pytest.mark.parametrize("vocabulary", ["smn", "gcdfo"])
+@pytest.mark.parametrize("answer", NOT_THE_VOCABULARY)
+def test_an_answer_that_is_not_the_vocabulary_is_unread_and_not_kept(
+    vocabulary, answer, method_package, monkeypatch
+):
+    # Hub item B-525. The reader counted every subject, and the ontology header
+    # is one. So the header alone was read as the vocabulary, a valid method was
+    # refused as absent in both modes, and the empty graph stayed for the
+    # session. The file of the other vocabulary was read the same way.
+    served = {"body": NOT_THE_VOCABULARY[answer](vocabulary), "etag": '"wrong"'}
+    asked = []
+
+    def get(url, headers, **_):
+        assert url == vocabulary_graph._SHARED_VOCABULARIES[vocabulary][0]
+        asked.append(url)
+        response = requests.Response()
+        known = headers.get("If-None-Match") == served["etag"]
+        response.status_code = 304 if known else 200
+        response.headers["ETag"] = served["etag"]
+        response.raw = io.BytesIO(b"" if known else served["body"].encode("utf-8"))
+        return response
+
+    monkeypatch.setattr(requests, "get", get)
+    monkeypatch.setattr(vocabulary_graph, "_vocabulary_graph_caches", {"smn": {}, "gcdfo": {}})
+    monkeypatch.setattr(
+        vocabulary_graph, "fetch_salmon_ontology", ontology_fetch.fetch_salmon_ontology
+    )
+    root = method_package(method_iri=RESTATED[vocabulary])
+    said = {
+        "only the ontology header": declares_no_term(vocabulary),
+        "a web page": "the document has no terms in it",
+        "the other vocabulary": is_another_ontology(vocabulary),
+    }[answer]
+
+    for text in (warned(root), str(refusal(root))):
+        assert f"was not checked: the {vocabulary} vocabulary" in text
+        assert f"could not be read ({said})" in text
+        assert "is absent" not in text
+    # Nothing was kept, so each validation asked the address.
+    assert len(asked) == 2
+    assert vocabulary_graph._vocabulary_graph_caches[vocabulary] == {}
+
+    # The same address with the vocabulary. The method is accepted, and the
+    # graph is kept, so the second validation does not ask.
+    served.update(body=extract(vocabulary), etag='"right"')
+    passes_silently(root)
+    passes_silently(root)
+    assert len(asked) == 3
+
+
+RELEASES = {
+    "smn": Path(__file__).parent / "data" / "ontology_release" / "smn-0.0.3" / "smn.owl",
+    "gcdfo": Path(__file__).parent / "data" / "ontology_release" / "gcdfo-0.0.9" / "gcdfo.owl",
+}
+
+
+def test_a_release_is_read_as_its_own_vocabulary_and_not_as_the_other():
+    for vocabulary, path in RELEASES.items():
+        graph = vocabulary_graph._read_vocabulary_graph(path, vocabulary)
+        assert graph == vocabulary_graph._read_vocabulary_graph(path)
+        other = "gcdfo" if vocabulary == "smn" else "smn"
+        with pytest.raises(RuntimeError, match=f"of the {other} vocabulary"):
+            vocabulary_graph._read_vocabulary_graph(path, other)
+
+
+def test_the_header_of_a_vocabulary_is_read_as_it_is_written(graph, tmp_path):
+    # No header is no evidence that the document is another ontology.
+    path = tmp_path / "vocabulary.owl"
+    graph(concept(smn("Term")))
+    assert smn("Term") in vocabulary_graph._read_vocabulary_graph(path, "smn")["types"]
+
+    # A header can be any element with the type owl:Ontology.
+    header = (
+        '<rdf:Description rdf:about="{}">'
+        '<rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Ontology"/></rdf:Description>'
+    )
+    graph(header.format("https://w3id.org/smn"))
+    with pytest.raises(RuntimeError, match="declares no term of the smn vocabulary"):
+        vocabulary_graph._read_vocabulary_graph(path, "smn")
+    graph(header.format("https://example.org/other"), concept(smn("Term")))
+    with pytest.raises(RuntimeError, match=r"another ontology \(https://example.org/other\)"):
+        vocabulary_graph._read_vocabulary_graph(path, "smn")
+
+
 def test_a_protocol_is_held_to_the_rule_where_a_vocabulary_declares_it(method_package):
     # A published protocol is a DOI or a stable URL, which no vocabulary
     # declares: reported as unchecked, and not refused for being a citation.
@@ -413,6 +505,34 @@ def test_only_the_codes_of_a_used_procedure_column_are_methods(method_package):
         method_package(structures=True), "metadata/codes.csv", "term_iri", gcdfo("Type1")
     )
     assert "estimate type" in str(refusal(root, require_iris=False))
+
+
+def test_the_docstring_of_review_metadata_names_what_it_cannot_list(method_package):
+    # Hub item B-528. Strict validation refuses each of these, and
+    # review_metadata() does not list it, which its docstring said of neither.
+    outside = "https://example.org/methods/weir"
+    refused_code = set_cell(
+        method_package(structures=True), "metadata/codes.csv", "term_iri", gcdfo("Type1")
+    )
+    outside_code = set_cell(
+        method_package(structures=True), "metadata/codes.csv", "term_iri", outside
+    )
+    outside_method = method_package(method_iri=outside)
+    for root, said in (
+        (refused_code, "estimate type"),
+        (outside_code, "was not checked"),
+        (outside_method, "was not checked"),
+    ):
+        assert said in str(refusal(root))
+        assert review_metadata(root).empty
+
+    text = " ".join(review_metadata.__doc__.split())
+    unlisted = text.split("What strict validation refuses and this does not list:")[1]
+    assert "the ``term_iri`` of a code in a ``sosa:usedProcedure`` column" in unlisted
+    assert (
+        "a ``method_iri``, or the ``term_iri`` of such a code, in a vocabulary that is "
+        "neither ``smn`` nor ``gcdfo``"
+    ) in unlisted
 
 
 def test_a_statistical_modifier_the_vocabulary_declares_must_be_one(method_package, monkeypatch):
