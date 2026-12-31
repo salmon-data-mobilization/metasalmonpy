@@ -43,6 +43,7 @@ from .metadata import (
     READR_TRIM_CHARS,
     _absolute_iri_shape,
     _is_review_iri,
+    _PACKED_SUFFIXES,
     _quoted_cell,
 )
 from .nuseds import (
@@ -54,6 +55,7 @@ from .resource_types import (
     VALUE_TYPES,
     canonical_value_tokens,
     convert_declared_tokens,
+    cut_seconds_columns,
     format_number_token,
     is_instant,
     iso_instant_text,
@@ -533,6 +535,164 @@ def _ids_as_written(table_ids: pd.Series) -> list:
     """
     written = _metadata_as_written(table_ids.to_frame("table_id"))["table_id"]
     return [_trimmed_id(table_id) if _has_value(table_id) else "" for table_id in written]
+
+
+# What the writer and the reader say of rows that release 0.6.3 can have left.
+_LOST_FILE = (
+    "metasalmon and metasalmonpy 0.6.3 and the releases before them left a package like "
+    "this after they lost a data file: two tables had one id, and the file of one of them "
+    "is gone. Compare the package with a backup before you delete a row."
+)
+# Equal rows are left by that loss too, where the copied row had only another
+# ``file_name``. Nothing in the package tells the two apart.
+_LOST_FILE_OR_COPIES = (
+    "metasalmon or metasalmonpy 0.6.3, or an earlier release, can leave equal rows like "
+    "these after it lost a data file, so compare the package with a backup before you "
+    "delete a row."
+)
+
+
+def _rows_of_one_id(rows: pd.DataFrame, files) -> tuple[str, list]:
+    """What the rows of the table metadata with one ``table_id`` are to each other.
+
+    Mirrors ``.ms_rows_of_one_id()`` (hub item B-539). The writer and the reader ask this
+    one rule, so that they do not give opposite advice for one package. ``files`` has the
+    file that each row names, in one spelling for one file, or ``None``.
+
+    * ``"files"``: the rows name two files or more, so the data of a row is left out, or
+      would be lost.
+    * ``"unnamed"``: the rows name one file at most, and a row names none.
+    * ``"copies"``: the rows name one file, and are equal in every other column.
+    * ``"differ"``: the rows name one file, and differ in the columns of the second value.
+      So they are the rows of two tables, and none is to be deleted on that.
+    """
+    if len({file for file in files if file is not None}) > 1:
+        return "files", []
+    if None in files:
+        return "unnamed", []
+    # A missing value and an empty text are one empty cell in ``tables.csv``.
+    cells = _metadata_as_written(rows.drop(columns=["table_id", "file_name"]))
+    differ = [
+        column for column in cells
+        if len({str(value) if _has_value(value) else "" for value in cells[column]}) > 1
+    ]
+    return ("differ" if differ else "copies"), differ
+
+
+def _in_a_list(names) -> str:
+    names = [str(name) for name in names]
+    return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+
+
+def _refuse_repeated_table_ids(table_meta: pd.DataFrame, resources) -> None:
+    """Stop where a table that has data has more than one row in ``table_meta``.
+
+    One table of data cannot go to two rows: the rows of one data file replaced those of
+    the other (hub item B-539). The ids are compared as the file has them, because ``a``
+    and ``a `` are one id to a reader.
+    """
+    ids = _ids_as_written(table_meta["table_id"])
+    with_data = [
+        table_id for table_id, has in zip(ids, table_meta["table_id"].isin(list(resources)))
+        if has and ids.count(table_id) > 1
+    ]
+    if not with_data:
+        return
+    repeated = with_data[0]
+    rows = table_meta[[table_id == repeated for table_id in ids]].reset_index(drop=True)
+    # As the row gives it, and not the place in ``data/`` that the writer gives to it:
+    # ``a.csv`` and ``data/a.csv`` are two files, and both can be there.
+    files = [
+        PurePosixPath(str(name).replace("\\", "/").strip()).as_posix()
+        if _has_value(name) and str(name).strip() else None
+        for name in rows["file_name"]
+    ]
+    # Each file once, as its first row spells it.
+    spelled: Dict[object, str] = {}
+    for file, name in zip(files, rows["file_name"]):
+        spelled.setdefault(file, "(no file_name)" if file is None else str(name))
+    kind, differ = _rows_of_one_id(rows, files)
+    first = next(iter(spelled.values()))
+    where = "Where the rows come from metadata/tables.csv, "
+    if kind == "copies":
+        advice = (
+            f". These rows all name one file, {first}, and they are equal in every other "
+            f"column, so they are copies of one row. {_LOST_FILE_OR_COPIES} Keep one of "
+            f"these rows, and delete the rest. {where}delete them there, then read the "
+            "package again."
+        )
+    elif kind == "differ":
+        advice = (
+            f". These rows all name one file, {first}, and they differ in "
+            f"{_in_a_list(differ)}, so they are not copies of one row. {_LOST_FILE} Then "
+            f"keep one row for {first}, and give each other table a table_id and a "
+            f"file_name of its own. {where}change it there, then read the package again."
+        )
+    else:
+        advice = (
+            (", so the data of one row would be lost." if kind == "files" else ".")
+            + f" The file_name of these rows: {_in_a_list(spelled.values())}. Give each row "
+            f"its own table_id. {where}change it there, then read the package again."
+        )
+    raise ValueError(
+        f"table_meta has {len(rows)} rows with the table_id {repeated!r}, and resources has "
+        f"data for that id. One id is one table with one file{advice} No file was changed."
+    )
+
+
+def _warn_repeated_table_ids(table_meta: pd.DataFrame, read_from, read_file, source: str) -> None:
+    """Say which rows of the table metadata the ``resources`` do not hold.
+
+    Mirrors ``.ms_warn_repeated_table_ids()`` (hub item B-539). ``resources`` has one
+    table for each id, so of two rows with one ``table_id`` the file of the later row
+    replaces that of the earlier one. ``read_from`` is the ``file_name`` of each row whose
+    file was read, and ``read_file`` is that file as it is on disk.
+    """
+    ids = [str(value) if _has_value(value) else None for value in table_meta["table_id"]]
+    for repeated in dict.fromkeys(one for row, one in enumerate(ids) if one in ids[:row]):
+        if repeated is None:
+            continue
+        at = [row for row, table_id in enumerate(ids) if table_id == repeated]
+        # Each file once, as its first row names it.
+        names: Dict[str, str] = {}
+        held = None
+        for row in at:
+            if read_file[row] is not None:
+                names.setdefault(read_file[row], read_from[row])
+                held = read_file[row]
+        kind, differ = _rows_of_one_id(table_meta.iloc[at], [read_file[row] for row in at])
+        if held is None:
+            said = "No file of these rows was read."
+        else:
+            # The row that was read last, which can spell the file in another way.
+            held_name = next(read_from[row] for row in reversed(at) if read_file[row] == held)
+            left_out = [name for file, name in names.items() if file != held]
+            said = f"The resource {repeated!r} holds the rows of {held_name}" + (
+                f", and not those of {_in_a_list(left_out)}." if left_out else "."
+            )
+        if kind == "copies":
+            said += (
+                " All of these rows name that file, and they are equal in every other "
+                f"column, so they are copies of one row. {_LOST_FILE_OR_COPIES} Keep one of "
+                f"them in {source}, and delete the rest."
+            )
+        elif kind == "differ":
+            said += (
+                " All of these rows name that file, and they differ in "
+                f"{_in_a_list(differ)}, so they are not copies of one row. {_LOST_FILE} Then "
+                f"keep one row for {held_name} in {source}, give each other table a table_id "
+                "and a file_name of its own, and read the package again."
+            )
+        else:
+            said += (
+                f" Give each row its own table_id in {source}, then read the package again."
+            )
+        warnings.warn(
+            f"{source} has {len(at)} rows with the table_id {repeated!r}, and resources has "
+            f"one table for each id. {said}",
+            UserWarning,
+            stacklevel=3,
+        )
 
 
 def _listed_file(target: Path, name: str, on_disk) -> Path:
@@ -1602,7 +1762,9 @@ def write_salmon_datapackage(
     previous write declared and this one does not), ``datapackage.json``, and
     the ownership sentinel. A table that ``table_meta`` lists and ``resources``
     has no data for keeps its own file, and the writer stops where its
-    ``file_name`` is another one.
+    ``file_name`` is another one. It also stops, and changes no file, where a table
+    that ``resources`` has data for has more than one row in ``table_meta``: one id is
+    one table with one file. ``a`` and ``a`` with a space after it are one id.
     Everything else is preserved: reviewed SSSOM mappings and measurement
     decompositions under ``metadata/semantic/``, EML and EDH XML,
     ``eml-mapping.yml``, review notes, ``publication/`` artifacts, and the
@@ -1639,6 +1801,9 @@ def write_salmon_datapackage(
     applies as before. Emptiness is never recursive. metasalmon adopted this
     order on hub Q15 (2026-08-24) — see PARITY.md row 54; it had been the one
     behaviour neither package's tests pinned.
+
+    A date and time is written to the whole second. Where that cuts a fraction of a
+    second, one warning names each table and its columns.
 
     **The write is transactional over the files it owns.** The full write set —
     data resources, metadata CSVs, ``datapackage.json`` and the ownership
@@ -1679,6 +1844,9 @@ def write_salmon_datapackage(
     dataset_meta = _in_declared_order(dataset_meta, "dataset.csv")
     table_meta = _in_declared_order(table_meta, "tables.csv")
     codes = None if codes is None else _in_declared_order(codes, "codes.csv")
+    # Before the placeholders: the reader compares the rows as the file has them, so a
+    # blank field is not to count here as the text that is put in it.
+    _refuse_repeated_table_ids(table_meta, resources)
     dataset_meta, table_meta, dict_valid = _fill_review_placeholders(
         dataset_meta,
         table_meta,
@@ -1818,6 +1986,8 @@ def write_salmon_datapackage(
     # Keyed by absolute target path.
     writes: Dict[Path, bytes] = {}
     written_by: Dict[Path, object] = {}
+    # The time columns of each table that lose a part of a second in the file.
+    cut_seconds = []
     resource_entries = []
     # The row of ``tables.csv`` and the path of each table in ``datapackage.json``.
     described = []
@@ -1895,6 +2065,9 @@ def write_salmon_datapackage(
             )
 
         described.append((table_info.iloc[0], table_info["table_id"].iloc[0], file_name))
+        cut = cut_seconds_columns(resource_df)
+        if cut:
+            cut_seconds.append(f"Table {resource_name!r}: {', '.join(map(str, cut))}.")
 
     # A table that keeps its file is described too.
     kept = [(table_ids[row], table_meta["file_name"].iloc[row]) for row in kept_rows]
@@ -2041,6 +2214,15 @@ def write_salmon_datapackage(
                 "file_name of every table in the folder, and rename the folder if it is there "
                 "already."
             )
+    if cut_seconds:
+        warnings.warn(
+            "Some times have a fraction of a second, and their seconds are written without "
+            f"the fraction. {' '.join(cut_seconds)} A time of 10:00:10.75 is written as "
+            "10:00:10: the fraction is cut, and the seconds are not rounded. To keep the "
+            "fraction, give it in a column of its own, as text or as a number.",
+            UserWarning,
+            stacklevel=2,
+        )
     for table_id, file_name in kept:
         print(f"This call has no data for table {table_id!r}, so {file_name} stays as before.")
 
@@ -2122,6 +2304,16 @@ def _descriptor_cell(*places, allowed=_JSON_VALUE):
 def read_salmon_datapackage(path: str) -> Dict[str, object]:
     """
     Read a Salmon Data Package from canonical CSV metadata when available.
+
+    ``resources`` has one table for each ``table_id``. Where two rows of ``tables.csv``
+    have one id, the file of the later row is the one that is returned, and a warning
+    names the id and the file whose rows are left out.
+
+    In a data file with one column, each line below the header is a row, so an empty line
+    is a row with a missing value. In a file with more columns an empty line is no row.
+
+    A file that is not UTF-8 stops the read with :class:`InvalidUTF8Error`, which names
+    the file and the first such cell. Save the file as UTF-8, then read the package again.
     """
     target = Path(path)
     if not target.exists():
@@ -2138,7 +2330,9 @@ def read_salmon_datapackage(path: str) -> Dict[str, object]:
         table_meta = normalize_table_meta(_read_metadata_csv(tables_path))
         dictionary = normalize_dictionary(_read_metadata_csv(dict_path))
         dictionary["required"] = parse_logical(dictionary["required"])
+        tables_source = tables_path.relative_to(target).as_posix()
     else:
+        tables_source = "datapackage.json"
         if not json_path.exists():
             raise FileNotFoundError(
                 f"No Salmon Data Package metadata found in {target}; expected canonical CSV metadata or datapackage.json."
@@ -2261,7 +2455,10 @@ def read_salmon_datapackage(path: str) -> Dict[str, object]:
         codes = normalize_codes(_read_metadata_csv(codes_path))
 
     resources = {}
-    for _, row in table_meta.iterrows():
+    # The file that each row gave to its resource: as the row names it, and on disk.
+    read_from: list = [None] * len(table_meta)
+    read_file: list = [None] * len(table_meta)
+    for at, (_, row) in enumerate(table_meta.iterrows()):
         resource_name = row.get("table_id")
         file_name = row.get("file_name")
         if not _has_value(resource_name) or not _has_value(file_name):
@@ -2277,6 +2474,8 @@ def read_salmon_datapackage(path: str) -> Dict[str, object]:
             resources[str(resource_name)] = _read_resource_csv(
                 Path(file_path), table_dict, str(resource_name)
             )
+            read_from[at] = str(file_name)
+            read_file[at] = os.path.realpath(file_path)
         else:
             # Mirrors R's read warning; the validator reports the missing
             # resource as a typed issue on top of this.
@@ -2285,6 +2484,7 @@ def read_salmon_datapackage(path: str) -> Dict[str, object]:
                 UserWarning,
                 stacklevel=2,
             )
+    _warn_repeated_table_ids(table_meta, read_from, read_file, source=tables_source)
 
     return {
         "dataset": dataset_meta,
@@ -2293,6 +2493,63 @@ def read_salmon_datapackage(path: str) -> Dict[str, object]:
         "codes": codes,
         "resources": resources,
     }
+
+
+def _one_line_per_row(file_path: Path, rows: int) -> bool:
+    """Whether the file has a header and ``rows`` rows on one line each.
+
+    Mirrors ``.ms_one_line_per_row()``. Then no line is left to be empty, and
+    :func:`_one_column_rows` need not read the file again. ``True`` only where the bytes
+    leave no doubt: a value with a line break in quotes gives more lines than rows, and a
+    packed file does not have the lines of the table.
+    """
+    if file_path.suffix.lower() in _PACKED_SUFFIXES:
+        return False
+    data = file_path.read_bytes()
+    return (
+        data.endswith(b"\n")
+        and data.count(b"\n") == rows + 1
+        and re.search(rb"\r[^\n]", data) is None
+    )
+
+
+def _one_column_rows(first: pd.DataFrame, file_path: Path) -> pd.DataFrame:
+    """The rows of a table with one column, with the blank ones that pandas skips.
+
+    Mirrors ``.ms_one_column_rows()`` (hub item B-541). A row with a missing value in
+    such a table is an empty line in a file that metasalmon wrote, and pandas skips empty
+    lines. ``first`` is the usual read of the file. An empty line at the end is a row as
+    well, because metasalmon writes exactly that for a missing value in the last row. A
+    file with more columns is not read again.
+    """
+    if (
+        len(first.columns) != 1
+        # With an index that pandas took from the file, a row has more than one field.
+        or not isinstance(first.index, pd.RangeIndex)
+        or _one_line_per_row(file_path, len(first))
+    ):
+        return first
+    try:
+        again = read_sdp_csv(file_path, header=None, names=[0], skip_blank_lines=False)
+    except pd.errors.ParserError:
+        return first
+
+    def filled(values) -> list:
+        return [value for value in values if value.strip(READR_TRIM_CHARS)]
+
+    values = list(again[0])
+    # The header is the first line that is not blank, and a line above it is no row.
+    header_at = next(
+        (at for at, value in enumerate(values) if value.strip(READR_TRIM_CHARS)), None
+    )
+    if header_at is None:
+        return first
+    rows, kept = values[header_at + 1:], list(first.iloc[:, 0])
+    # The two reads do not agree where the header itself is blank: the place of the
+    # header is not known then, and the first read stands.
+    if filled(rows) != filled(kept) or len(rows) == len(kept):
+        return first
+    return pd.DataFrame({first.columns[0]: rows}, dtype=first.dtypes.iloc[0])
 
 
 def _read_resource_csv(
@@ -2321,7 +2578,7 @@ def _read_resource_csv(
     not share with the 0.2.0 release it mirrors.
     """
     try:
-        raw = read_sdp_csv(file_path)
+        raw = _one_column_rows(read_sdp_csv(file_path), file_path)
     except pd.errors.EmptyDataError:
         # A file with no header is a table with no columns, as in R. Validation
         # names the columns it lacks.

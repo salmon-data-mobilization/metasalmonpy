@@ -126,6 +126,7 @@ quartodoc:
         - infer_salmon_datapackage_artifacts
         - read_salmon_datapackage
         - validate_salmon_datapackage
+        - InvalidUTF8Error
     - title: "Advanced package assembly"
       desc: "Write a package from metadata tables that have already been assembled."
       contents:

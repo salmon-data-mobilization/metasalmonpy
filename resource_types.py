@@ -160,7 +160,9 @@ def iso_instant_text(value: Any) -> str:
     ``PARITY.md`` row 56 rather than settled here.
     """
     if isinstance(value, pd.Timestamp):
-        value = value.to_pydatetime()
+        # pandas would warn about nanoseconds alone. ``cut_seconds_columns()`` finds
+        # every fraction that is cut, and the writer warns once (hub item B-547).
+        value = value.to_pydatetime(warn=False)
     elif not isinstance(value, _dt.datetime):
         value = pd.Timestamp(value).to_pydatetime()
     if value.tzinfo is not None:
@@ -873,6 +875,34 @@ def render_resource_frame(frame: pd.DataFrame) -> pd.DataFrame:
                     for value in values
                 ])
     return out
+
+
+def cut_seconds_columns(frame: pd.DataFrame) -> List[Any]:
+    """The columns with a time that :func:`render_resource_frame` cuts to its second.
+
+    Mirrors ``.ms_cut_seconds_columns()`` (hub item B-547). It asks the columns that
+    are written with :func:`iso_instant_text`, so the two conditions here are those of
+    :func:`render_resource_frame`. pandas writes every other column, and keeps the
+    fraction: a ``numpy.datetime64`` in an ``object`` column, a categorical of times, a
+    ``datetime.time``. A time up to a millionth of a second above a whole second counts
+    as that second, as in metasalmon, where a double holds no more.
+    """
+    cut = []
+    for column in frame.columns:
+        series = frame[column]
+        if pd.api.types.is_datetime64_any_dtype(series.dtype):
+            has_fraction = (series.dt.microsecond * 1000 + series.dt.nanosecond > 1000).any()
+        elif series.dtype == object:
+            has_fraction = any(
+                value.microsecond * 1000 + getattr(value, "nanosecond", 0) > 1000
+                for value in series
+                if is_instant(value)
+            )
+        else:
+            continue
+        if has_fraction:
+            cut.append(column)
+    return cut
 
 
 def value_type_mismatch_record(
