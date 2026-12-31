@@ -97,6 +97,8 @@ def test_the_conformance_set_is_the_one_its_manifest_names():
     manifest = json.loads((CONFORMANCE / "manifest.json").read_text(encoding="utf-8"))
     digest = hashlib.sha256((CONFORMANCE / "sdp-conformance.json").read_bytes()).hexdigest()
     assert manifest["files"] == {SET_PATH: digest}
+    # The commit is checked by its shape only. That the copy is the file at that commit
+    # needs the network, so whoever renews the copy compares the bytes.
     assert re.fullmatch("[0-9a-f]{40}", manifest["commit"])
     assert read_set()["source"] == manifest["source"]
 
@@ -156,6 +158,33 @@ def test_a_refusal_that_names_no_rule_is_reported(tmp_path):
     }
     (problem,) = problems(conformance, tmp_path)
     assert problem.startswith("observation_component_order: refused under no rule,")
+
+
+def test_a_refusal_under_the_rule_and_one_more_is_reported(tmp_path):
+    conformance = read_set()
+    methods = case_of(conformance, "methods_are_sosa_procedures")
+    title = case_of(conformance, "datapackage_consistent_with_csv_metadata")
+    methods["changed_files"] = {**methods["changed_files"], **title["changed_files"]}
+    conformance["cases"] = [methods]
+    (problem,) = problems(conformance, tmp_path, gaps={})
+    assert problem.startswith(
+        "methods_are_sosa_procedures: refused under datapackage_consistent_with_csv_metadata, "
+        "methods_are_sosa_procedures, not "
+    )
+
+
+def test_a_refusal_of_the_final_review_that_names_no_rule_is_reported(tmp_path):
+    conformance = read_set()
+    case = case_of(conformance, "methods_are_sosa_procedures")
+    case["changed_files"] = {
+        "metadata/tables.csv": [
+            line.replace(",https://w3id.org/smn/Stock,survey_id,", ",,survey_id,")
+            for line in conformance["good"]["files"]["metadata/tables.csv"]
+        ]
+    }
+    conformance["cases"] = [case]
+    (problem,) = problems(conformance, tmp_path, gaps={})
+    assert problem.startswith("methods_are_sosa_procedures: refused under no rule, not ")
 
 
 def test_a_known_gap_that_has_closed_or_is_not_a_case_is_reported(tmp_path):
