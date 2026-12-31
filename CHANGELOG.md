@@ -155,6 +155,12 @@
 
 * A second test now keeps the examples to terms that exist. The test from B-462 reads the full smn and gcdfo addresses in the README, the guides, the code and some of the data files. The new one also reads the short names, such as `gcdfo:SpawnerAbundance`, the other data files and the NuSEDS crosswalks. `data/custom-gpt-prompt.md` no longer names `gcdfo:iadoptMethod`, which is not a term.
 
+* **Three kinds of file that a spreadsheet or a text editor leaves are read as metasalmon reads them** (hub items B-481, B-521 and B-523).
+
+  - **A byte-order mark no longer stops the observation-structure files or the descriptor.** Excel's "CSV UTF-8" puts one before the first column name, so `observation_structures.csv` and `observation_components.csv` were refused for a missing column. `set_sdp_dataset()`, the other setters and `migrate_sdp_methods()` stopped on a `datapackage.json` that starts with one, which `validate_salmon_datapackage()` reads.
+  - **A line break at the end of a quoted cell is part of the value.** The reader stripped it, so strict validation passed an IRI that ends in one, and metasalmon refused it. Both now refuse it, and the message shows the break as `\n`. A `value_type` or a `column_role` that ends in a line break, or holds only one, is refused in both modes, as in metasalmon. In every other metadata cell the break now stays in the value.
+  - **A byte that is not UTF-8 in an IRI that nobody accepted stops nothing.** In `reviewed_semantic_selections.csv` such a byte in the `iri` of a rejected row stopped the check of the whole ledger, so strict validation passed an invented smn or gcdfo term in an accepted row, with a warning, and `verify_sdp_semantic_iris()` stopped with an error. In an accepted row it still does.
+
 * **`find_terms()` gives the whole definition of an `smn` term** (hub item B-509, the metasalmonpy half of metasalmon's B-508). The reader of the `smn` modules split a term at every semicolon, also at one inside a definition, and it ended a text at an escaped quote. So `smn:hasLifeHistory` and `smn:hasJuvenileFreshwaterResidenceDuration` lost the end of their definition, and `smn:hasJuvenileRearingHabitat` lost its quoted words. The search now returns the three in full. No other term and no role hint changes.
 
 ## 0.6.3

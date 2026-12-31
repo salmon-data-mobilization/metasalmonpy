@@ -940,9 +940,7 @@ def test_a_ledger_that_readr_reads_in_another_way(coho, text, refused, said):
 
 
 @pytest.mark.parametrize("data", [
-    # In the IRI column, also of a row that is not accepted, as in metasalmon.
     f"iri,decision\n{smn('Stöck')},accepted\n".encode("cp1252"),
-    f"iri,decision\n{smn('Stock')},accepted\n{smn('Stöck')},rejected\n".encode("cp1252"),
     f"iri,decision\n{smn('NoSuchTerm')},accepted\n".encode("utf-16"),
 ])
 def test_a_file_whose_iris_are_not_utf_8_is_reported_as_not_checked(coho, data):
@@ -955,6 +953,24 @@ def test_a_file_whose_iris_are_not_utf_8_is_reported_as_not_checked(coho, data):
         with pytest.raises(UnicodeDecodeError):
             _selected_iris(coho)
         (coho / relative).unlink()
+
+
+@pytest.mark.parametrize("decision", ["rejected", "", "Accepted"])
+def test_a_byte_that_is_not_utf_8_in_an_iri_nobody_accepted_stops_nothing(coho, decision):
+    # Hub item B-523. Only the accepted rows select an IRI, so the accepted row is still
+    # judged, and the dereference report still reads the package.
+    (coho / LEDGER).write_bytes((
+        f"table_id,column_name,iri,decision\n{TABLE},WATERBODY,{smn('NoSuchTerm')},accepted\n"
+        f"{TABLE},SPECIES,{smn('Stöck')},{decision}\n"
+    ).encode("cp1252"))
+    _, error, warned = validated(coho, True)
+    assert (
+        f"{LEDGER} row 1 (table_id={TABLE}, column_name=WATERBODY) field iri: "
+        f"{smn('NoSuchTerm')} is not in the list" in error
+    )
+    assert warned == []
+    selected = _selected_iris(coho)
+    assert smn("NoSuchTerm") in selected and not [iri for iri in selected if "\ufffd" in iri]
 
 
 def test_a_secret_in_the_reason_a_file_was_not_checked_is_redacted(tmp_path, monkeypatch):
