@@ -23,20 +23,25 @@ uses (see PARITY.md entry 10).
 
 from __future__ import annotations
 
+import datetime as _dt
 import hashlib
 import json
 import os
 import re
+import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Sequence, Union
 
+import numpy as np
 import pandas as pd
 
 from . import provenance as _provenance
 from .atomic_io import atomic_write
 from .metadata import R_SPACE_CLASS
+from .resource_types import _iso_date, format_number_token
 
 SSSOM_VERSION = "1.1"
 SSSOM_MANIFEST_VERSION = "1.0"
@@ -638,19 +643,7 @@ def _parse_metadata(comment_lines: Sequence[str], path: object) -> Dict[str, obj
     """Mirror ``.ms_sssom_parse_metadata``."""
     yaml_lines = [re.sub(r"^# ?", "", line, count=1) for line in comment_lines]
     metadata = _parse_yaml_subset(yaml_lines, path)
-
-    unknown = [name for name in metadata if name not in _METADATA_ORDER]
-    if unknown:
-        raise ValueError(
-            f"Embedded metadata in {path} contains unsupported SSSOM fields: "
-            f"{', '.join(unknown)}."
-        )
-    missing = [name for name in _REQUIRED_METADATA if name not in metadata]
-    if missing:
-        raise ValueError(
-            f"Embedded metadata in {path} is missing required fields: "
-            f"{', '.join(missing)}."
-        )
+    _check_metadata_fields(metadata, path)
 
     for name in metadata:
         if name == "curie_map":
@@ -672,8 +665,29 @@ def _parse_metadata(comment_lines: Sequence[str], path: object) -> Dict[str, obj
     # the subset parser gives it ``None``, as R's yaml gives it NULL.)
     if metadata.get("curie_map") is None:
         metadata["curie_map"] = {}
-        return metadata
-    curie_map = metadata["curie_map"]
+    else:
+        metadata["curie_map"] = _checked_curie_map(metadata["curie_map"])
+    return metadata
+
+
+def _check_metadata_fields(fields, path: object) -> None:
+    """Mirror ``.ms_sssom_check_metadata_fields``: no unknown field, each required one."""
+    unknown = [str(name) for name in fields if name not in _METADATA_ORDER]
+    if unknown:
+        raise ValueError(
+            f"Embedded metadata in {path} contains unsupported SSSOM fields: "
+            f"{', '.join(unknown)}."
+        )
+    missing = [name for name in _REQUIRED_METADATA if name not in fields]
+    if missing:
+        raise ValueError(
+            f"Embedded metadata in {path} is missing required fields: "
+            f"{', '.join(missing)}."
+        )
+
+
+def _checked_curie_map(curie_map: object) -> Dict[str, str]:
+    """Mirror ``.ms_sssom_curie_map``: one absolute URI for each prefix, sorted."""
     if not isinstance(curie_map, dict) or not curie_map:
         raise ValueError("SSSOM metadata curie_map must not be empty.")
     for prefix in curie_map:
@@ -690,10 +704,7 @@ def _parse_metadata(comment_lines: Sequence[str], path: object) -> Dict[str, obj
         raise ValueError(
             "Every SSSOM curie_map expansion must be an absolute URI."
         )
-    metadata["curie_map"] = {
-        prefix: expansions[prefix] for prefix in sorted(expansions)
-    }
-    return metadata
+    return {prefix: expansions[prefix] for prefix in sorted(expansions)}
 
 
 # --- TSV table parsing -------------------------------------------------------
@@ -722,20 +733,13 @@ def _unquote_cell(value: Optional[str]) -> Optional[str]:
     return inner.replace('""', '"')
 
 
-def _parse_table(
-    lines: Sequence[str], header_index: int, path: object
-) -> pd.DataFrame:
-    """Mirror ``.ms_sssom_parse_table``: strict tab-delimited body."""
-    header = lines[header_index].split("\t")
-    if len(header) < 2:
-        raise ValueError(
-            f"SSSOM mapping table in {path} must be tab-delimited."
-        )
+def _check_table_columns(header: Sequence[str], path: object) -> None:
+    """Mirror ``.ms_sssom_check_table_columns``."""
     if any(not name for name in header) or len(set(header)) != len(header):
         raise ValueError(
             f"SSSOM mapping table in {path} has blank or duplicate column names."
         )
-    unknown = [name for name in header if name not in _MAPPING_COLUMNS]
+    unknown = [str(name) for name in header if name not in _MAPPING_COLUMNS]
     if unknown:
         raise ValueError(
             f"SSSOM mapping table in {path} contains unsupported columns: "
@@ -748,6 +752,18 @@ def _parse_table(
             f"SSSOM mapping table in {path} is missing required columns: "
             f"{', '.join(missing)}."
         )
+
+
+def _parse_table(
+    lines: Sequence[str], header_index: int, path: object
+) -> pd.DataFrame:
+    """Mirror ``.ms_sssom_parse_table``: strict tab-delimited body."""
+    header = lines[header_index].split("\t")
+    if len(header) < 2:
+        raise ValueError(
+            f"SSSOM mapping table in {path} must be tab-delimited."
+        )
+    _check_table_columns(header, path)
 
     data_lines = list(lines[header_index + 1 :])
     if any(not line for line in data_lines):
@@ -1136,8 +1152,8 @@ def _validate_mappings(
         )
 
 
-def _validate_mapping_set(mapping_set: SssomMappingSet) -> None:
-    path = mapping_set.path or "<in-memory mapping set>"
+def _validate_mapping_set(mapping_set: SssomMappingSet, path: object = None) -> None:
+    path = path or mapping_set.path or "<in-memory mapping set>"
     _validate_metadata(mapping_set.metadata, path)
     _validate_mappings(mapping_set.mappings, mapping_set.metadata, path)
 
@@ -1237,6 +1253,117 @@ def read_sssom_mapping_set(
     return result
 
 
+# What holds several values. A dict is its values, as a named list is in R.
+_SEVERAL = (list, tuple, np.ndarray, pd.Series, pd.Index, pd.api.extensions.ExtensionArray)
+
+
+def _in_memory_values(value: object, kind: str, name: str) -> List[str]:
+    """The text of each value that a person put in a set in memory.
+
+    Mirrors ``.ms_sssom_in_memory_values()``. Each header field, expansion of
+    ``curie_map`` and cell of the table is read here, so they all follow one rule. A
+    missing value gives no text. ``kind`` and ``name`` say in a message what the value
+    belongs to.
+    """
+    if isinstance(value, Mapping):
+        value = list(value.values())
+    if isinstance(value, _SEVERAL):
+        return [text for item in value for text in _in_memory_values(item, kind, name)]
+    if _is_missing(value):
+        return []
+    if isinstance(value, str):
+        text = value
+    elif isinstance(value, (bool, np.bool_)):
+        text = "TRUE" if value else "FALSE"
+    elif isinstance(value, (int, np.integer)):
+        text = str(int(value))
+    elif isinstance(value, (float, np.floating, Decimal)):
+        # Through the text, so that a 32-bit 0.1 is 0.1. The number 100000.0 is 100000.
+        text = format_number_token(float(str(value)))
+    elif isinstance(value, (_dt.datetime, np.datetime64)):
+        # A column of dates is midnights in pandas. SSSOM has no field for another time.
+        moment = pd.Timestamp(value)
+        if moment.tz_localize(None) != moment.tz_localize(None).normalize():
+            raise ValueError(
+                f"SSSOM {kind} {name} holds {value}, but SSSOM has dates and no time of "
+                "day. Give a date, or give the text that you want."
+            )
+        text = _iso_date(moment)
+    elif isinstance(value, _dt.date):
+        text = _iso_date(value)
+    else:
+        raise ValueError(f"SSSOM {kind} {name} must hold text, numbers or dates.")
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError(
+            f"SSSOM {kind} {name} holds text that is not valid UTF-8."
+        ) from None
+    return [text]
+
+
+def _in_memory_metadata(metadata: object, path: object) -> Dict[str, object]:
+    """Mirror ``.ms_sssom_in_memory_metadata``: each field as the parser gives it.
+
+    A field with several values is their text joined by ``|``, and a second value in a
+    field that takes one stops, because it has no place in the file.
+    """
+    if not isinstance(metadata, Mapping):
+        raise ValueError(f"SSSOM metadata of {path} must be a dict of its fields.")
+    _check_metadata_fields(metadata, path)
+    read: Dict[str, object] = {}
+    for name, value in metadata.items():
+        if name == "curie_map":
+            continue
+        values = _in_memory_values(value, "metadata field", name)
+        if len(values) > 1 and name not in _MULTIVALUED_METADATA:
+            raise ValueError(
+                f"SSSOM metadata field {name} takes one value, but {path} gives it "
+                f"{len(values)}. SSSOM allows several values in these fields only: "
+                f"{', '.join(sorted(_MULTIVALUED_METADATA))}."
+            )
+        read[name] = _scalar_metadata("|".join(values) if values else None, name)
+
+    curie_map = metadata.get("curie_map")
+    if curie_map is not None and not isinstance(curie_map, Mapping):
+        raise ValueError("SSSOM metadata curie_map must be a prefix mapping.")
+    expansions = {
+        prefix: _in_memory_values(value, "metadata field", "curie_map")
+        for prefix, value in (curie_map or {}).items()
+    }
+    # A prefix with no expansion is a prefix that is not there, as ``ex: ~`` is in a file.
+    several = [str(prefix) for prefix, values in expansions.items() if len(values) > 1]
+    if several:
+        raise ValueError(
+            f"SSSOM curie_map of {path} must give one expansion for each prefix; it "
+            f"does not for {', '.join(several)}."
+        )
+    kept = {prefix: values[0] for prefix, values in expansions.items() if values}
+    read["curie_map"] = _checked_curie_map(kept) if kept else {}
+    return read
+
+
+def _in_memory_mappings(mappings: object, path: object) -> pd.DataFrame:
+    """Mirror ``.ms_sssom_in_memory_mappings``: each cell as one text, or missing."""
+    mappings = pd.DataFrame(mappings)
+    _check_table_columns(list(mappings.columns), path)
+    columns = {}
+    for name in mappings.columns:
+        cells = [
+            _in_memory_values(value, "mapping column", name)
+            for value in mappings[name].array
+        ]
+        rows = [str(row) for row, values in enumerate(cells, start=1) if len(values) > 1]
+        if rows:
+            raise ValueError(
+                f"SSSOM mapping column {name} of {path} holds more than one value in "
+                f"row{'s' if len(rows) > 1 else ''} {', '.join(rows)}; a cell takes one "
+                "text value."
+            )
+        columns[name] = [values[0] if values else None for values in cells]
+    return pd.DataFrame(columns, dtype=object)
+
+
 def _normalize_in_memory(mapping_set: object) -> SssomMappingSet:
     """Mirror ``.ms_sssom_normalize_in_memory`` for dicts and dataclasses."""
     if isinstance(mapping_set, SssomMappingSet):
@@ -1254,12 +1381,16 @@ def _normalize_in_memory(mapping_set: object) -> SssomMappingSet:
             "Each mapping_sets entry must be a path or a parsed SSSOM "
             "mapping set."
         )
+    path = path if isinstance(path, str) and path else None
+    # A fault of a set in memory is a fault of the object, so the file that it was read
+    # from is named only as its source.
+    label = f"<mapping set in memory, read from {path}>" if path else "<in-memory mapping set>"
     normalized = SssomMappingSet(
-        metadata=metadata,
-        mappings=pd.DataFrame(mappings),
-        path=path if isinstance(path, str) and path else None,
+        metadata=_in_memory_metadata(metadata, label),
+        mappings=_in_memory_mappings(mappings, label),
+        path=path,
     )
-    _validate_mapping_set(normalized)
+    _validate_mapping_set(normalized, label)
     return normalized
 
 
@@ -1660,7 +1791,14 @@ def write_sdp_sssom(
         Existing Salmon Data Package directory.
     mapping_sets:
         ``None``, one or more paths to reviewed ``.sssom.tsv`` files, or
-        parsed sets returned by :func:`read_sssom_mapping_set`.
+        parsed sets returned by :func:`read_sssom_mapping_set`. In a set that you
+        change or build in memory, a ``metadata`` field that SSSOM gives several
+        values, such as ``creator_label``, can hold a list, and each other field
+        except ``curie_map`` holds one value. ``None`` and ``nan`` in a list are left
+        out, as is a prefix of ``curie_map`` that has no expansion. A field that has no
+        other value stops the call, as does a second value in a field that takes one.
+        A number or a date is written as its text. The new files are read back from a
+        temporary copy before a file of the package is changed.
     overwrite:
         Replace files managed by this writer when ``True``.
 
@@ -1738,6 +1876,22 @@ def write_sdp_sssom(
             + ", ".join(str(candidate) for candidate in symlinks)
             + "."
         )
+
+    # The check comes before the change: the same bytes go into a temporary package
+    # first, and are read back there as they will be read here.
+    with tempfile.TemporaryDirectory(prefix="sssom-stage-") as stage:
+        staged = Path(stage).resolve()
+        (staged / "metadata" / "semantic").mkdir(parents=True)
+        for payload, managed in zip(payloads + [manifest_payload], managed_paths):
+            _atomic_write(payload, staged / managed.relative_to(root))
+        try:
+            validate_sdp_sssom(staged)
+        except ValueError as error:
+            # The message names the place that the file would have in the package.
+            raise ValueError(
+                "The SSSOM mapping sets cannot be written, and no file was changed. "
+                + str(error).replace(str(staged), str(root))
+            ) from None
 
     semantic_directory.mkdir(parents=True, exist_ok=True)
     _assert_contained(root, semantic_directory, "SSSOM output directory")

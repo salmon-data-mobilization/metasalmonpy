@@ -26,6 +26,7 @@ metasalmon's ``tests/testthat/test-sssom.R``.
 """
 
 import datetime
+import decimal
 import hashlib
 import json
 import re
@@ -2269,3 +2270,139 @@ def test_validate_sdp_sssom_still_accepts_a_package_that_carries_empty_columns(t
         == CHECKSUMS["canonical"]["empty-columns.sssom.tsv"]
     )
     assert validate_sdp_sssom(sdp) is True
+
+
+# --- a set that a person changes or builds in memory (hub item B-662) -----------------
+
+
+def _changed(metadata=None, mappings=None):
+    """A test set of four rows with other header fields and table columns, as an object."""
+    mapping_set = read_sssom_mapping_set(DATA / "src" / "multi-sort.sssom.tsv")
+    mapping_set.metadata.update(metadata or {})
+    for name, value in (mappings or {}).items():
+        mapping_set.mappings[name] = pd.Series([value] * len(mapping_set.mappings))
+    return mapping_set
+
+
+def _written(tmp_path, mapping_set):
+    root = tmp_path / "sdp"
+    root.mkdir(exist_ok=True)
+    write_sdp_sssom(root, [mapping_set], overwrite=True)
+    return next(root.glob("metadata/semantic/*.sssom.tsv")).read_bytes()
+
+
+def _header(data, name):
+    """The lines of one header field."""
+    lines = data.decode("utf-8").split("\n")
+    at = next(row for row, line in enumerate(lines) if line.startswith(f"#{name}:"))
+    items = 1
+    while lines[at + items].startswith("#  "):
+        items += 1
+    return lines[at:at + items]
+
+
+@pytest.mark.parametrize("value", [
+    ["Ann", "Bob"], ("Ann", "Bob"), ["Ann", ["Bob"]], {"a": "Ann", "b": "Bob"},
+    np.array(["Ann", "Bob"]), pd.Series(["Ann", "Bob"]), pd.Index(["Ann", "Bob"]),
+    pd.array(["Ann", "Bob"], dtype="string"), pd.Categorical(["Ann", "Bob"]),
+    ["Ann", None, "Bob", float("nan"), pd.NA, pd.NaT],
+], ids=lambda value: type(value).__name__)
+def test_a_field_with_several_values_is_written_with_each_of_them(tmp_path, value):
+    # Release 0.6.3 wrote ``creator_label: "['Ann', 'Bob']"``.
+    data = _written(tmp_path, _changed({"creator_label": value}))
+    assert _header(data, "creator_label") == ["#creator_label:", "#  - Ann", "#  - Bob"]
+    assert data == _written(tmp_path, _changed({"creator_label": "Ann|Bob"}))
+
+
+@pytest.mark.parametrize(("value", "text"), [
+    (100000.0, "100000"), (1.1, "1.1"), (1e-7, "0.0000001"), (np.float32(0.1), "0.1"),
+    (3, "3"), (np.int64(3), "3"), (decimal.Decimal("1.10"), "1.1"), (True, "TRUE"),
+    (datetime.date(999, 1, 2), "0999-01-02"), (pd.Timestamp("2026-01-02"), "2026-01-02"),
+    (datetime.datetime(2026, 1, 2), "2026-01-02"), (np.datetime64("2026-01-02"), "2026-01-02"),
+    (pd.Timestamp("2026-01-02", tz="America/Vancouver"), "2026-01-02"), (["v1", None], "v1"),
+])
+def test_a_value_that_is_not_text_is_written_as_metasalmon_writes_it(tmp_path, value, text):
+    # The texts on the right are what metasalmon writes for the same value (PARITY.md row
+    # 59, which this closes). A header quotes one that YAML would read as a number.
+    mapping_set = _changed({"other": value}, {"author_label": value})
+    data = _written(tmp_path, mapping_set)
+    assert _header(data, "other")[0] in (f"#other: {text}", f'#other: "{text}"')
+    table = read_sssom_mapping_set(next(tmp_path.glob("sdp/metadata/semantic/*.tsv"))).mappings
+    assert set(table["author_label"]) == {text}
+
+
+def test_the_rounding_of_a_number_reads_its_plain_text(tmp_path):
+    for value, text in ((0.0005, "0.001"), (0.95, "0.95"), (1.0, "1"), (1e-5, "0")):
+        _written(tmp_path, _changed(mappings={"confidence": value}))
+        path = next(tmp_path.glob("sdp/metadata/semantic/*.tsv"))
+        assert set(read_sssom_mapping_set(path).mappings["confidence"]) == {text}
+
+
+@pytest.mark.parametrize(("metadata", "mappings", "said"), [
+    ({"mapping_set_title": ["One", "Two"]}, {}, "mapping_set_title takes one value, but"),
+    ({"license": ["https://a.org/", "https://b.org/"]}, {}, "license takes one value, but"),
+    ({"creator_label": None}, {}, "creator_label must contain one non-empty value"),
+    ({"creator_label": float("nan")}, {}, "creator_label must contain one non-empty value"),
+    ({"creator_label": []}, {}, "creator_label must contain one non-empty value"),
+    ({"creator_label": ""}, {}, "creator_label must contain one non-empty value"),
+    # The check of the new files finds this one.
+    ({"creator_label": ["", ""]}, {}, "creator_label must contain one non-empty value"),
+    ({"creator_name": "Ann"}, {}, "unsupported SSSOM fields: creator_name"),
+    ({"creator_label": {"Ann", "Bob"}}, {}, "creator_label must hold text, numbers or dates"),
+    ({"creator_label": b"Ann"}, {}, "creator_label must hold text, numbers or dates"),
+    ({"mapping_date": datetime.datetime(2026, 1, 2, 10)}, {}, "SSSOM has dates and no time of day"),
+    ({}, {"mapping_date": pd.Timestamp("2026-01-02 00:00:00.5")}, "no time of day"),
+    ({"creator_label": "Rivi\udce8re"}, {}, "creator_label holds text that is not valid UTF-8"),
+    ({"curie_map": "psc"}, {}, "curie_map must be a prefix mapping"),
+    ({"curie_map": {"psc": ["https://a.org/", "https://b.org/"]}}, {}, "does not for psc"),
+    ({}, {"author_label": ["Ann", "Bob"]}, "author_label of"),
+    ({}, {"author_label": "Rivi\udce8re"}, "author_label holds text that is not valid UTF-8"),
+    ({}, {"author": "Ann"}, "unsupported columns: author"),
+])
+def test_a_set_that_cannot_be_written_stops_and_changes_no_file(tmp_path, metadata, mappings, said):
+    _written(tmp_path, _changed())
+    folder = tmp_path / "sdp/metadata/semantic"
+    before = {path.name: path.read_bytes() for path in folder.iterdir()}
+    with pytest.raises(ValueError, match=re.escape(said)):
+        write_sdp_sssom(tmp_path / "sdp", [_changed(metadata, mappings)], overwrite=True)
+    assert {path.name: path.read_bytes() for path in folder.iterdir()} == before
+
+
+def test_the_message_for_a_cell_with_several_values_names_the_rows(tmp_path):
+    mapping_set = _changed()
+    mapping_set.mappings["author_label"] = [["Ann"], ["Ann", "Bob"], [], None]
+    with pytest.raises(ValueError, match="more than one value in row 2; a cell takes one"):
+        write_sdp_sssom(tmp_path, [mapping_set])
+    mapping_set.mappings["author_label"] = [["Ann", "Bob"], None, ["Ann", None], ["Cy", "Di"]]
+    with pytest.raises(ValueError, match="more than one value in rows 1, 4; a cell takes one"):
+        write_sdp_sssom(tmp_path, [mapping_set])
+    # A list with one value is that value, and one with none is a missing value.
+    mapping_set.mappings["author_label"] = [["Ann"], ["Bob", None], [], None]
+    assert b"\tAnn\t" in _written(tmp_path, mapping_set)
+
+
+def test_a_fault_that_only_the_new_files_show_names_the_package_and_changes_nothing(tmp_path):
+    # Here the package has no mapping set yet, and it gets no folder for one.
+    root = tmp_path / "sdp"
+    root.mkdir()
+    with pytest.raises(ValueError) as stopped:
+        write_sdp_sssom(root, [_changed({"creator_label": ["", ""]})])
+    said = str(stopped.value)
+    assert said.startswith("The SSSOM mapping sets cannot be written, and no file was changed.")
+    assert "sssom-stage-" not in said
+    assert list(root.iterdir()) == []
+
+
+def test_a_prefix_with_no_expansion_is_a_prefix_that_is_not_there(tmp_path):
+    given = _changed()
+    given.metadata["curie_map"] = {**given.metadata["curie_map"], "zz": None, "yy": []}
+    assert _written(tmp_path, given) == _written(tmp_path, _changed())
+
+
+def test_the_set_that_the_caller_holds_does_not_change(tmp_path):
+    given = _changed({"creator_label": ["Ann", "Bob"], "mapping_set_version": 1.0},
+                     {"confidence": 0.5})
+    held = (dict(given.metadata), given.mappings.copy())
+    _written(tmp_path, given)
+    assert given.metadata == held[0]
+    pd.testing.assert_frame_equal(given.mappings, held[1])
