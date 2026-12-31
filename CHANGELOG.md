@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+* **Strict validation compares every key of a field in `datapackage.json` with the dictionary** (hub item B-515). The specification lets a field entry repeat any column of `metadata/column_dictionary.csv`, and permits no other key. `validate_salmon_datapackage()` compared only the keys that this package writes. So a `unit_label` or a `column_role` that disagreed with the dictionary passed, and so did a key such as `note` or `format`. Each is now a warning, and an error under `require_iris=True`. A package that this package wrote has none of them, unless somebody added them by hand.
+
+  - `set_sdp_column()` now also changes a `unit_label` or a `column_role` that a field entry has. It adds none.
+  - sdp-0.2.0 had the method of a column in `method_iri` or `custom` of the field entry. The message for such a key says to run `migrate_sdp_methods()` first, because a rewrite would lose a method that is nowhere else.
+
+  metasalmon makes the same change under B-514.
+
 * **A term search for a property no longer gives a measurement method** (hub item B-511). `find_terms("fork length", role="property")` on smn and gcdfo gave `smn:FishForkLengthMeasurementMethod` first and four methods in six rows. It now gives `smn:forkLength` first, then `smn:ForkLengthMeasurement`. The cause was the word "length" in the name of the method.
 
   - An smn term with the type `sosa:Procedure` has no `property` in its `role_hints`, unless it also has the type `sosa:ObservableProperty` or `sosa:Property`. In smn this changes five terms, the five length measurement methods. gcdfo is unchanged, because none of its methods had that hint.

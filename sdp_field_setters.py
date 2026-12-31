@@ -186,6 +186,40 @@ def _declared_metadata_fields(file_name: str) -> list:
     )
 
 
+# The columns of the dictionary that a field entry of ``datapackage.json`` has
+# under its core keys, or that name the table the entry is in.
+_FIELD_ENTRY_CORE_COLUMNS = frozenset(
+    (
+        "dataset_id",
+        "table_id",
+        "column_name",
+        "column_label",
+        "column_description",
+        "value_type",
+        "required",
+    )
+)
+
+
+def _field_entry_optional_keys() -> list:
+    """The keys a field entry may have besides its core keys.
+
+    The specification permits every other column of the dictionary, under the
+    name of the column. ``write_salmon_datapackage()`` writes some of them
+    (``_descriptor_field_keys()``); a person can add the rest, ``column_role``
+    and ``unit_label``.
+    """
+    from .package_io import _descriptor_field_keys
+
+    declared = _declared_metadata_fields("column_dictionary.csv")
+    # The writer's own keys stay permitted under a selected schema that lacks one.
+    return [
+        name
+        for name in dict.fromkeys([*declared, *_descriptor_field_keys()])
+        if name not in _FIELD_ENTRY_CORE_COLUMNS
+    ]
+
+
 def _in_declared_order(frame: pd.DataFrame, file_name: str) -> pd.DataFrame:
     """One metadata frame, aligned to the fields the selected schema declares.
 
@@ -999,7 +1033,9 @@ def _descriptor_mirrored_fields(file_name: str) -> Sequence[str]:
 
     A field with no entry has no descriptor twin and needs no patch --
     ``observation_unit_iri`` is the clearest case: strict validation requires it
-    and ``datapackage.json`` has nowhere to put it.
+    and ``datapackage.json`` has nowhere to put it. A field entry has some keys
+    only where a person added them (``unit_label``, ``column_role``), and
+    :func:`_descriptor_sync_metadata_row` patches those only where it finds them.
     """
     from .package_io import _descriptor_field_keys
 
@@ -1046,6 +1082,7 @@ def _descriptor_sync_metadata_row(
         _descriptor_apply_resource_meta,
         _descriptor_field_entry,
         _descriptor_field_keys,
+        _meta_scalar_present,
     )
 
     if not isinstance(descriptor, dict):
@@ -1053,8 +1090,20 @@ def _descriptor_sync_metadata_row(
     mirrored = [
         name for name in fields if name in _descriptor_mirrored_fields(file_name)
     ]
-    if not mirrored:
+    # Strict validation compares these too, so one that a person added follows its
+    # cell. Where the entry has none, the file is left as it is.
+    added_by_hand = (
+        [
+            name
+            for name in fields
+            if name not in mirrored and name in _field_entry_optional_keys()
+        ]
+        if file_name == "column_dictionary.csv"
+        else []
+    )
+    if not mirrored and not added_by_hand:
         return None
+    changed = bool(mirrored)
 
     row = frame.loc[index]
     if file_name == "dataset.csv":
@@ -1103,7 +1152,15 @@ def _descriptor_sync_metadata_row(
                     field[descriptor_key] = rebuilt[descriptor_key]
                 else:
                     field.pop(descriptor_key, None)
-    return descriptor
+            for key in added_by_hand:
+                if key not in field:
+                    continue
+                changed = True
+                if _meta_scalar_present(row.get(key)):
+                    field[key] = row.get(key)
+                else:
+                    del field[key]
+    return descriptor if changed else None
 
 
 def _set_sdp_metadata(

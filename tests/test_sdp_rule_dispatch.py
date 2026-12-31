@@ -37,10 +37,12 @@ import requests
 
 from metasalmonpy import (
     create_sdp,
+    migrate_sdp_methods,
     package_io,
     read_salmon_datapackage,
     read_sdp_observation_structures,
     sdp_schema,
+    set_sdp_column,
     set_sdp_dataset,
     write_salmon_datapackage,
     write_sdp_observation_structures,
@@ -583,10 +585,94 @@ def test_a_bare_entry_of_resources_is_reported_with_its_text(tmp_path):
 def test_an_omission_and_an_added_key_are_not_disagreements(tmp_path):
     def change(descriptor):
         _field(descriptor, 4).pop("unit_iri")
-        _field(descriptor, 4)["note"] = "added by hand"
+        data_resource(descriptor)["note"] = "added by hand"
         descriptor["keywords"] = ["salmon"]
 
     assert refusal(edit_descriptor(conforming_package(tmp_path), change)) is None
+
+
+@pytest.mark.parametrize("key", ["unit_label", "column_role"])
+def test_a_field_entry_may_carry_any_other_column_of_its_dictionary_row(tmp_path, key):
+    # The writer adds neither, and the specification permits both.
+    root = conforming_package(tmp_path)
+    held = {"unit_label": "individual", "column_role": "measurement"}[key]
+
+    def carry(position, value):
+        return edit_descriptor(root, lambda d: _field(d, position).update({key: value}))
+
+    assert refusal(carry(4, held)) is None
+    message = str(refusal(carry(4, "count")))
+    assert f"field 'total_spawners' does not match metadata/column_dictionary.csv: {key}." in message
+    carry(4, held)
+    # ``stock_id`` has no unit, and an empty cell may be carried empty.
+    if key == "unit_label":
+        assert refusal(carry(0, "")) is None
+        assert refusal(carry(0, None)) is None
+        assert "field 'stock_id' does not match" in str(refusal(carry(0, "count")))
+
+
+@pytest.mark.parametrize("key", ["note{1}", "format", "required", "column_label", "method_iri"])
+def test_a_field_entry_has_no_key_of_its_own(tmp_path, key):
+    root = edit_descriptor(
+        conforming_package(tmp_path), lambda d: _field(d, 4).update({key: "x"})
+    )
+    error = refusal(root)
+    assert error.sdp_rule_ids == ["datapackage_consistent_with_csv_metadata"]
+    assert f"field 'total_spawners' has a key that a field entry may not have: {key}." in str(error)
+    assert "column_role" in str(error) and "unit_label" in str(error)
+
+
+@pytest.mark.parametrize("key", ["method_iri", "custom"])
+def test_a_method_that_only_the_descriptor_holds_is_not_lost_by_the_advice(tmp_path, key):
+    # sdp-0.2.0 had the method of a column here. The hint of the rule asks for a
+    # rewrite, and that drops the key.
+    root = conforming_package(tmp_path)
+    method = gcdfo("FixedSiteCensusManual")
+    value = method if key == "method_iri" else {"iAdopt:methodIri": method}
+    # Both measurement columns, because a method of one table is for all of them.
+    edit_descriptor(root, lambda d: [_field(d, n).update({key: value}) for n in (4, 5)])
+    set_cell(root, "metadata/tables.csv", "method_iri", "")
+    assert "Run migrate_sdp_methods() before a rewrite" in str(refusal(root))
+    migrate_sdp_methods(root)
+    assert read_rows(root, "metadata/tables.csv")[0]["method_iri"] == method
+    assert key not in _field(read_descriptor(root), 4)
+    assert refusal(root) is None
+
+
+def test_the_keys_of_the_writer_are_permitted_under_a_schema_that_lacks_one(
+    selected_schema, tmp_path
+):
+    path = sdp_schema.SDP_METADATA_SCHEMA_PATHS["column_dictionary"]
+    schema = json.loads(sdp_schema.vendored_path(path).read_text(encoding="utf-8"))
+    schema["fields"] = [one for one in schema["fields"] if one["name"] != "entity_iri"]
+    selected_schema(path, json.dumps(schema))
+    root = conforming_package(tmp_path)
+    assert "entity_iri" in _field(read_descriptor(root), 4)
+    assert refusal(root) is None
+
+
+def test_a_setter_keeps_the_keys_a_person_added_in_step(tmp_path):
+    # Without this, a package with ``unit_label`` in its descriptor is refused
+    # after ``set_sdp_column()``, which wrote the dictionary alone.
+    root = edit_descriptor(
+        conforming_package(tmp_path),
+        lambda d: _field(d, 4).update(unit_label="individual", column_role="measurement"),
+    )
+    set_sdp_column(root, "total_spawners", unit_label="fish", quiet=True)
+    assert _field(read_descriptor(root), 4)["unit_label"] == "fish"
+    assert refusal(root) is None
+    set_sdp_column(root, "total_spawners", unit_label=pd.NA, quiet=True)
+    assert "unit_label" not in _field(read_descriptor(root), 4)
+    assert _field(read_descriptor(root), 4)["column_role"] == "measurement"
+    assert refusal(root) is None
+
+    # An entry without the key gets none, and the file keeps its bytes. The space
+    # at its end is not what a rewrite would put there.
+    descriptor = root / "datapackage.json"
+    written = descriptor.read_bytes() + b" \n"
+    descriptor.write_bytes(written)
+    set_sdp_column(root, "recruits", unit_label="fish", quiet=True)
+    assert descriptor.read_bytes() == written
 
 
 def test_each_end_of_the_temporal_coverage_is_compared_with_its_own_cell(tmp_path):
