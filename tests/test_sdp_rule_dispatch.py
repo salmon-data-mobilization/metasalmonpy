@@ -675,6 +675,19 @@ def test_a_setter_keeps_the_keys_a_person_added_in_step(tmp_path):
     assert descriptor.read_bytes() == written
 
 
+@pytest.mark.parametrize("resources", [5, True, "x", {"name": "y2019"}, None, [5, "x", None]])
+@pytest.mark.parametrize("field", ["unit_label", "column_label"])
+def test_a_setter_passes_over_resources_that_are_no_list_of_objects(tmp_path, resources, field):
+    # Such a file names no table, so it stays as it is, and the cell is set.
+    root = edit_descriptor(
+        conforming_package(tmp_path), lambda d: d.update(resources=resources)
+    )
+    set_sdp_column(root, "total_spawners", quiet=True, **{field: "fish"})
+    rows = read_rows(root, "metadata/column_dictionary.csv")
+    assert next(r for r in rows if r["column_name"] == "total_spawners")[field] == "fish"
+    assert read_descriptor(root)["resources"] == resources
+
+
 def test_each_end_of_the_temporal_coverage_is_compared_with_its_own_cell(tmp_path):
     # The writer emits no ``temporal`` without a start, and an end alone is still
     # not wrong.

@@ -5,6 +5,7 @@
 * **Strict validation compares every key of a field in `datapackage.json` with the dictionary** (hub item B-515). The specification lets a field entry repeat any column of `metadata/column_dictionary.csv`, and permits no other key. `validate_salmon_datapackage()` compared only the keys that this package writes. So a `unit_label` or a `column_role` that disagreed with the dictionary passed, and so did a key such as `note` or `format`. Each is now a warning, and an error under `require_iris=True`. A package that this package wrote has none of them, unless somebody added them by hand.
 
   - `set_sdp_column()` now also changes a `unit_label` or a `column_role` that a field entry has. It adds none.
+  - `set_sdp_column(column_label=)` and the other setters of a column no longer stop with a `TypeError` where `resources` of `datapackage.json` is a number or a boolean.
   - sdp-0.2.0 had the method of a column in `method_iri` or `custom` of the field entry. The message for such a key says to run `migrate_sdp_methods()` first, because a rewrite would lose a method that is nowhere else.
 
   metasalmon makes the same change under B-514.

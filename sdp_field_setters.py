@@ -1115,7 +1115,8 @@ def _descriptor_sync_metadata_row(
         return _descriptor_apply_dataset_meta(descriptor, row)
 
     table_id = _text(row.get("table_id"))
-    for resource in descriptor.get("resources") or []:
+    resources = descriptor.get("resources")
+    for resource in resources if isinstance(resources, list) else ():
         if not isinstance(resource, dict):
             continue
         if _text(resource.get("name")) != table_id:
