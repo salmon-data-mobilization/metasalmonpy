@@ -58,7 +58,9 @@ def validate_semantics(
         Dictionary with elements:
         - dict: normalized dictionary with `required` column
         - issues: DataFrame of structural issues (empty if none)
-        - missing_terms: DataFrame of measurement rows missing `term_iri`
+        - missing_terms: DataFrame of measurement rows missing `term_iri`. Its
+          `suggested_parent_iri` column is blank in each row, because the curator
+          of the ontology decides the parent of a new term
         - missing_semantics: DataFrame of measurement rows missing any semantic field
           (core + optional)
 
@@ -164,7 +166,10 @@ def validate_semantics(
         missing_df["term_label"] = missing_df["column_name"].fillna("").str.replace("_", " ").str.title()
         missing_df["term_definition"] = missing_df["column_description"].fillna("")
         missing_df["term_type"] = "skos_concept"
-        missing_df["suggested_parent_iri"] = "https://w3id.org/smn/TargetOrLimitRateOrAbundance"
+        # Blank in each row (hub item B-560). A parent is a decision about meaning,
+        # and the owner of the ontology makes it. The column stays, because
+        # deduplicate_proposed_terms() and a saved list of proposed terms read it.
+        missing_df["suggested_parent_iri"] = ""
         missing_df["notes"] = (
             "Derived from " + missing_df["column_name"].fillna("") +
             " in " + missing_df["table_id"].fillna("") +
