@@ -71,20 +71,11 @@ from .sdp_methods import (
 )
 from .semantic_review_deprecation import deprecated_llm_entry_point
 from .sdp_schema import (
-    SDP_PROFILE_URL as _SDP_PROFILE_URL,
-    SDP_RULES_URL as _SDP_RULES_URL,
     _run_sdp_rule_checks,
     _sdp_same_minor_version,
     load_sdp_schema,
     sdp_metadata_resource_entries,
 )
-
-# Fallback contract identifiers. Since the 0.2.0 rung the values actually
-# written come from the loaded bundle (``load_sdp_schema()``), so metasalmonpy
-# can follow an upstream identifier change rather than abort on it; these
-# remain for a bundle that omits them, and for callers importing them by name.
-SDP_PROFILE_URL = _SDP_PROFILE_URL
-SDP_RULES_URL = _SDP_RULES_URL
 
 # The package-ownership sentinel: one file name and one content line, shared by
 # metasalmonpy and metasalmon (hub item B-127, the mirror of metasalmon's
