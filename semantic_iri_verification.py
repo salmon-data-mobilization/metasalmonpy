@@ -41,7 +41,13 @@ from .sdp_methods import (
     _csv_bytes,
     _extension_root,
 )
-from .sssom import _NEGATED, read_sssom_mapping_set, validate_sdp_sssom
+from .sssom import (
+    _NEGATED,
+    _expand_short_name,
+    _ShortName,
+    read_sssom_mapping_set,
+    validate_sdp_sssom,
+)
 from .text_safety import redact_secrets
 
 _COLUMNS = ("iri", "status", "final_url", "error", "attempts")
@@ -183,13 +189,18 @@ class _IriCell(NamedTuple):
     ``named`` gives a row the name that validation messages use: the file, the
     row and the values that identify it. It is a function, because a collector
     reads only the IRI columns, and only a cell that a finding reports needs a
-    name.
+    name. ``source`` is the file alone.
+
+    ``short_name`` is set only for a CURIE of an SSSOM mapping set, and has the
+    address that the set gives it.
     """
 
     iri: str
     field: str
     row: int
     named: Callable[[int], str]
+    source: str
+    short_name: Optional[_ShortName] = None
 
 
 _ROW_ID_FIELDS = ("table_id", "column_name", "code_value")
@@ -234,7 +245,8 @@ def _iri_cells(
         split = None if field in scalar_fields else separator
         for row, value in enumerate(rows[field]):
             if keep is None or keep[row]:
-                cells.extend(_IriCell(iri, field, row, named) for iri in _cell_iris(value, split))
+                cells.extend(_IriCell(iri, field, row, named, source)
+                             for iri in _cell_iris(value, split))
     return cells
 
 
@@ -412,10 +424,15 @@ def _ledger_iri_cells(root: Path) -> List[_IriCell]:
     return cells
 
 
-def _sssom_iri_cells(root: Path, validate: bool = True) -> List[_IriCell]:
+def _sssom_iri_cells(
+    root: Path, validate: bool = True, short_names: bool = False
+) -> List[_IriCell]:
     """The literal HTTP(S) IRIs of the package's SSSOM mapping sets.
 
-    ``validate`` is false only for a caller that has just validated them.
+    ``validate`` is false only for a caller that has just validated them. With
+    ``short_names``, the CURIEs too, for the term check of validation (hub item
+    B-555). The dereference report never asks for them: a CURIE is not an address to
+    request, and its address is not an identifier that the package carries.
     """
     manifest_path = root / "metadata/semantic/mapping-sets.json"
     if not manifest_path.exists():
@@ -430,17 +447,22 @@ def _sssom_iri_cells(root: Path, validate: bool = True) -> List[_IriCell]:
               "predicate_type", "object_type")
     cells = []
     for entry in manifest["mapping_sets"]:
-        mappings = read_sssom_mapping_set(root / entry["path"]).mappings
+        mapping_set = read_sssom_mapping_set(root / entry["path"])
+        mappings = mapping_set.mappings
         # A negated (predicate_modifier Not) row records a reviewed,
         # rejected candidate, so it selects nothing, as an unaccepted
         # ledger row selects nothing (hub B-451, the mirror of B-450).
         keep = ([value != _NEGATED for value in mappings["predicate_modifier"].map(str)]
                 if "predicate_modifier" in mappings.columns else None)
-        cells.extend(_iri_cells(mappings, entry["path"], fields=fields, separator="|",
-                                id_fields=(), keep=keep))
-    # A CURIE here is SSSOM's own notation for an IRI that the set's curie_map
-    # spells. It is neither expanded nor judged.
-    return [cell for cell in cells if _is_http_iri(cell.iri)]
+        for cell in _iri_cells(mappings, entry["path"], fields=fields, separator="|",
+                               id_fields=(), keep=keep):
+            if _is_http_iri(cell.iri):
+                cells.append(cell)
+            elif short_names:
+                short = _expand_short_name(cell.iri, mapping_set.metadata["curie_map"])
+                if short is not None:
+                    cells.append(cell._replace(short_name=short))
+    return cells
 
 
 def _selected_iris(root):
