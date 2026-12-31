@@ -43,6 +43,7 @@ from .metadata import (
     READR_TRIM_CHARS,
     _absolute_iri_shape,
     _is_review_iri,
+    _quoted_cell,
 )
 from .nuseds import (
     nuseds_enumeration_method_crosswalk,
@@ -68,20 +69,11 @@ from .sdp_methods import (
 )
 from .semantic_review_deprecation import deprecated_llm_entry_point
 from .sdp_schema import (
-    SDP_PROFILE_URL as _SDP_PROFILE_URL,
-    SDP_RULES_URL as _SDP_RULES_URL,
     _run_sdp_rule_checks,
     _sdp_same_minor_version,
     load_sdp_schema,
     sdp_metadata_resource_entries,
 )
-
-# Fallback contract identifiers. Since the 0.2.0 rung the values actually
-# written come from the loaded bundle (``load_sdp_schema()``), so metasalmonpy
-# can follow an upstream identifier change rather than abort on it; these
-# remain for a bundle that omits them, and for callers importing them by name.
-SDP_PROFILE_URL = _SDP_PROFILE_URL
-SDP_RULES_URL = _SDP_RULES_URL
 
 # The package-ownership sentinel: one file name and one content line, shared by
 # metasalmonpy and metasalmon (hub item B-127, the mirror of metasalmon's
@@ -3594,7 +3586,7 @@ def _collect_absolute_iri_issues(
             if not _absolute_iri_shape(text):
                 messages.append(
                     f"{source_name} row {position + 1} field {field} is not an "
-                    f"absolute IRI: '{text}'."
+                    f"absolute IRI: {_quoted_cell(text)}."
                 )
     return messages
 
@@ -3661,7 +3653,6 @@ def _collect_placement_iri_issues(
             value = meta[field].iloc[position]
             if _placement_blank(value):
                 continue
-            text = str(value).strip()
             # ``REVIEW:`` markers have their own dedicated reporting path.
             if _is_review_iri(value):
                 continue
@@ -3669,7 +3660,7 @@ def _collect_placement_iri_issues(
                 context = _validation_row_context(meta, position, id_fields)
                 messages.append(
                     f"{source_name} {context} field {field} is not an "
-                    f"absolute IRI: '{text}'."
+                    f"absolute IRI: {_quoted_cell(value)}."
                 )
     return messages
 
