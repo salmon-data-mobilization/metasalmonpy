@@ -45,14 +45,10 @@ from .sdp_methods import _is_absolute_iri, _is_blank
 from .sdp_rule_checks import _rule_finding
 from .shared_vocabulary_terms import _iri_cell_text, _shared_term_note
 from .term_search import (
-    _GCDFO_FALLBACK_URLS,
-    _GCDFO_IRI_PATTERN,
-    _GCDFO_URL,
     _RDFXML_ACCEPT,
-    _SMN_IRI_PATTERN,
-    _SMN_ROOT_FALLBACK_URLS,
-    _SMN_ROOT_URL,
+    _SHARED_VOCABULARIES,
     _cached_term_index,
+    _require_vocabulary_document,
     _vocabulary_session_cache_dir,
 )
 from .term_search_smn import _OWL_NS, _RDF_NS, _RDFS_NS, _SKOS_NS
@@ -78,11 +74,6 @@ _SKOS_SEMANTIC_RELATIONS = frozenset(
     )
 )
 
-_SHARED_VOCABULARIES = {
-    "smn": (_SMN_ROOT_URL, _SMN_ROOT_FALLBACK_URLS, _SMN_IRI_PATTERN),
-    "gcdfo": (_GCDFO_URL, _GCDFO_FALLBACK_URLS, _GCDFO_IRI_PATTERN),
-}
-
 
 # ---------------------------------------------------------------------------
 # Reading a vocabulary
@@ -91,14 +82,15 @@ _SHARED_VOCABULARIES = {
 _vocabulary_graph_caches: Dict[str, dict] = {name: {} for name in _SHARED_VOCABULARIES}
 
 
-def _read_vocabulary_graph(path) -> dict:
+def _read_vocabulary_graph(path, vocabulary: Optional[str] = None) -> dict:
     """The parts of one vocabulary the rules ask about.
 
     From RDF/XML in the shape both ontologies publish: a flat list of subjects
     under ``rdf:RDF``, every object an ``rdf:resource``.
     ``term_search._parse_salmon_rdfxml()`` reads the same files for search and
     cannot answer here: it joins broader and superclass parents, and drops a
-    type written as the element's own name.
+    type written as the element's own name. With ``vocabulary``, the document must
+    be that vocabulary's (``term_search._require_vocabulary_document()``).
     """
 
     def split(tag: str) -> Tuple[str, str]:
@@ -109,6 +101,8 @@ def _read_vocabulary_graph(path) -> dict:
     subjects = [node for node in root if f"{{{_RDF_NS}}}about" in node.attrib]
     if split(root.tag) != (_RDF_NS, "RDF") or not subjects:
         raise ValueError("the document has no terms in it")
+    if vocabulary is not None:
+        _require_vocabulary_document(root, vocabulary)
     types: Dict[str, List[str]] = {}
     relations: Dict[str, List[Tuple[str, str]]] = {}
     for node in subjects:
@@ -136,6 +130,10 @@ def _vocabulary_graph(vocabulary: str) -> dict:
     a host and every redirect. Where packets are dropped, gcdfo's three addresses
     take a minute over IPv4 alone. The larger file is 42 kB compressed, so a slow
     link still has time for it.
+
+    An answer that is not the vocabulary raises, as an address that does not
+    answer does. So nothing is cached, the next validation asks again, and the
+    IRI is reported as not checked and not as absent (hub item B-525).
     """
     url, fallback_urls, _ = _SHARED_VOCABULARIES[vocabulary]
 
@@ -147,7 +145,8 @@ def _vocabulary_graph(vocabulary: str) -> dict:
                 cache_dir=_vocabulary_session_cache_dir(),
                 fallback_urls=list(fallback_urls),
                 timeout_seconds=10,
-            )
+            ),
+            vocabulary,
         )
 
     return _cached_term_index(_vocabulary_graph_caches[vocabulary], False, resolve)

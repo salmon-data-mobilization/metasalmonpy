@@ -18,7 +18,7 @@ import pytest
 
 from metasalmonpy import find_terms, term_search
 from metasalmonpy.llm_review import _role_type_message
-from metasalmonpy.term_search_smn import parse_smn_ttl_modules
+from metasalmonpy.term_search_smn import _smn_release_index, parse_smn_ttl_modules
 
 EXCERPT = Path(__file__).resolve().parent / "data" / "variable_property_roles"
 GCDFO = "https://w3id.org/gcdfo/salmon#"
@@ -289,3 +289,70 @@ def test_a_property_search_keeps_the_characteristics(search):
     assert search("biological status", "property", ("gcdfo",)) == ["gcdfo:WSPBiologicalStatusZone"]
     assert search("abundance", "property", ("smn",)) == ["smn:Abundance"]
     assert search("fork length", "property", ("smn",)) == ["smn:forkLength"]
+
+
+def test_smn_read_from_the_file_at_its_root_has_the_roles_that_its_modules_give(monkeypatch):
+    # Hub item B-528, the twin of metasalmon's test for B-527. When the Turtle
+    # modules cannot be read, smn is read from the RDF/XML at its root.
+    # `_parse_salmon_rdfxml()` read it, which takes a role from the class tree
+    # and from gcdfo's I-ADOPT statements, and smn's file has few of either: a
+    # length measurement had no role, so no search with a role found it. The
+    # statements are those of smn 0.0.5.
+    def owl_class(name, label, parent):
+        return (
+            f'<owl:Class rdf:about="{SMN}{name}"><rdfs:subClassOf rdf:resource="{parent}"/>'
+            f'<rdfs:label xml:lang="en">{label}</rdfs:label></owl:Class>'
+        )
+
+    root = "\n".join(
+        (
+            '<?xml version="1.0"?>',
+            '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"',
+            ' xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"',
+            ' xmlns:owl="http://www.w3.org/2002/07/owl#">',
+            '<owl:Ontology rdf:about="https://w3id.org/smn"/>',
+            owl_class("Abundance", "Abundance", SMN + "Characteristic"),
+            owl_class(
+                "ObservedRateOrAbundance", "Observed rate or abundance",
+                "http://purl.obolibrary.org/obo/IAO_0000109",
+            ),
+            owl_class("CatchAbundance", "Catch abundance", SMN + "ObservedRateOrAbundance"),
+            owl_class("FishLength", "Fish length", SMN + "MorphologicalCharacteristic"),
+            owl_class(
+                "FishLengthMeasurementType", "Fish length measurement type", SMN + "Measurement"
+            ),
+            owl_class(
+                "TotalLengthMeasurement", "Total length measurement",
+                SMN + "FishLengthMeasurementType",
+            ),
+            "</rdf:RDF>",
+        )
+    )
+    # Every address answers with the root file. It is no Turtle, so the modules
+    # cannot be read.
+    monkeypatch.setattr(term_search, "_fetch_ontology_text", lambda *_, **__: root)
+
+    index = term_search._smn_term_index()
+    pd.testing.assert_frame_equal(index, _smn_release_index(root))
+    hints = dict(zip(index["iri"].str.replace(SMN, ""), index["role_hints"]))
+    assert hints["TotalLengthMeasurement"] == "variable|property"
+    assert hints["CatchAbundance"] == "variable"
+    assert hints["FishLength"] == "property"
+
+    def found(query, role):
+        terms = find_terms(query, role=role, sources=["smn"], expand_query=False)
+        return [iri.replace(SMN, "smn:") for iri in terms["iri"]]
+
+    for role in ("variable", "property"):
+        assert found("total length measurement", role)[0] == "smn:TotalLengthMeasurement", role
+    assert found("catch abundance", "variable")[0] == "smn:CatchAbundance"
+    assert "smn:CatchAbundance" not in found("catch abundance", "property")
+
+    # The release reader reads the `smn/` form of an IRI, the only form that a
+    # published smn file has. A file with terms in the `smn#` form only is no
+    # index, and nothing is kept.
+    term_search._smn_index_cache.clear()
+    root = root.replace(SMN, "https://w3id.org/smn#")
+    with pytest.raises(RuntimeError, match="empty term index"):
+        term_search._smn_term_index()
+    assert term_search._smn_index_cache == {}
