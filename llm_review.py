@@ -75,7 +75,6 @@ ALLOWED_DECISIONS = {
     "request_new_term",
     "reject_shortlist",
 }
-AUTO_APPLY_ROLES = {"variable", "property", "entity", "unit"}
 # The dictionary slots, in order — the authority every other role surface is
 # checked against (mirrors .ms_semantic_bundle_slot_fields). sdp-0.3.0
 # replaced the dictionary method slot with statistical_modifier_iri.
@@ -2944,7 +2943,6 @@ def assess_semantic_suggestions(
 
 
 __all__ = [
-    "AUTO_APPLY_ROLES",
     "LLM_ASSESSMENT_COLUMNS",
     "assess_semantic_suggestions",
     "load_context_chunks",

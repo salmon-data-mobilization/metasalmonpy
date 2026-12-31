@@ -46,6 +46,15 @@
 
 * **`metasalmonpy.scripts.add_exec_summary` is no longer installed.** It was a script from another project: it edited a file that this repository does not have, so importing it raised `FileNotFoundError`. Six internal helpers that nothing called went with it, and no function of the package behaves differently.
 
+* **Five names and one file that nothing used are gone.** None was exported from `metasalmonpy` itself, and no function of the package behaves differently.
+
+  - `sdp_schema.sdp_profile_uri()` and `sdp_schema.sdp_rules_uri()`: read `profile_uri` and `rules_uri` from the result of `sdp_schema.load_sdp_schema()`.
+  - `package_io.SDP_PROFILE_URL` and `package_io.SDP_RULES_URL`: the same two names in `sdp_schema` stay.
+  - `llm_review.AUTO_APPLY_ROLES`.
+  - `data/custom-gpt-prompt.md`, instructions for a Custom GPT. metasalmon no longer ships one.
+
+  The docstring of `dwc_dp_build_descriptor()` now says that `python` is ignored.
+
 * **`create_sdp()` no longer reads a number or a time of day as a date of the temporal coverage** (hub item B-606, found by a fuzz of both packages on 2026-12-30). The columns for `temporal_start` and `temporal_end` are chosen by name, and every one was read as text with `pd.to_datetime()`. The coverage now reads a date or datetime column, and a text column whose values are spelled `2001-05-06`, `05/06/2001` (month first), `2001/05/06`, `06-May-2001` or `06-May-01`, with or without a time after the date. The docstring of `create_sdp()` says so.
 
   - A number column gives no date, whatever its name. `survey_count` with 1200 and 1500 gave the years 1200 to 1500.
@@ -153,13 +162,15 @@
 
 * **`validate_semantics()` reports the `https` form of a QUDT IRI.** QUDT names its terms with `http`, such as `http://qudt.org/vocab/unit/INDIV`. The `https` address opens the same page but is a different IRI, so a join on it finds nothing. It is a warning, also under `require_iris=True`, and the message gives the IRI to write. The starter dictionary and the examples used the `https` form and are corrected. The scheme and the host are read in any letter case. `write_eml_from_sdp()` still accepts both forms. metasalmon makes the same change (hub items B-507 and B-503).
 
-* A second test now keeps the examples to terms that exist. The test from B-462 reads the full smn and gcdfo addresses in the README, the guides, the code and some of the data files. The new one also reads the short names, such as `gcdfo:SpawnerAbundance`, the other data files and the NuSEDS crosswalks. `data/custom-gpt-prompt.md` no longer names `gcdfo:iadoptMethod`, which is not a term.
+* A second test now keeps the examples to terms that exist. The test from B-462 reads the full smn and gcdfo addresses in the README, the guides, the code and some of the data files. The new one also reads the short names, such as `gcdfo:SpawnerAbundance`, the other data files and the NuSEDS crosswalks.
 
 * **Three kinds of file that a spreadsheet or a text editor leaves are read as metasalmon reads them** (hub items B-481, B-521 and B-523).
 
   - **A byte-order mark no longer stops the observation-structure files or the descriptor.** Excel's "CSV UTF-8" puts one before the first column name, so `observation_structures.csv` and `observation_components.csv` were refused for a missing column. `set_sdp_dataset()`, the other setters and `migrate_sdp_methods()` stopped on a `datapackage.json` that starts with one, which `validate_salmon_datapackage()` reads.
   - **A line break at the end of a quoted cell is part of the value.** The reader stripped it, so strict validation passed an IRI that ends in one, and metasalmon refused it. Both now refuse it, and the message shows the break as `\n`. A `value_type` or a `column_role` that ends in a line break, or holds only one, is refused in both modes, as in metasalmon. In every other metadata cell the break now stays in the value.
   - **A byte that is not UTF-8 in an IRI that nobody accepted stops nothing.** In `reviewed_semantic_selections.csv` such a byte in the `iri` of a rejected row stopped the check of the whole ledger, so strict validation passed an invented smn or gcdfo term in an accepted row, with a warning, and `verify_sdp_semantic_iris()` stopped with an error. In an accepted row it still does.
+
+* **`find_terms()` gives the whole definition of an `smn` term** (hub item B-509, the metasalmonpy half of metasalmon's B-508). The reader of the `smn` modules split a term at every semicolon, also at one inside a definition, and it ended a text at an escaped quote. So `smn:hasLifeHistory` and `smn:hasJuvenileFreshwaterResidenceDuration` lost the end of their definition, and `smn:hasJuvenileRearingHabitat` lost its quoted words. The search now returns the three in full. No other term and no role hint changes.
 
 ## 0.6.3
 
