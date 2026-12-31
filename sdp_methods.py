@@ -43,7 +43,7 @@ from typing import Dict, List, Mapping, Optional, Sequence, Union
 import pandas as pd
 
 from .atomic_io import apply_default_file_mode
-from .metadata import R_SPACE_CLASS, _is_review_iri, csv_na_token, read_sdp_csv
+from .metadata import R_SPACE_CLASS, _is_review_iri, csv_na_token, decode_utf8, read_sdp_csv
 from .sdp_schema import sdp_metadata_resource_schema
 
 SDP_METHODS_PATH = "metadata/methods.csv"
@@ -517,7 +517,7 @@ def _parse_descriptor(path: Path) -> object:
         )
     try:
         return json.loads(
-            data.decode("utf-8-sig"), parse_constant=refuse, object_pairs_hook=first
+            decode_utf8(data, path), parse_constant=refuse, object_pairs_hook=first
         )
     except RecursionError:
         raise ValueError("the JSON is nested too deeply") from None
@@ -954,9 +954,8 @@ def _method_column_bindings(root: Path) -> pd.DataFrame:
         )
     if descriptor_path.exists():
         try:
-            with descriptor_path.open("r", encoding="utf-8-sig") as stream:
-                descriptor = json.load(stream)
-        except (OSError, ValueError, UnicodeDecodeError) as error:
+            descriptor = json.loads(decode_utf8(descriptor_path.read_bytes(), descriptor_path))
+        except (OSError, ValueError) as error:
             raise SdpExtensionError(
                 f"Could not parse datapackage.json: {error}"
             ) from None
@@ -1366,9 +1365,8 @@ def migrate_sdp_methods(path: Union[str, Path], dry_run: bool = False) -> dict:
     descriptor_path = root / "datapackage.json"
     if descriptor_path.exists():
         try:
-            with descriptor_path.open("r", encoding="utf-8-sig") as stream:
-                descriptor = json.load(stream)
-        except (OSError, ValueError, UnicodeDecodeError) as error:
+            descriptor = json.loads(decode_utf8(descriptor_path.read_bytes(), descriptor_path))
+        except (OSError, ValueError) as error:
             raise SdpExtensionError(
                 f"Could not parse datapackage.json: {error}"
             ) from None

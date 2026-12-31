@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import csv
 import datetime as _dt
+import io
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Optional, Union
 
@@ -156,7 +158,95 @@ def csv_na_token() -> str:
     return ""
 
 
-def read_sdp_csv(path: Union[str, Path], **kwargs) -> pd.DataFrame:
+class InvalidUTF8Error(UnicodeError):
+    """A file of a package has text that is not valid UTF-8 (hub item B-544).
+
+    The message names the file, says where the text is, and says to save the file as
+    UTF-8. ``UnicodeError`` is a ``ValueError``, as the bare ``UnicodeDecodeError``
+    was that came before, so a caller that catches either still does. Mirrors
+    metasalmon's condition class ``metasalmon_invalid_utf8``.
+    """
+
+    def __init__(self, path, place: str = "", is_csv: bool = True) -> None:
+        # The arguments and not the message, so that a copy or a pickle of the error,
+        # such as one from a worker process, is the same error.
+        super().__init__(path, place, is_csv)
+
+    def __str__(self) -> str:
+        path, place, is_csv = self.args
+        return (
+            f"{path} has text that is not valid UTF-8, so it cannot be read. "
+            + (f"{place} A byte that is not UTF-8 is shown as its code, such as <e8>. "
+               if place else "")
+            + "The file is probably in another encoding, such as Windows-1252. "
+            "Save the file as UTF-8, then try again."
+            + (' In Excel, that is the file type "CSV UTF-8 (Comma delimited)".'
+               if is_csv else "")
+        )
+
+
+# What pandas unpacks before it reads a file, which it knows by the name.
+_PACKED_SUFFIXES = {".gz", ".bz2", ".zip", ".xz", ".zst", ".tar"}
+
+
+def _shown_bytes(text: str) -> str:
+    """``text`` with ``<e8>`` for a byte that is not UTF-8, cut to a part that has one."""
+    start = max(0, re.search("[\udc80-\udcff]", text).start() - 40)
+    return re.sub("[\udc80-\udcff]", lambda byte: f"<{ord(byte[0]) - 0xDC00:02x}>",
+                  text[start:start + 80])
+
+
+def _invalid_utf8_cells(path) -> list[tuple[str, str]]:
+    """The column and the place of each CSV cell with text that is not UTF-8.
+
+    It is empty where the cells cannot be told apart, such as in a file that pandas
+    unpacks. The rows are counted as the reader counts them: a line that is empty, or has
+    only spaces or tabs, is a row only below the header of a file with one column.
+    """
+    if Path(path).suffix.lower() in _PACKED_SUFFIXES:
+        return []
+    text = Path(path).read_bytes().decode("utf-8-sig", errors="surrogateescape")
+    lines = list(io.StringIO(text.replace("\0", ""), newline=""))
+    reader, rows, start = csv.reader(lines, skipinitialspace=True), [], 0
+    try:
+        for row in reader:
+            blank = not "".join(lines[start:reader.line_num]).strip(" \t\r\n")
+            start = reader.line_num
+            if not blank or (rows and len(rows[0]) == 1):
+                rows.append(row)
+    except csv.Error:
+        return []
+    header, cells = rows[0], []
+    for number, row in enumerate(rows):
+        for at, cell in enumerate(row):
+            if not re.search("[\udc80-\udcff]", cell):
+                continue
+            shown = _quoted_cell(_shown_bytes(cell))
+            name = _trim_cell(header[at]) if at < len(header) else ""
+            if number == 0:
+                place = f"The name of column {at + 1} is {shown}."
+            else:
+                column = _quoted_cell(name)[1:-1] or at + 1
+                place = f"Column {column}, row {number} below the header, has {shown}."
+            cells.append((name, place))
+    return cells
+
+
+def decode_utf8(data: bytes, path) -> str:
+    """The text of a file that is not a CSV, without a byte-order mark."""
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = data.decode("utf-8-sig", errors="surrogateescape")
+    at = re.search("[\udc80-\udcff]", text).start()
+    line = text[text.rfind("\n", 0, at) + 1:].split("\n")[0].strip()
+    place = f"Line {text.count(chr(10), 0, at) + 1} has {_quoted_cell(_shown_bytes(line))}."
+    raise InvalidUTF8Error(path, place, is_csv=False)
+
+
+def read_sdp_csv(
+    path: Union[str, Path], utf8_columns: Optional[Sequence[str]] = None, **kwargs
+) -> pd.DataFrame:
     """Read an SDP CSV exactly the way metasalmon's ``readr::read_csv`` does.
 
     Every metadata, dictionary, and vocabulary reader in this package goes
@@ -181,15 +271,26 @@ def read_sdp_csv(path: Union[str, Path], **kwargs) -> pd.DataFrame:
     ``skipinitialspace`` is what lets pandas see ``  "quoted, value"  `` as
     one quoted field the way readr's tokenizer does; the explicit strip
     afterwards finishes the job for tabs and trailing whitespace.
+
+    A file that is not UTF-8 stops the read with :class:`InvalidUTF8Error`. With
+    ``utf8_columns``, only such text in one of those columns does, and elsewhere it is
+    read as the replacement character U+FFFD. That is for a file of which the caller
+    uses those columns only.
     """
-    frame = pd.read_csv(
-        path,
-        dtype=str,
-        keep_default_na=False,
-        na_values=[],
-        skipinitialspace=True,
-        **kwargs,
+    options = dict(
+        dtype=str, keep_default_na=False, na_values=[], skipinitialspace=True, **kwargs
     )
+    try:
+        frame = pd.read_csv(path, **options)
+    except UnicodeDecodeError:
+        cells = _invalid_utf8_cells(path)
+        stops = [
+            place for column, place in cells
+            if utf8_columns is None or column in utf8_columns
+        ]
+        if stops or not cells:
+            raise InvalidUTF8Error(path, stops[0] if stops else "") from None
+        frame = pd.read_csv(path, encoding_errors="replace", **options)
     frame.columns = [_trim_cell(column) for column in frame.columns]
     if not frame.empty:
         frame = frame.apply(lambda column: column.map(_trim_cell))
@@ -1275,6 +1376,7 @@ __all__ = [
     "normalize_dictionary",
     "normalize_table_meta",
     "parse_logical",
+    "InvalidUTF8Error",
     "read_sdp_csv",
     "scalar_text",
     "titleize_identifier",

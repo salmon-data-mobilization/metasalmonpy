@@ -191,3 +191,24 @@ def test_validate_semantics_reports_the_https_form_of_a_qudt_iri_and_does_not_re
     # A page that is not a term of QUDT's is not judged.
     columns["unit_iri"] = "https://qudt.org/3.1.1/vocab/unit/"
     assert validate_semantics(pd.DataFrame(columns))["issues"].empty
+
+
+@pytest.mark.parametrize("no_term", ["", None, float("nan"), pd.NA], ids=["empty", "None", "NaN", "NA"])
+def test_validate_semantics_proposes_no_parent_for_a_column_without_a_term(no_term):
+    # Hub item B-560. Each row had the same parent, smn:TargetOrLimitRateOrAbundance,
+    # whatever the column measured. The owner of the ontology decides the parent.
+    dictionary = pd.DataFrame({
+        "table_id": "t1",
+        "column_name": ["id", "total_catch", "water_temperature"],
+        "column_role": ["identifier", "measurement", "measurement"],
+        "column_description": ["Row identifier", "Total catch", "Water temperature"],
+        "term_iri": pd.Series([no_term] * 3, dtype=object),
+    })
+
+    missing = validate_semantics(dictionary)["missing_terms"]
+
+    assert missing["term_label"].tolist() == ["Total Catch", "Water Temperature"]
+    assert missing["suggested_parent_iri"].tolist() == ["", ""]
+    assert missing.columns.tolist() == [
+        "term_label", "term_definition", "term_type", "suggested_parent_iri", "notes",
+    ]
