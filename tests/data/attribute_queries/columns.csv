@@ -1,0 +1,40 @@
+table_id,column_name,column_label,column_role,column_description,codes
+wide,species,species,categorical,The kind of Pacific salmon that was caught in the sample,x
+wide,SPECIES_CDE,SPECIES CDE,categorical,,x
+wide,run_type,run_type,categorical,Season in which the adults return to fresh water,x
+wide,runType,runType,categorical,,x
+wide,gear,gear,categorical,Net or trap used to catch the fish,x
+wide,estimate_method,estimate_method,categorical,,x
+wide,sex,sex,categorical,Whether the fish is a female or a male,x
+wide,origin,origin,categorical,Hatchery or wild fish as told by the adipose clip,x
+wide,watershed_name,watershed_name,categorical,Drainage basin,x
+wide,river,river,attribute,Name of the river sampled,
+wide,quality,quality,categorical,,x
+wide,life_stage,life_stage,categorical,MISSING DESCRIPTION: define what 'life_stage' means in table 't'.,x
+wide,tissueType,tissueType,attribute,,x
+wide,comments,comments,categorical,,x
+wide,sample_id,sample_id,identifier,Id,
+wide,station_name,station_name,categorical,,x
+wide,age_class,age_class,categorical,Age of the fish in years from scale reading,x
+wide,WATERBODY,WATERBODY,categorical,,x
+wide,pop_area,pop_area,categorical,,x
+wide,CU_NAME,CU_NAME,categorical,,x
+wide,species_id_conf,species_id_conf,attribute,Confirmed identification of Chinook Salmon,x
+wide,taxon,taxon,categorical,Oncorhynchus nerka or other,x
+wide,estimate_stage,estimate_stage,categorical,,x
+wide,statusText,status Text,categorical,,x
+wide,countMethod,countMethod,categorical,REVIEW REQUIRED: check,x
+wide,reach_id_text,reach_id_text,attribute,Text about the river reach,
+wide,AQUA_MU,Aquaculture management unit,categorical,,x
+wide,pfma,pfma,categorical,,x
+wide,catchMethod,catchMethod,categorical,How the fish were caught,x
+wide,CU_CDE,CU CDE,attribute,,x
+wide,tag_colour,tag_colour,attribute,Colour of the tag,
+long,value,value,categorical,,x
+long,variable_name,variable_name,categorical,,x
+long,unit_code,unit_code,categorical,,x
+long,station_name,station_name,categorical,,x
+long,flag,flag,categorical,,x
+long,river_name,river_name,categorical,,x
+near_water,sampling_area,sampling_area,categorical,,x
+near_water,stream_name,stream_name,categorical,,x

@@ -36,6 +36,7 @@ from metasalmonpy import semantic_closure as closure_module
 from metasalmonpy.sdp_methods import SdpExtensionError
 from metasalmonpy.term_requests import GAP_COLUMNS
 from metasalmonpy.term_search import _search_failed_sources
+from metasalmonpy.term_search_smn import _is_retired_term, _mark_retired_term
 
 _DATA_DIR = Path(__file__).parent / "data" / "eml"
 
@@ -1231,6 +1232,55 @@ def test_a_term_found_with_a_blank_required_field_is_incomplete_not_a_gap(tmp_pa
     # and the other three are still written.
     assert len(closure["vocabulary"]) == 3
     assert Path(closure["files"]["vocabulary"]).is_file()
+
+
+@_REQUIRES_YAML
+def test_the_notice_on_a_retired_term_is_not_written_as_its_definition(tmp_path):
+    path = _sdp(tmp_path)
+
+    # What find_terms() returns for a retired term: the notice, then what the
+    # vocabulary says.
+    index = _search_index()
+    row = index["iri"] == OBSERVED_IRI
+    said = index.loc[row, "definition"].iloc[0]
+    index.loc[row, "definition"] = _mark_retired_term(
+        said, ["true"], replaced_by=["https://w3id.org/smn/Observation"]
+    )
+    assert _is_retired_term(index.loc[row, "definition"].iloc[0])
+
+    closure = write_sdp_semantic_closure(
+        path,
+        evidence=_reviewed_evidence(),
+        search_fn=_search_stub(index=index),
+        quiet=True,
+    )
+
+    vocabulary = closure["vocabulary"]
+    assert list(vocabulary.loc[vocabulary["iri"] == OBSERVED_IRI, "definition"]) == [said]
+    assert "RETIRED TERM" not in Path(closure["files"]["vocabulary"]).read_text(encoding="utf-8")
+
+
+@_REQUIRES_YAML
+def test_a_retired_term_with_no_definition_is_incomplete_as_a_current_one_is(tmp_path):
+    path = _sdp(tmp_path)
+
+    # The notice is the whole of the text that find_terms() returns here. It is
+    # this package's sentence, so the definition is still blank.
+    index = _search_index()
+    index.loc[index["iri"] == OBSERVED_IRI, "definition"] = _mark_retired_term("", ["true"])
+
+    with pytest.warns(RuntimeWarning, match="not an ontology gap"):
+        closure = write_sdp_semantic_closure(
+            path,
+            evidence=_reviewed_evidence(),
+            search_fn=_search_stub(index=index),
+            quiet=True,
+        )
+
+    incomplete = closure["incomplete"]
+    assert list(incomplete["iri"]) == [OBSERVED_IRI]
+    assert list(incomplete["missing_fields"]) == ["definition"]
+    assert OBSERVED_IRI not in list(closure["vocabulary"]["iri"])
 
 
 @_REQUIRES_YAML
