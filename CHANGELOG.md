@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+* **`suggest_semantics()` searches for the term of a measurement column by its definition and by its name** (hub item B-602). It used only the definition where there was one, so `exploitation_rate` with the definition "Proportion of the run that was caught" did not find the exploitation rate. It now searches for the label too, or for the name where there is no label, and keeps the best matches of both within `max_per_role`. This is for `term_iri`; the other fields are searched as before.
+
+  - The `retrieval_query` of a suggestion says which search found it. `search_query` is still the query that the definition gives, and the `target_query_basis` of such a column is `definition_and_name`.
+  - `write_semantic_review_packet()` does the same.
+  - This sends one more search for each such column, so twice as many for `term_iri`. There is no second search where the name gives the same query as the definition.
+  - A match for the name counts only when its label has a word of the name, singular or plural. So `esc` does not bring in "Escapement", and a short name such as `fl` changes nothing.
+  - On two sets of test columns, with smn and gcdfo only, the right term came first for 21 of 37, where it came first for 8, and for 19 of 28, where it came first for 7. The columns were written for the test, so this is a guide.
+  - A name that is one common word can still displace the right term. `rate`, with the definition "Ocean mortality rate", now gives "Exploitation rate" first (hub item B-605).
+
+  metasalmon makes the same change under B-601.
+
+* **`suggest_semantics()` searches a controlled column for what the column is, as metasalmon does** (hub item B-598). This covers categorical columns and the attribute columns that name a species, a stock, a place, a life stage and the like. Each was searched with its whole description, always as a `variable`. So on a new package, `create_sdp()` searched for the text "MISSING DESCRIPTION: define what 'sex' means in table ...", and a species column could only find variables.
+
+  - A placeholder text (`MISSING DESCRIPTION`, `MISSING METADATA` or `REVIEW REQUIRED`) is never the query. The label or the column name is.
+  - A column that names a species, a stock, a place, a life stage, an origin, a run, a gear or a method is searched with short words for that, and in the role that fits: `entity`, `constraint` or `method`. `species_code` searches for the entity "species". The `target_sdp_field` is still `term_iri`.
+  - `lifeStage`, `LIFE_STAGE` and `life_stage` give the same query. A `WATERBODY` column is searched as a place.
+  - An attribute column that names a place, such as `site_name`, now has suggestions. It had none.
+
+  The suggestions for such columns change. To get them for a package that you already have, run `suggest_semantics()` on its dictionary, because `create_sdp(overwrite=True)` starts the descriptions afresh. metasalmonpy still searches a categorical column that has no code list, and metasalmon does not (hub item B-600). The query of a measurement column is unchanged.
+
+* The semantic review guide shows how to load definitions from a table of terms and definitions, and the help of `apply_salmon_dictionary()` says that it needs an SDP dictionary and never changes a package.
+
+* **The NuSEDS crosswalks carry four more code values** (hub item B-439, the metasalmonpy half of metasalmon's B-438). The PSF cleaned NuSEDS release ([doi:10.5281/zenodo.19959144](https://doi.org/10.5281/zenodo.19959144)) holds four values that the three crosswalks did not list. The rows and their strings are the same as metasalmon's.
+  - `nuseds_estimate_method_crosswalk()` maps `Fence Count` to `gcdfo:FixedStationTally`, as it maps `Fixed Site Census`. `create_sdp()` therefore fills a blank `term_iri` for that code in an estimate-method column.
+  - `nuseds_estimate_method_crosswalk()` lists `Aerial Survey` without a term, because `gcdfo:AerialSurveyCount` is an enumeration method, not an estimate method.
+  - `nuseds_estimate_classification_crosswalk()` lists `NO SURVEY` without a term, as it lists `NO SURVEY THIS YEAR`: both mark the absence of an observation.
+  - `nuseds_enumeration_method_crosswalk()` lists `Net` without a term, because the value names no documented gear or procedure.
+
 * **A whole measured quantity is no longer offered as its own property** (hub item B-464, the metasalmonpy half of metasalmon's B-119, metasalmon pull request #311). For "spawner abundance", `find_terms(role="property")` returned `gcdfo:SpawnerAbundance` and `find_terms(role="variable")` did not. The term is the whole quantity, and the property is only the characteristic measured (hub question Q9, ruled 2026-12-23). The variable search now returns `gcdfo:SpawnerAbundance` first, for "spawner abundance" and "spawner count", and the property search returns `smn:Abundance` first. A drafted spawner count gets the same two terms.
 
   - **A gcdfo term that descends from IAO's "measurement datum" is a variable.** The variable search gains 26 terms and loses none, so "survival" and "mortality rate" now find gcdfo's survival and mortality terms. gcdfo's mortality, exploitation and survival terms are found only when the query names one and no count or abundance, so "total catch" and "catch count" do not find a mortality rate whose definition mentions a catch. smn's terms keep the roles that the words in their names, types and parents give them. Its length measurements, such as `smn:TotalLengthMeasurement`, are still found as both a variable and a property.
@@ -15,6 +43,33 @@
   **Choose the property of a catch, an escapement, recruits, a long-term trend or a rate yourself.** In smn and gcdfo, `find_terms(role="property")` finds nothing for "catch", "escapement", "recruits", "long-term trend", "exploitation rate", "mortality rate" or "survival", nor for a rate of spawners. For the first two it used to return `smn:catchYear` and `gcdfo:SpawnerAbundance`, which are not their properties. For a catch, an escapement or recruits the right property is `smn:Abundance`, and for a long-term trend it is `gcdfo:SpawnerAbundanceTrend`. metasalmon leads those searches with an unrelated term instead (hub items B-467 and B-468). For "number of spawners", "number of fish" and "fish count" the first result is an unrelated term, so search "spawner count" or choose `smn:Abundance` yourself. Choose the term of a catch total yourself too: `find_terms(role="variable")` finds nothing in smn and gcdfo for "total catch", for which metasalmon leads with `smn:CatchAbundance`.
 
   PARITY.md row 32 has the differences from metasalmon. One changes a common search: with the default sources metasalmon leads the property search for "spawner count" with ZOOMA's "foam row count", and metasalmonpy leads it with `smn:Abundance`.
+
+* **`metasalmonpy.scripts.add_exec_summary` is no longer installed.** It was a script from another project: it edited a file that this repository does not have, so importing it raised `FileNotFoundError`. Six internal helpers that nothing called went with it, and no function of the package behaves differently.
+
+* **`create_sdp()` no longer reads a number or a time of day as a date of the temporal coverage** (hub item B-606, found by a fuzz of both packages on 2026-12-30). The columns for `temporal_start` and `temporal_end` are chosen by name, and every one was read as text with `pd.to_datetime()`. The coverage now reads a date or datetime column, and a text column whose values are spelled `2001-05-06`, `05/06/2001` (month first), `2001/05/06`, `06-May-2001` or `06-May-01`, with or without a time after the date. The docstring of `create_sdp()` says so.
+
+  - A number column gives no date, whatever its name. `survey_count` with 1200 and 1500 gave the years 1200 to 1500.
+  - A negative number in such a column stopped `create_sdp()` with "year -110 is out of range". So did text with two UTC offsets, with "Mixed timezones detected".
+  - A time of day such as "12:30" gave the day on which the package was built. It gives nothing.
+  - A day-first date such as "25/12/2001" gives no coverage, because `03/04/2001` could not be told from a month-first date. Other spellings that pandas can read, such as "May 6, 2001", give none either.
+  - **A table whose only time column is a year number gets 1 January of its earliest year to 31 December of its latest** (hub item B-622, ruled by Brett on 2026-12-30). It got 1 January of both years. A year column has a name that says year (`year`, `brood_year`, `RETURN_YR`, `broodyear`), values that are all whole numbers from 1800 to 2500, and the role `temporal`. `yearly_catch`, `year_id` and `process_year` give nothing. A table that has a date keeps the coverage of its dates, where a year column beside the dates used to widen it.
+
+  metasalmon makes the same changes under B-607 and B-615, where a date held as text and a year column gave no coverage at all.
+
+* **`create_sdp()` writes a nullable float column that holds a missing value** (hub item B-608). A `Float64` or `Float32` column with `pd.NA`, which `DataFrame.convert_dtypes()` makes, stopped it with "boolean value of NA is ambiguous".
+
+* **`apply_salmon_dictionary()` reads a boolean column and no longer tests whether a value is truthy** (hub item B-609). For a column declared `boolean`:
+
+  - The text "FALSE" was `True`, as was every text that is not empty. Text is now read with the spellings the package reader accepts: `TRUE`, `true`, `True`, `T`, `t` and `1`, and the same for false.
+  - A missing value was `False` in a column of objects and `True` in a column of floats. It stays missing, and the column is then pandas' nullable `boolean`. With nothing missing it is `bool`, as before.
+  - A nullable `boolean` column with `pd.NA` stopped with "cannot convert float NaN to bool". It is kept.
+  - A present value that is no boolean, such as "yes", is named in the error. Under `strict=False` the column is kept as text.
+
+  metasalmon: B-610.
+
+* **`suggest_semantics()` names the column that a `search_fn` left out** (hub item B-611). An answer with no `source`, `ontology`, `label` or `iri` column raised `KeyError`. metasalmon: B-612.
+
+* **`find_terms()` refuses a query that is not one text value, by name** (hub item B-613). A number is searched as its text, a missing value is no search, and a list, a tuple or bytes raise `ValueError`. They raised `AttributeError` or `TypeError`, or searched for nothing. metasalmon: B-614.
 
 * **`validate_salmon_datapackage()` checks every rule the specification declares** (hub item B-463, the metasalmonpy half of metasalmon's B-48, metasalmon pull request #312). It now runs one check for each rule id in the bundled `sdp.rules.yaml`, read without PyYAML. An error from a rule carries the rule's id in its `sdp_rule_ids` attribute. Each such error is still a `ValueError`. A package that passed before can now be refused:
 

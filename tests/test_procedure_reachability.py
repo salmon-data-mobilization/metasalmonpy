@@ -472,7 +472,7 @@ def test_the_nuseds_method_crosswalks_point_at_published_procedures(monkeypatch)
         )
         for term in crosswalk["ontology_term"].dropna()
     ]
-    assert len(targets) == 45
+    assert len(targets) == 46
     assert {vocabulary_graph._vocabulary_reach(iri, PROCEDURE, reader)[0] for iri in targets} == {
         "reached"
     }
