@@ -3670,31 +3670,6 @@ def _export_reviewed(
     }
 
 
-def _export_from_mapping(
-    path: Union[str, Path],
-    mapping: dict,
-    supplementary_objects: object = None,
-    require_revision_key: bool = False,
-    knb_environment: str = "production",
-) -> Dict[str, object]:
-    """Validate the package strictly, then run the reviewed-export pipeline."""
-    from .package_io import validate_salmon_datapackage
-
-    root = Path(os.path.realpath(str(path)))
-    validation = validate_salmon_datapackage(str(root), require_iris=True)
-    pkg = validation["package"]
-    if len(pkg["dataset"]) != 1:
-        raise ValueError("EML export requires exactly one SDP dataset row.")
-    return _export_reviewed(
-        root,
-        pkg,
-        mapping,
-        _knb_env.knb_config(knb_environment),
-        supplementary_objects=supplementary_objects,
-        require_revision_key=require_revision_key,
-    )
-
-
 def _strict_yaml_loader():
     """A SafeLoader that refuses duplicate keys and never invents dates.
 
