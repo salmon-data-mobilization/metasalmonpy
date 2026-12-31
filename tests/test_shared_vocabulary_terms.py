@@ -1368,14 +1368,19 @@ def test_a_prefix_with_a_name_and_a_fragment_after_the_namespace_is_one_finding(
         # Not the list's to judge, as a full address there is not: a fragment of a path
         # below the namespace.
         ("skos:exactMatch", "module:NoSuchTerm"),
+        # A prefix for the first part of a name has no ``#`` after that name. It is a right
+        # prefix, so an invented name behind it is one finding for the mapping.
+        ("skos:closeMatch", "part:NoSuchTerm"),
     ], {"smn": terms, "right": SMN, "gcdfo": release,
-        "module": smn("modules/07-controlled-vocabularies#")})
+        "module": smn("modules/07-controlled-vocabularies#"), "part": smn("Fish")})
     assert_judged(coho, [
         prefix_finding(mapping_set, "smn", terms, "smn"),
         prefix_finding(mapping_set, "gcdfo", release, "gcdfo"),
         f"{mapping_set} row 4 field object_id: smn:NoSuchTerm ({terms}NoSuchTerm) "
         + unlisted("smn"),
         f"{mapping_set} row 5 field object_id: right:NoSuchTerm ({smn('NoSuchTerm')}) "
+        + unlisted("smn"),
+        f"{mapping_set} row 8 field object_id: part:NoSuchTerm ({smn('FishNoSuchTerm')}) "
         + unlisted("smn"),
     ])
 

@@ -66,7 +66,7 @@ You can skip the rewrite if you made every change with `apply_sdp_semantics()` a
 | `is a retired term` | The vocabulary has deprecated or removed the term | Choose a current term |
 | `is not a SKOS property` | The `predicate_id` of a mapping is in the SKOS namespace, and SKOS does not have it | Choose a SKOS mapping property, such as `skos:exactMatch` |
 
-The first three are warnings, and errors under `require_iris=True`. The last two are warnings in both modes. A short name in an SSSOM mapping set, such as `smn:Stock`, is read as the address that the `curie_map` of its set gives it. The message names the version of the vocabulary that the list was built from. The list is a snapshot, so a term that a vocabulary gained later is refused until metasalmonpy ships a new list.
+The first three are warnings, and errors under `require_iris=True`. The last two are warnings in both modes. A short name in an SSSOM mapping set, such as `smn:Stock`, is read as the address that the `curie_map` of its set gives it. A message about an smn or gcdfo term names the version of the vocabulary that the list was built from. The list is a snapshot, so a term that a vocabulary gained later is refused until metasalmonpy ships a new list.
 
 There is one exception. A term in a method, a protocol, a statistical modifier or the code of a procedure column is also compared with the published vocabulary. Where that vocabulary can be read and does not declare the term, the term is an error in both modes, and the message says `is absent`. The next section has more about methods, protocols and codes.
 
