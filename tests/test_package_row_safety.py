@@ -2,11 +2,12 @@
 
 The metasalmonpy half of metasalmon's ``test-package-row-safety.R``. Each test here is one
 way that rows, or a part of a value, were lost in silence in 0.6.3, or a stop that named no
-file (hub items B-539, B-541, B-544 and B-547).
+file (hub items B-539, B-541, B-544, B-547 and B-650).
 """
 
 import copy
 import datetime as dt
+import gzip
 import json
 import pickle
 import warnings
@@ -354,8 +355,9 @@ def test_a_data_file_with_one_column_keeps_its_blank_rows(tmp_path):
     # A header that is blank has no place that the reader can know: as before.
     (b'""\nA\n\nB\n', "Unnamed: 0", ["A", "B"]),
     (b'""\nA\n\n\nB\n', "Unnamed: 0", ["A", "B"]),
-    # A row with more fields than the header: as before.
-    (b"a\n1,2\n\n3,4\n", "a", ["2", "4"]),
+    # Rows with a comma at the end: the value stays, and so does the empty line (B-650).
+    (b"a\n1,\n\n3,\n", "a", ["1", "", "3"]),
+    (b"a\n1\n\n3,,\n", "a", ["1", "", "3"]),
 ])
 def test_a_file_with_one_column_has_one_row_for_each_line(tmp_path, data, name, values):
     path = tmp_path / "x.csv"
@@ -589,6 +591,17 @@ def test_a_prune_names_the_decisions_of_a_file_that_is_not_utf_8(with_a_gap):
     assert not path.exists()
 
 
+def test_a_prune_names_the_decisions_of_a_file_with_a_row_that_is_too_long(with_a_gap):
+    # Such a file stops the usual read, which is no reason to delete it without a word.
+    path = _with_suggestions(with_a_gap)
+    path.write_bytes(path.read_bytes().rstrip(b"\n") + b",lost\n")
+    assert str(path) in too_long(ms.semantic_suggestions, with_a_gap)
+    package, _ = read(with_a_gap)
+    said = rewrite(package, with_a_gap, prune=True)[1]
+    assert any("about to delete semantic_suggestions.csv, which records 2 review decisions" in one
+               for one in said)
+
+
 def test_a_copy_of_the_error_is_the_same_error():
     error = ms.InvalidUTF8Error("x.csv", "Column a, row 1 below the header, has '<e8>'.")
     for one in (copy.copy(error), pickle.loads(pickle.dumps(error))):
@@ -688,3 +701,119 @@ def test_a_rewrite_that_loses_the_fraction_of_a_file_warns(tmp_path):
     _, said = rewrite(package, root)
     assert [CUT in one for one in said].count(True) == 1
     assert path.read_text() == f"at\n{WRITTEN}\n"
+
+
+# --- a row with more cells than the header (B-650) ------------------------------------
+
+
+def too_long(function, *args) -> str:
+    """The message of the stop. Its class is the one that pandas gives a long later row."""
+    error, said = call(function, *args)
+    assert isinstance(error, pd.errors.ParserError) and isinstance(error, ValueError), repr(error)
+    assert said == []
+    return str(error)
+
+
+@pytest.fixture
+def two_columns(tmp_path) -> Path:
+    root = tmp_path / "package"
+    create(root, {
+        "a": pd.DataFrame({"site": ["A", "B", "C"], "count": [5, 6, 7]}),
+        "b": pd.DataFrame({"site": ["A", "B"], "note": ["x", ""]}),
+    })
+    return root
+
+
+@pytest.mark.parametrize("rows", [
+    "A,5,\nB,6,\n",  # a comma at the end of each row
+    "A,5,,\nB,6,,\n",
+    "A,5,\nB,6\n",  # in the first row only
+    "A,5,,\nB,6\n",
+    "A,5\nB,6,\n",  # in a later row only
+    "A,5\nB,6,,\n",
+    "A,5,,\nB,6,\n",
+    'A,5, \nB,6,""\n',  # a cell with only a space, and one in quotes
+    "A,5,\t\nB,6,\n",
+    "A,5,\nB,6,",  # no line end after the last row
+    "A,5\r\nB,6,\r\n",
+])
+def test_empty_cells_with_no_column_are_left_out(tmp_path, rows):
+    # Release 0.6.3 gave ``site`` the values 5 and 6 and ``count`` none, and said nothing.
+    path = tmp_path / "x.csv"
+    path.write_bytes(b"site,count\n" + rows.encode())
+    frame, said = call(read_sdp_csv, path)
+    assert said == []
+    assert list(frame.columns) == ["site", "count"]
+    assert frame.values.tolist() == [["A", "5"], ["B", "6"]]
+    assert isinstance(frame.index, pd.RangeIndex)
+
+
+@pytest.mark.parametrize(("rows", "place"), [
+    ("A,5,x\nB,6,y\n", "Row 1 below the header has 3 cells, the header has 2, and the value 'x'"),
+    ("A,5,,x\nB,6,,y\n", "Row 1 below the header has 4 cells, the header has 2, and the value 'x'"),
+    # The comma of a value that is not in quotes.
+    ("River, east,5\n", "Row 1 below the header has 3 cells, the header has 2, and the value '5'"),
+    # The first row says nothing about the later ones.
+    ("A,5,\nB,6,y\n", "Row 2 below the header has 3 cells, the header has 2, and the value 'y'"),
+    ("A,5\nB,6,y\nC,7\n", "Row 2 below the header has 3 cells, the header has 2, and the value 'y'"),
+    ("A,5\nB,6,,y", "Row 2 below the header has 4 cells, the header has 2, and the value 'y'"),
+    # An empty line is no row, and a line break in quotes begins none.
+    ('"A\nB",5\n\nC,7,y\n', "Row 2 below the header has 3 cells, the header has 2, and the value 'y'"),
+])
+def test_a_value_with_no_column_stops_the_read_and_is_named(tmp_path, rows, place):
+    path = tmp_path / "x.csv"
+    path.write_text("site,count\n" + rows, encoding="utf-8", newline="")
+    said = too_long(read_sdp_csv, path)
+    assert said.startswith(f"{path} has a row with more cells than the header")
+    assert f"{place} has no column." in said
+
+
+def test_a_packed_file_with_a_row_that_is_too_long_stops_the_read(tmp_path):
+    # Its cells are not looked at, so an empty one stops the read too.
+    path = tmp_path / "x.csv.gz"
+    for rows, fits in ((b"A,5\nB,6\n", True), (b"A,5,\nB,6,\n", False), (b"A,5\nB,6,y\n", False)):
+        path.write_bytes(gzip.compress(b"site,count\n" + rows))
+        if fits:
+            assert read_sdp_csv(path).values.tolist() == [["A", "5"], ["B", "6"]]
+        else:
+            assert too_long(read_sdp_csv, path).startswith(f"{path} has a row with more cells")
+
+
+def test_another_fault_of_a_file_keeps_its_message(tmp_path):
+    path = tmp_path / "x.csv"
+    path.write_text('site,count\nA,5\n"B,6\n', encoding="utf-8")
+    said = too_long(read_sdp_csv, path)
+    assert "EOF inside string" in said and "more cells" not in said
+
+
+@pytest.mark.parametrize("commas", [",", ",,"])
+def test_a_comma_at_the_end_of_each_row_loses_no_column_of_a_package(two_columns, commas):
+    before, _ = read(two_columns)
+    for path in [*two_columns.glob("data/*.csv"), *two_columns.glob("metadata/*.csv")]:
+        header, *rows = path.read_text(encoding="utf-8").splitlines()
+        path.write_text("\n".join([header, *(row + commas for row in rows), ""]), encoding="utf-8")
+    package, said = read(two_columns)
+    assert said == []
+    for part in ("dataset", "tables", "dictionary", "codes"):
+        pd.testing.assert_frame_equal(package[part], before[part])
+    assert list(package["resources"]) == list(before["resources"])
+
+    # A rewrite, and another read, keep the values.
+    assert rewrite(package, two_columns)[0] == two_columns
+    for held in (package, read(two_columns)[0]):
+        for name, frame in before["resources"].items():
+            pd.testing.assert_frame_equal(held["resources"][name], frame)
+
+
+@pytest.mark.parametrize("name", [
+    "data/a.csv", "metadata/dataset.csv", TABLES, "metadata/column_dictionary.csv",
+])
+def test_a_package_file_with_a_value_that_has_no_column_is_named(two_columns, name):
+    path = two_columns / name
+    header, first, *rest = path.read_text(encoding="utf-8").splitlines()
+    path.write_text("\n".join([header, first + ",lost", *rest, ""]), encoding="utf-8")
+    before = files(two_columns)
+    for function in (ms.read_salmon_datapackage, ms.validate_salmon_datapackage):
+        said = too_long(function, str(two_columns))
+        assert str(path) in said and "Row 1 below the header has" in said and "'lost'" in said
+    assert files(two_columns) == before

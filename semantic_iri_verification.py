@@ -27,7 +27,7 @@ import pandas as pd
 import requests
 
 from .atomic_io import atomic_write
-from .metadata import READR_TRIM_CHARS, read_sdp_csv
+from .metadata import EXTRA_CELLS_LEFT_OUT, READR_TRIM_CHARS, read_sdp_csv
 from .package_io import (
     _metadata_path,
     _package_metadata_frames,
@@ -251,18 +251,16 @@ def _read_review_csv(path: Path, counts: Optional[Callable] = None) -> pd.DataFr
     reader moves, or a file that it stops on, takes an invented IRI through strict
     validation. So this reads each row that ``readr`` reads (PARITY.md row 69):
 
-    * **A row with more fields than the header stays in its columns.** Where the first
-      row is such a row, pandas takes the first column for an index and moves every
-      value one column left; ``index_col=False`` prevents that. It stops at such a row
-      further down, unless ``usecols`` is given. The extra fields are not read, and a
-      warning names the line, because the comma may stand before the IRI and move it.
+    * **A row with more fields than the header stays in its columns**, and does not
+      stop the read, as it does in every other file (:func:`read_sdp_csv`). The extra
+      fields are not read, and a warning names the line, because the comma may stand
+      before the IRI and move it.
     * **A byte that is not UTF-8 stops the read only in the ``iri`` column**, or where
       there is no such column. A reason or a label can hold one: a spreadsheet can save
       a CSV as Windows-1252. ``counts`` says which rows are used, and a byte in the
       ``iri`` of another row stops nothing.
     """
-    rows = read_sdp_csv(path, index_col=False, usecols=lambda name: True,
-                        encoding_errors="replace")
+    rows = read_sdp_csv(path, encoding_errors="replace", **EXTRA_CELLS_LEFT_OUT)
     used = rows if counts is None else rows[counts(rows)]
     if "iri" not in rows.columns or any("\ufffd" in str(iri) for iri in used["iri"]):
         path.read_text(encoding="utf-8")  # Raises where the file is not UTF-8.

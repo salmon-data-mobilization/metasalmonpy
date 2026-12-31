@@ -196,12 +196,13 @@ def _shown_bytes(text: str) -> str:
                   text[start:start + 80])
 
 
-def _invalid_utf8_cells(path) -> list[tuple[str, str]]:
-    """The column and the place of each CSV cell with text that is not UTF-8.
+def _csv_rows(path) -> list[list[str]]:
+    """The cells of each row of a CSV file, with the header first, to find one for a message.
 
     It is empty where the cells cannot be told apart, such as in a file that pandas
     unpacks. The rows are counted as the reader counts them: a line that is empty, or has
-    only spaces or tabs, is a row only below the header of a file with one column.
+    only spaces or tabs, is a row only below the header of a file with one column. A byte
+    that is not UTF-8 is a surrogate escape.
     """
     if Path(path).suffix.lower() in _PACKED_SUFFIXES:
         return []
@@ -216,7 +217,16 @@ def _invalid_utf8_cells(path) -> list[tuple[str, str]]:
                 rows.append(row)
     except csv.Error:
         return []
-    header, cells = rows[0], []
+    return rows
+
+
+def _invalid_utf8_cells(path) -> list[tuple[str, str]]:
+    """The column and the place of each CSV cell with text that is not UTF-8.
+
+    It is empty where the cells cannot be told apart (see :func:`_csv_rows`).
+    """
+    rows, cells = _csv_rows(path), []
+    header = rows[0] if rows else []
     for number, row in enumerate(rows):
         for at, cell in enumerate(row):
             if not re.search("[\udc80-\udcff]", cell):
@@ -230,6 +240,61 @@ def _invalid_utf8_cells(path) -> list[tuple[str, str]]:
                 place = f"Column {column}, row {number} below the header, has {shown}."
             cells.append((name, place))
     return cells
+
+
+# The arguments with which pandas leaves out the cells after the last column of the
+# header, in every row and with no message.
+EXTRA_CELLS_LEFT_OUT = {"index_col": False, "usecols": lambda name: True}
+
+
+def _refuse_values_with_no_column(path) -> None:
+    """Stop where a row of a CSV file has a value after the last column of the header.
+
+    A caller knows that a row is too long. So where the cells cannot be told apart, or
+    no row is too long here, this stops as well.
+    """
+    rows, seen = _csv_rows(path), False
+    width = len(rows[0]) if rows else 0
+    place = ""
+    for number, row in enumerate(rows):
+        seen = seen or len(row) > width
+        value = next((cell for cell in row[width:] if _trim_cell(cell)), None)
+        if value is not None:
+            place = (
+                f" Row {number} below the header has {len(row)} cells, the header has "
+                f"{width}, and the value {_quoted_cell(value[:80])} has no column."
+            )
+            break
+    if seen and not place:
+        return
+    raise pd.errors.ParserError(
+        f"{path} has a row with more cells than the header, so it cannot be read: its "
+        f"values could be in the wrong columns.{place} Put a value that has a comma in "
+        "double quotes, or give each value a column in the header, then try again."
+    )
+
+
+def _read_cells(path, **options) -> pd.DataFrame:
+    """``pd.read_csv()``, with each value under its own column (hub item B-650).
+
+    Where the first row has more cells than the header, such as with a comma at the end
+    of each row, pandas takes the first cells of each row as its name, and every value
+    moves to the left. Where a later row has more, pandas stops, and does not name the
+    file. Here the cells with no column are left out where all of them are empty, and
+    the read stops where one has a value. A caller that gives ``index_col`` has a rule
+    of its own for such a row.
+    """
+    if "index_col" in options:
+        return pd.read_csv(path, **options)
+    try:
+        frame = pd.read_csv(path, **options)
+        if frame.empty or isinstance(frame.index, pd.RangeIndex):
+            return frame
+    except pd.errors.ParserError as error:
+        if "fields in line" not in str(error):
+            raise
+    _refuse_values_with_no_column(path)
+    return pd.read_csv(path, **EXTRA_CELLS_LEFT_OUT, **options)
 
 
 def decode_utf8(data: bytes, path) -> str:
@@ -276,12 +341,17 @@ def read_sdp_csv(
     ``utf8_columns``, only such text in one of those columns does, and elsewhere it is
     read as the replacement character U+FFFD. That is for a file of which the caller
     uses those columns only.
+
+    A row with more cells than the header stops the read where one of the cells with no
+    column has a value. Where all are empty, such as after a comma at the end of each
+    row, they are left out. With ``**EXTRA_CELLS_LEFT_OUT``, such a value is left out
+    too, and the caller must say so where it matters.
     """
     options = dict(
         dtype=str, keep_default_na=False, na_values=[], skipinitialspace=True, **kwargs
     )
     try:
-        frame = pd.read_csv(path, **options)
+        frame = _read_cells(path, **options)
     except UnicodeDecodeError:
         cells = _invalid_utf8_cells(path)
         stops = [
@@ -290,7 +360,7 @@ def read_sdp_csv(
         ]
         if stops or not cells:
             raise InvalidUTF8Error(path, stops[0] if stops else "") from None
-        frame = pd.read_csv(path, encoding_errors="replace", **options)
+        frame = _read_cells(path, encoding_errors="replace", **options)
     frame.columns = [_trim_cell(column) for column in frame.columns]
     if not frame.empty:
         frame = frame.apply(lambda column: column.map(_trim_cell))
