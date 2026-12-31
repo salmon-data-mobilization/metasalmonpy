@@ -16,6 +16,7 @@ no locale caveat — unlike the 0.1.7/0.1.8 rungs, which did.
 
 from __future__ import annotations
 
+import csv
 import datetime as _dt
 import json
 import math
@@ -29,6 +30,7 @@ from metasalmonpy.dictionary import infer_column_role, infer_dictionary, infer_v
 
 DATA = Path(__file__).resolve().parent / "data" / "resource_types"
 R_VERDICTS = json.loads((DATA / "r-token-verdicts.json").read_text(encoding="utf-8"))
+NUMBER_TEXTS = Path(__file__).resolve().parent / "data" / "number_texts" / "expected.csv"
 
 
 @pytest.mark.parametrize(
@@ -228,6 +230,109 @@ def test_a_shortest_round_trip_is_r_format_not_python_repr():
     assert rt.shortest_round_trip(9.00719925474099e16) == "90071992547409904"
     assert rt.numeric_token_lossy("90071992547409900") is True
     assert rt.numeric_token_lossy("1234567890123456") is False
+
+
+# Hub B-584. ``readr::write_csv()`` writes 1.4748 as 1.4748000000000001, and only
+# the text that ``repr()`` gives was accepted. The three lists are those of
+# metasalmon's test for B-583.
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        # What a writer of 17 or of 16 significant digits makes of 1.4748,
+        # 427.7988, 0.1, 9.95 and the others.
+        "1.4748000000000001", "427.79880000000003", "0.10000000000000001",
+        "9.949999999999999", "1.2345678901234568e+20",
+        "2.5147923949627514e17", "-1.4748000000000001", "+1.4748000000000001",
+        " 1.4748000000000001 ", "1.47480000000000010", "14748000000000001e-16",
+        "9.9999999999999992e22", "9.999999999999999e22",
+        # With an exponent, the 15 digits of a number from 2^53 too.
+        "9.00719925474099e16", "1.00000000000000e+23", "1e23", "1e290",
+        # The 15 digits again, where the 16 digits do not end in a zero.
+        "9.54706277649985e+18",
+        # 14 digits: a writer of 15 or 16 digits ends them with zeros.
+        "1.9262930388012e+18",
+    ],
+)
+def test_a_number_written_with_15_16_or_17_digits_is_that_number(token):
+    assert rt.numeric_token_lossy(token) is False
+    outcome = rt.convert_declared_tokens([token], "number")
+    assert outcome.reason is None
+    assert outcome.values == [float(token)]
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "0.12345678901234568", "0.30000000000000004", "36.595167000000004",
+        "1234567890123456", "9007199254740992", "90071992547409904", "1e-290",
+    ],
+)
+def test_the_shortest_text_of_a_number_is_still_accepted(token):
+    assert rt.numeric_token_lossy(token) is False
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        # Not a text of the double that it is read as.
+        "9007199254740993", "0.12345678901234567", "1234567890123456.7",
+        "1.4748000000000002", "1.00000000000000022",
+        # A whole number from 2^53 without an exponent can be a tag number, so
+        # it has every digit of the double or it is refused. The second is the
+        # 17 digits of the double 251479239496275136.
+        "90071992547409900", "251479239496275140", "251479239496275140.0",
+        "123456789012345680000",
+        # Overflow, underflow and the band of exponents.
+        "1e400", "1e-400", "9e308", "1e308", "1.5e-295", "1e-300",
+        # readr reads this as 1234567890123456, and it is no plain number.
+        "1234567890123456e+",
+    ],
+)
+def test_a_text_that_is_not_the_number_is_still_refused(token):
+    assert rt.numeric_token_lossy(token) is True
+
+
+def test_a_sample_of_number_texts_has_r_s_verdicts():
+    """The verdicts of metasalmon with B-583, by ``expected-from-r.R``.
+
+    A sample of the 317,840 texts that both packages were run on: numbers as
+    readr writes them, texts of 15 to 19 digits, whole numbers around 2^53,
+    powers of ten and of two, signs, exponents and leading zeros. It leaves out
+    the kinds of text of the next test.
+    """
+    with NUMBER_TEXTS.open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    assert len(rows) > 500
+    assert {row["reason"] for row in rows} == {
+        "", "beyond exact numeric precision", "unparseable as that type"
+    }
+    different = [
+        row["text"]
+        for row in rows
+        if (rt.convert_declared_tokens([row["text"]], "number").reason or "") != row["reason"]
+    ]
+    assert different == []
+
+
+def test_the_texts_on_which_r_decides_otherwise():
+    """Not repaired by B-584. The parity register has them.
+
+    For a whole number from 10^16 without an exponent each package accepts one
+    text: every digit here, and the shortest digits and then zeros where R
+    writes an exponent. For 1e23 this package has no such text, because
+    99999999999999991611392 is just below a power of ten (hub B-593). ``d`` as
+    the exponent mark is hub B-592. For a few powers of two ``repr()`` ends in
+    another digit than the correctly rounded text.
+    """
+    # R accepts the first two and refuses the third, which is 2^72.
+    assert rt.numeric_token_lossy("100000000000000000000000") is True
+    assert rt.numeric_token_lossy("4722366482869645000000") is True
+    assert rt.numeric_token_lossy("4722366482869645213696") is False
+    assert rt.numeric_token_lossy("99999999999999991611392") is True
+    assert rt.convert_declared_tokens(["1d5"], "number").reason == "unparseable as that type"
+    assert rt.numeric_token_lossy("8.209073602596753e-289") is False
 
 
 def test_the_integer_storage_decision_keeps_r_s_mismatch_verdicts():
