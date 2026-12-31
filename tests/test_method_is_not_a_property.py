@@ -24,6 +24,8 @@ GCDFO_EXCERPT = Path(__file__).resolve().parent / "data" / "variable_property_ro
 SMN = "https://w3id.org/smn/"
 PROCEDURE = "http://www.w3.org/ns/sosa/Procedure"
 PROPERTY = "http://www.w3.org/ns/sosa/Property"
+OBSERVABLE_PROPERTY = "http://www.w3.org/ns/sosa/ObservableProperty"
+OBJECT_PROPERTY = "http://www.w3.org/2002/07/owl#ObjectProperty"
 CONCEPT = "http://www.w3.org/2004/02/skos/core#Concept"
 
 PREFIXES = """@prefix smn: <https://w3id.org/smn/> .
@@ -91,6 +93,16 @@ smn:ForkLengthMeasurementLabMethod a skos:Concept, sosa:Procedure ;
 """,
 }
 
+# A method of the published gcdfo, whose label has a word of the property rule. The
+# excerpt of gcdfo has no method, and tests/test_variable_property_roles.py shares it.
+GCDFO_METHOD = """
+  <owl:NamedIndividual rdf:about="https://w3id.org/gcdfo/salmon#WSPRapidStatusAssessmentMethod">
+    <rdf:type rdf:resource="http://www.w3.org/2004/02/skos/core#Concept"/>
+    <skos:inScheme rdf:resource="https://w3id.org/gcdfo/salmon#EstimateMethodScheme"/>
+    <skos:prefLabel>WSP rapid-status assessment method</skos:prefLabel>
+  </owl:NamedIndividual>
+</rdf:RDF>"""
+
 # The four methods whose label has "fork" and "length".
 FORK_LENGTH_METHODS = {
     "FishForkLengthMeasurementMethod",
@@ -121,8 +133,9 @@ RELEASE = f"""<?xml version="1.0"?>
 def search(monkeypatch):
     """``find_terms()`` on the excerpts: the local name and the hints of each row."""
     smn = parse_smn_ttl_modules(MODULES)
+    excerpt = GCDFO_EXCERPT.read_text(encoding="utf-8")
     gcdfo = term_search._parse_salmon_rdfxml(
-        GCDFO_EXCERPT.read_text(encoding="utf-8"), iri_pattern=term_search._GCDFO_IRI_PATTERN
+        excerpt.replace("</rdf:RDF>", GCDFO_METHOD), iri_pattern=term_search._GCDFO_IRI_PATTERN
     )
     monkeypatch.setattr(term_search, "_smn_term_index", lambda refresh=False: smn)
     monkeypatch.setattr(term_search, "_gcdfo_term_index", lambda refresh=False: gcdfo)
@@ -138,8 +151,29 @@ def _hints(index):
     return dict(zip(index["iri"].str.replace(SMN, "", regex=False), index["role_hints"]))
 
 
+def _flags(types, parent_iris):
+    """The roles of a method whose words, and not only its types, name a procedure."""
+    return _smn_role_flags(
+        label="Fork-length method",
+        definition=f"See {PROCEDURE}",
+        resource_kind="Concept",
+        module_name="07-controlled-vocabularies",
+        in_scheme=PROCEDURE,
+        parent_iris=parent_iris,
+        type_iris=" | ".join(types),
+        iri=f"{SMN}Procedure",
+    )
+
+
 def test_a_property_search_for_fork_length_gives_the_length_and_no_method(search):
     assert search("fork length", "property") == [("forkLength", "property")]
+
+
+def test_a_property_search_gives_the_gcdfo_property_and_not_the_gcdfo_method(search):
+    # Both labels have "WSP" and "status".
+    assert search("wsp status", "property") == [("salmon#WSPBiologicalStatusZone", "property")]
+    # A method search asks twice, so it gives the row twice.
+    assert set(search("wsp status", "method")) == {("salmon#WSPRapidStatusAssessmentMethod", "method")}
 
 
 @pytest.mark.parametrize("role", ["constraint", "method"])
@@ -174,30 +208,34 @@ def test_a_pinned_release_gives_the_same_hints():
         ([PROCEDURE], False),
         ([PROCEDURE, CONCEPT], False),
         ([CONCEPT, PROCEDURE.lower()], False),
-        # A term that is typed as both keeps the role.
+        # A term that is typed as both keeps the role, under both names that SOSA
+        # has for the class of a property.
         ([PROCEDURE, PROPERTY], True),
         ([PROPERTY, PROCEDURE], True),
+        ([PROCEDURE, OBSERVABLE_PROPERTY], True),
+        ([OBSERVABLE_PROPERTY.lower(), PROCEDURE], True),
+        # An owl:ObjectProperty is a relation and not a measured property.
+        ([PROCEDURE, OBJECT_PROPERTY], False),
         # Only the whole name counts.
         ([f"{PROCEDURE}Collection"], True),
+        (["http://example.org/notsosa/Procedure"], True),
         ([PROCEDURE, f"{PROPERTY}Collection"], False),
+        ([PROCEDURE, f"{OBSERVABLE_PROPERTY}Collection"], False),
+        ([PROCEDURE, "http://example.org/notsosa/ObservableProperty"], False),
         ([CONCEPT], True),
         ([], True),
     ],
 )
 def test_only_the_types_take_the_property_role_away(types, is_property):
-    flags = _smn_role_flags(
-        label="Fork-length method",
-        definition=f"See {PROCEDURE}",
-        resource_kind="Concept",
-        module_name="07-controlled-vocabularies",
-        in_scheme=PROCEDURE,
-        parent_iris=PROCEDURE,
-        type_iris=" | ".join(types),
-        iri=f"{SMN}Procedure",
-    )
+    flags = _flags(types, parent_iris=PROCEDURE)
     assert flags["is_property"] is is_property
     # No other role reads the change.
     assert flags["is_method"] and flags["is_constraint"]
+
+
+@pytest.mark.parametrize("parent", [PROPERTY, OBSERVABLE_PROPERTY])
+def test_a_property_as_the_parent_does_not_bring_the_role_back(parent):
+    assert _flags([PROCEDURE], parent_iris=parent)["is_property"] is False
 
 
 def test_the_role_check_refuses_a_method_for_the_property_slot_only(search):

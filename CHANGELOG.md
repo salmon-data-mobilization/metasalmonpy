@@ -4,11 +4,11 @@
 
 * **A term search for a property no longer gives a measurement method** (hub item B-511). `find_terms("fork length", role="property")` on smn and gcdfo gave `smn:FishForkLengthMeasurementMethod` first and four methods in six rows. It now gives `smn:forkLength` first, then `smn:ForkLengthMeasurement`. The cause was the word "length" in the name of the method.
 
-  - An smn term with the type `sosa:Procedure` has no `property` in its `role_hints`, unless it also has the type `sosa:Property`. In smn this changes five terms, the five length measurement methods. gcdfo is unchanged, because none of its methods had that hint.
+  - An smn term with the type `sosa:Procedure` has no `property` in its `role_hints`, unless it also has the type `sosa:ObservableProperty` or `sosa:Property`. In smn this changes five terms, the five length measurement methods. gcdfo is unchanged, because none of its methods had that hint.
   - `suggest_semantics()` no longer suggests these methods for `property_iri`, and the review of suggestions refuses one that is offered there.
   - A property search whose words only a method has, such as "field method", now finds nothing in smn and gcdfo.
   - Searches for a method or a constraint give the same terms in the same order.
-  - A pinned smn release 0.0.1 or 0.0.2 still gives the methods as properties, because those releases type them as classes and not as procedures.
+  - A pinned smn release 0.0.1 or 0.0.2 still gives the methods as properties, because those releases type them as classes and not as procedures. The releases 0.0.3 to 0.0.5 change in the same way as the modules. The single file at the root address of smn, which is read when the modules cannot be, never gave them the `property` hint.
 
   metasalmon makes the same change under B-510.
 
