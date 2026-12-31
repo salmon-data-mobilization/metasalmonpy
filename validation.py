@@ -11,6 +11,13 @@ import re
 import pandas as pd
 
 
+# QUDT names its terms with ``http``. The ``https`` address opens the same page but
+# is a different IRI, so a join on it finds nothing. It is reported and never
+# refused. A versioned address (``https://qudt.org/3.1.1/vocab/unit/``) is a
+# document and not a term.
+_QUDT_HTTPS = r"^https://(?:www\.)?qudt\.org/vocab/"
+
+
 def re_match(pattern: str, value: str) -> bool:
     return re.search(pattern, value, flags=re.IGNORECASE) is not None
 
@@ -28,6 +35,10 @@ def validate_semantics(
     runs validate_dictionary(), and reports missing `term_iri` for measurement
     columns. In default mode validate_dictionary() warns (instead of raising)
     when semantic fields are missing, so the caller can continue.
+
+    A non-canonical IRI is an issue in the result, never an error: another form of
+    an smn or gcdfo IRI, or the ``https`` form of a QUDT IRI. QUDT names its terms
+    with ``http``, such as ``http://qudt.org/vocab/unit/INDIV``.
 
     Parameters
     ----------
@@ -134,6 +145,9 @@ def validate_semantics(
                 issue = f"Row {idx + 1} field {col} uses non-canonical GCDFO HTTP IRI ({iri}); use https://w3id.org/gcdfo/salmon#<Term>."
             elif re_match(r"^https?://w3id\.org/gcdfo/salmon/", iri):
                 issue = f"Row {idx + 1} field {col} uses non-canonical GCDFO IRI form ({iri}); use https://w3id.org/gcdfo/salmon#<Term>."
+            elif re_match(_QUDT_HTTPS, iri):
+                named = re.sub(_QUDT_HTTPS, "http://qudt.org/vocab/", iri, flags=re.IGNORECASE)
+                issue = f"Row {idx + 1} field {col} uses the https form of a QUDT IRI ({iri}); QUDT names the term {named}."
             if issue:
                 iri_issue_rows.append({"message": issue})
     if iri_issue_rows:

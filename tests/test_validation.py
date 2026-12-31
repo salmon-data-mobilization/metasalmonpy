@@ -155,3 +155,39 @@ def test_validate_semantics_preserves_original():
     assert 'required' not in original_columns
     # But result should have it
     assert 'required' in result['dict'].columns
+
+
+def test_validate_semantics_reports_the_https_form_of_a_qudt_iri_and_does_not_refuse_it():
+    """QUDT names its terms with ``http``, and the ``https`` address is a different IRI."""
+    columns = {
+        "dataset_id": "d1",
+        "table_id": "t1",
+        "column_name": ["a", "b"],
+        "column_label": ["A", "B"],
+        "column_description": "A count",
+        "column_role": "measurement",
+        "value_type": "number",
+        "term_iri": "https://w3id.org/gcdfo/salmon#SpawnerAbundance",
+        "property_iri": "https://w3id.org/smn/Abundance",
+        "entity_iri": "https://w3id.org/smn/Stock",
+        "unit_iri": ["https://qudt.org/vocab/unit/INDIV", "http://qudt.org/vocab/unit/INDIV"],
+        "required": True,
+    }
+    result = validate_semantics(pd.DataFrame(columns), require_iris=True)
+    assert result["issues"]["message"].tolist() == [
+        "Row 1 field unit_iri uses the https form of a QUDT IRI "
+        "(https://qudt.org/vocab/unit/INDIV); QUDT names the term http://qudt.org/vocab/unit/INDIV."
+    ]
+
+    # A scheme and a host have no letter case, so each spelling of them is the
+    # https form. metasalmon reads them the same way.
+    columns["unit_iri"] = ["HTTPS://QUDT.org/vocab/unit/INDIV", "http://qudt.org/vocab/unit/INDIV"]
+    result = validate_semantics(pd.DataFrame(columns), require_iris=True)
+    assert result["issues"]["message"].tolist() == [
+        "Row 1 field unit_iri uses the https form of a QUDT IRI "
+        "(HTTPS://QUDT.org/vocab/unit/INDIV); QUDT names the term http://qudt.org/vocab/unit/INDIV."
+    ]
+
+    # A page that is not a term of QUDT's is not judged.
+    columns["unit_iri"] = "https://qudt.org/3.1.1/vocab/unit/"
+    assert validate_semantics(pd.DataFrame(columns))["issues"].empty
