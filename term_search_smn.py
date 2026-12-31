@@ -293,6 +293,19 @@ def _smn_role_flags(
     )
     if "sosa/property" in subject_text:
         is_property = True
+    # A method is not the property that it measures, although "Fork-length field
+    # method" has the word "length". Only the types decide this: the relation
+    # smn:usesObservationProcedure has the word "procedure" and is a property.
+    # The class of a property is sosa:ObservableProperty in the 2017 SOSA
+    # Recommendation, which smn follows, and sosa:Property in a later draft.
+    # Only the blanks that R's trimws() removes go: an address that ends with a
+    # no-break space is another address.
+    # Retires when: the property role is read from the types and not from words.
+    types = [value.strip(" \t\r\n").lower() for value in (type_iris or "").split("|")]
+    if any(value.endswith("/sosa/procedure") for value in types) and not any(
+        value.endswith(("/sosa/property", "/sosa/observableproperty")) for value in types
+    ):
+        is_property = False
     is_method = bool(re.search(r"method|procedure|protocol|enumeration", subject_text))
     if "sosa/procedure" in subject_text:
         is_method = True
@@ -497,7 +510,9 @@ def parse_smn_ttl_modules(texts: Mapping[str, str]) -> pd.DataFrame:
         blocks = [block for block in blocks if block]
 
         for block in blocks:
-            collapsed = re.sub(r"\s+", " ", block.strip())
+            # ASCII blanks only, as R's gsub(perl = TRUE) does, so that a no-break
+            # space in an address stays.
+            collapsed = re.sub(r"\s+", " ", block.strip(), flags=re.ASCII)
             if not collapsed:
                 continue
 
