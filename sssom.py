@@ -30,7 +30,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Union
+from typing import Dict, List, NamedTuple, Optional, Sequence, Union
 
 import pandas as pd
 
@@ -810,6 +810,33 @@ def _validate_reference(
         raise ValueError(
             f"SSSOM {field_name}{where} uses unknown CURIE prefix '{prefix}'."
         )
+
+
+class _ShortName(NamedTuple):
+    """A CURIE of a mapping set, taken apart: ``expansion`` is what its prefix stands for."""
+
+    prefix: str
+    expansion: str
+    name: str
+
+    @property
+    def address(self) -> str:
+        return self.expansion + self.name
+
+
+def _expand_short_name(value: str, curie_map: Mapping) -> Optional[_ShortName]:
+    """Mirror ``.ms_sssom_expand_references`` for one value (hub item B-555).
+
+    ``None`` for a value that is an address, and for one that the set gives no address.
+    What is an address and what is a CURIE is decided as ``_validate_reference()``
+    decides it, so ``urn:x`` stays an address in a set that declares a prefix ``urn``. A
+    prefix that the set does not declare has its built-in address.
+    """
+    if _is_unambiguous_uri(value) or _CURIE_RE.match(value) is None:
+        return None
+    prefix, _, name = value.partition(":")
+    expansion = curie_map.get(prefix, _BUILTIN_PREFIXES.get(prefix))
+    return None if expansion is None else _ShortName(prefix, expansion, name)
 
 
 def _validate_builtin_prefixes(curie_map: object, path: object) -> None:
