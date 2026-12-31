@@ -4787,6 +4787,10 @@ def validate_salmon_datapackage(
     package with :func:`read_salmon_datapackage` and write it back to the same
     path with :func:`write_salmon_datapackage` and ``overwrite=True``. That keeps
     the declared observation structures and every file the writer does not own.
+    A field entry of ``datapackage.json`` can also have a key that the
+    specification does not permit there, such as ``note``. Validation reports it in
+    the same way. The rewrite leaves out such a key, and also a ``unit_label`` or a
+    ``column_role`` that you added to the entry: the dictionary has both.
     """
     from .sdp_rule_checks import (
         _finding_rule_ids,

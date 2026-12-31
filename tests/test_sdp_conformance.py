@@ -31,19 +31,7 @@ SET_PATH = "conformance/sdp-conformance.json"
 # refuses its package, so the entry goes in the same change that closes the gap.
 # A gap here that metasalmon does not have is a parity deviation and needs its
 # row in both registers.
-#
-# Hub item B-515 asks for these two, and B-514 for the same two in metasalmon.
-KNOWN_GAPS = {
-    "datapackage_consistent_with_csv_metadata__unit_label": (
-        "A field entry of datapackage.json is compared on the keys that "
-        "write_salmon_datapackage() writes, and it does not write unit_label or "
-        "column_role. Retires with B-515: a carried one must equal its dictionary cell."
-    ),
-    "datapackage_consistent_with_csv_metadata__unknown_field_key": (
-        "A key of a field entry that is no column of the dictionary is ignored. "
-        "Retires with B-515, which refuses it, as SPECIFICATION.md asks."
-    ),
-}
+KNOWN_GAPS: dict = {}
 
 
 def read_set() -> dict:
