@@ -1,0 +1,394 @@
+---
+title: "Migrating to SDP 0.3.0"
+description: "Where method metadata belongs since SDP 0.3.0, and how to move an older package with migrate_sdp_methods()."
+---
+
+Version `sdp-0.3.0` of the Salmon Data Package specification moved **methods**
+out of the column dictionary. This guide says where each piece of method
+metadata belongs now, and how to run the migration on a package made for
+`sdp-0.2.0`.
+
+For a new package you only need
+[Where a method belongs now](#where-a-method-belongs-now): `create_sdp()`
+already writes the new shape.
+
+The migration needs no network connection and no extra dependency. The output
+shown on this page is real output from the examples.
+
+## What changed
+
+In sdp-0.2.0, a measurement column in `metadata/column_dictionary.csv` could
+carry a `method_iri`, and an optional `metadata/methods.csv` registry described
+those methods. In sdp-0.3.0 both are **gone**, and a method lives in one of three
+places depending on what it describes. The dictionary gained
+`statistical_modifier_iri`, for the one kind of "how" that is part of what a
+column measures.
+
+The reason is that a dictionary row answers *what is this column?*, while a
+method answers *how was this value produced?*
+
+- **A weir count and an aerial count are the same variable.** Both columns hold
+  the number of adult spawners in a stream, so they should link to the same term.
+  Putting the counting method in the variable's identity split it in two.
+- **A mean weight and a maximum weight are different variables.** They cannot be
+  pooled as though they were the same measurement, so the aggregation belongs to
+  the variable's identity.
+
+## Where a method belongs now {#where-a-method-belongs-now}
+
+Ask **what the method is constant across**.
+
+| If the method is | It goes in | Field |
+|---|---|---|
+| The same for every row of a table | `metadata/tables.csv` | `method_iri` |
+| A published procedure document you want to cite | `metadata/tables.csv` or `metadata/dataset.csv` | `protocol_iri`, `protocol_citation` |
+| Different from row to row | your data, as a code column | `metadata/codes.csv` `term_iri` |
+
+### One method for the whole table
+
+```python
+from metasalmonpy import set_sdp_table
+
+set_sdp_table(
+    "weir-counts-sdp",
+    "escapement",
+    method_iri="https://example.org/methods/weir-count",
+)
+```
+
+The value must be an absolute IRI, and it must name a method that the Salmon
+Domain Ontology (`smn`) or the DFO Salmon Ontology (`gcdfo`) declares. The
+`example.org` address is a placeholder, so replace it with a published method.
+[EDH and validation](edh-validation.qmd#methods-are-checked-against-the-published-vocabularies)
+explains the check and its messages; it reads the published vocabularies, so it
+needs a network connection.
+
+EML export also treats a table's `method_iri` as a reviewed term, so it needs an
+accepted row in the [reviewed closure](semantic-review.qmd#assemble-the-reviewed-closure).
+A `protocol_iri` is a citation and does not.
+
+### Cite a protocol
+
+Use this when you want to record a **document**, such as a field manual or a
+methods paper:
+
+```python
+set_sdp_table(
+    "weir-counts-sdp",
+    "escapement",
+    protocol_iri="https://example.org/protocols/weir-2019",
+    protocol_citation="Salmon Program. 2019. Weir enumeration protocol v3.1.",
+)
+```
+
+You can give either or both, and you can use them beside a `method_iri`. When one
+protocol governs the whole dataset, set the same two fields with
+`set_sdp_dataset()`.
+
+### The method varies by row
+
+A method that differs from row to row is **data**. Add a column for it, describe
+the column in the dictionary, and define each code in `metadata/codes.csv`:
+
+```python
+import pandas as pd
+from metasalmonpy import read_salmon_datapackage, write_salmon_datapackage
+
+package = read_salmon_datapackage("weir-counts-sdp")
+
+# 1. The method becomes a column in the data.
+package["resources"]["escapement"]["enumeration_method"] = ["weir", "aerial", "weir"]
+
+# 2. The dictionary describes the new column, like any other column.
+new_column = pd.DataFrame(
+    [
+        {
+            "dataset_id": "weir-counts",
+            "table_id": "escapement",
+            "column_name": "enumeration_method",
+            "column_label": "Enumeration method",
+            "column_description": "How the spawners in this row were counted.",
+            "column_role": "categorical",
+            "value_type": "string",
+        }
+    ]
+)
+dictionary = pd.concat([package["dictionary"], new_column], ignore_index=True)
+
+# 3. Each code names a shared procedure term. Keep the codes you already have.
+method_codes = pd.DataFrame(
+    {
+        "dataset_id": "weir-counts",
+        "table_id": "escapement",
+        "column_name": "enumeration_method",
+        "code_value": ["weir", "aerial"],
+        "code_label": ["Weir count", "Aerial survey count"],
+        "code_description": [
+            "Complete enumeration of adults passing a fixed weir.",
+            "Visual count of adults from a fixed-wing aircraft or helicopter.",
+        ],
+        "vocabulary_iri": "https://example.org/methods/",
+        "term_iri": [
+            "https://example.org/methods/weir-count",
+            "https://example.org/methods/aerial-survey-count",
+        ],
+        "term_type": "sosa:Procedure",
+    }
+)
+codes = pd.concat([package["codes"], method_codes], ignore_index=True)
+
+write_salmon_datapackage(
+    package["resources"],
+    package["dataset"],
+    package["tables"],
+    dictionary,
+    codes=codes,
+    path="weir-counts-sdp",
+    overwrite=True,
+)
+```
+
+If the package has no `codes.csv`, `package["codes"]` is `None`; pass
+`method_codes` alone.
+
+The migration cannot do this for you, because it adds a column to your data. If
+your method values come from NuSEDS, `nuseds_enumeration_method_crosswalk()` and
+`nuseds_estimate_method_crosswalk()` map the old labels to method families.
+
+## The `statistical_modifier_iri` column
+
+Fill it when the column holds an **aggregation**: a mean, a maximum, a minimum, a
+total or a peak. Leave it blank for plain measurements. The package suggests a
+modifier only when the column's name, label or description names an aggregation,
+so `mean_fork_length` gets a suggestion and `fork_length` does not.
+
+```python
+from metasalmonpy import find_terms, sources_for_role
+
+sources_for_role("statistical_modifier")              # a local lookup
+find_terms("mean", role="statistical_modifier")       # needs a network connection
+```
+
+If you change how you counted and the numbers are still the same kind of number,
+that is a **method**. If the numbers now mean something different, that is a
+**statistical modifier**.
+
+## Migrate a package
+
+`migrate_sdp_methods()` does the mechanical part of the move, and **stops and
+reports** when something needs your judgement. The rewrite is atomic: if it
+stops, nothing on disk has changed.
+
+### Build an example to try it on
+
+```python
+from pathlib import Path
+import pandas as pd
+
+legacy = Path("weir-counts-sdp")
+(legacy / "data").mkdir(parents=True)
+(legacy / "metadata").mkdir()
+
+pd.DataFrame(
+    {
+        "stream_id": ["BEAR", "BEAR", "COHO"],
+        "survey_year": [2023, 2024, 2023],
+        "spawner_count": [412, 388, 1204],
+    }
+).to_csv(legacy / "data" / "escapement.csv", index=False)
+
+pd.DataFrame(
+    {
+        "dataset_id": ["weir-counts"],
+        "title": ["Weir counts"],
+        "description": ["Adult spawner counts at fixed weirs."],
+        "spec_version": ["sdp-0.2.0"],
+    }
+).to_csv(legacy / "metadata" / "dataset.csv", index=False)
+
+pd.DataFrame(
+    {
+        "dataset_id": ["weir-counts"],
+        "table_id": ["escapement"],
+        "file_name": ["data/escapement.csv"],
+        "table_label": ["Escapement"],
+        "primary_key": ["stream_id,survey_year"],
+    }
+).to_csv(legacy / "metadata" / "tables.csv", index=False)
+
+pd.DataFrame(
+    {
+        "dataset_id": "weir-counts",
+        "table_id": "escapement",
+        "column_name": ["stream_id", "survey_year", "spawner_count"],
+        "column_label": ["Stream", "Survey year", "Spawner count"],
+        "column_description": ["Stream code.", "Year surveyed.", "Adult spawners counted."],
+        "column_role": ["identifier", "identifier", "measurement"],
+        "value_type": ["string", "integer", "integer"],
+        # The sdp-0.2.0 placement that the migration removes:
+        "method_iri": ["", "", "https://example.org/methods/weir-count"],
+    }
+).to_csv(legacy / "metadata" / "column_dictionary.csv", index=False)
+
+pd.DataFrame(
+    {
+        "dataset_id": ["weir-counts"],
+        "method_iri": ["https://example.org/methods/weir-count"],
+        "method_label": ["Weir count"],
+        "method_description": ["Complete enumeration of adults passing a fixed weir."],
+        "method_version": ["3.1"],
+        "protocol_iri": ["https://example.org/protocols/weir-2019"],
+        "citation": ["Salmon Program. 2019. Weir enumeration protocol v3.1."],
+    }
+).to_csv(legacy / "metadata" / "methods.csv", index=False)
+```
+
+### Preview, then migrate
+
+```python
+from metasalmonpy import migrate_sdp_methods
+
+report = migrate_sdp_methods(legacy, dry_run=True)
+```
+
+```
+Table-level method placements:
+escapement -> https://example.org/methods/weir-count (from spawner_count)
+metadata/methods.csv is removed by this migration. Its labels and descriptions belong in the shared vocabulary; its version and citation belong beside protocol_iri:
+https://example.org/methods/weir-count (Weir count)
+Request missing vocabulary terms through the ontology's shared-term admission policy, and copy any registry citation into protocol_citation.
+Dry run: no files were changed.
+```
+
+The report comes back as a dictionary of three DataFrames: `tables`, the
+placements it will apply; `dropped_review`, the unresolved `REVIEW:` values it
+will drop; and `registry`, the rows of the old `methods.csv`. A clean dry run
+means the real run will apply, because every stop that the real run raises also
+stops the preview.
+
+```python
+report = migrate_sdp_methods(legacy)
+```
+
+The same report prints, and ends with `Migration complete.` The method is now a
+property of the table, the dictionary has lost `method_iri` and gained
+`statistical_modifier_iri`, and `metadata/methods.csv` is gone. The migration
+also updates `datapackage.json` and sets `spec_version` in `dataset.csv` to the
+version that metasalmonpy's schema declares.
+
+It leaves `protocol_iri` and `protocol_citation` empty even though the registry
+had both, because only you can say whether a citation describes the table or the
+whole dataset. Place them from the report:
+
+```python
+from metasalmonpy import set_sdp_table, validate_salmon_datapackage
+
+row = report["registry"].iloc[0]
+set_sdp_table(
+    legacy,
+    "escapement",
+    protocol_iri=row["protocol_iri"],
+    protocol_citation=row["citation"],
+)
+
+validate_salmon_datapackage(legacy)
+```
+
+Validation warns that the `example.org` method was not checked, because it is
+not in a vocabulary metasalmonpy reads. A package that still has a
+`metadata/methods.csv` is refused by EML export, KNB publication and the
+observation-structure checks, with an error that points to
+`migrate_sdp_methods()`.
+
+## When the migration stops
+
+Each stop raises an error and leaves the package as it was.
+
+### Columns of one table have different methods
+
+```
+Method migration stopped: measurement columns disagree about their table's method.
+Table escapement: https://example.org/methods/electrofishing (fry_density) vs
+https://example.org/methods/weir-count (spawner_count)
+```
+
+You have three ways out:
+
+1. **Split the table**, if the columns come from separate field programs. This is
+   usually the honest answer.
+2. **Cite a protocol instead**, if one manual documents both. Remove the
+   per-column methods and use `protocol_iri` and `protocol_citation`.
+3. **Move the method into the data** as a code column, if it varies by row.
+
+You see the same stop when only some of a table's measurement columns carry a
+method (`is bound to only some measurement columns`). Promoting a method claims
+it for the **whole** table, so give the other columns the same method, or take
+one of the three ways out.
+
+### A binding names a table that is not declared
+
+```
+Method bindings name tables that metadata/tables.csv does not declare: escapement.
+Fix the table identifiers in the legacy metadata, then re-run.
+```
+
+This is usually a typo, or a table renamed on one side only. The migration also
+stops when a binding has no table or column, and when the dictionary and
+`datapackage.json` name different methods for one column. Make both files say the
+right one, then run it again.
+
+### `REVIEW:` values are dropped
+
+```
+Unresolved REVIEW: method bindings dropped (resolve them via term search before publishing):
+escapement.fry_density = REVIEW: https://example.org/methods/electrofishing
+```
+
+This is not an error, and the migration continues. A `REVIEW:` prefix marks a
+suggestion that nobody confirmed, so it is not carried into the new shape. Those
+columns then have **no** method recorded anywhere. Find the term with
+`find_terms()` and add it in the right place by hand.
+
+## What to do with the old registry
+
+| Old registry column | Where it goes now |
+|---|---|
+| `method_iri` | `method_iri` in `tables.csv`, when every measurement column of the table agrees. The migration makes this move and no other |
+| `method_label`, `method_description` | The shared vocabulary: request the term |
+| `method_version`, `citation` | `protocol_citation` in `tables.csv` or `dataset.csv` |
+| `protocol_iri` | `protocol_iri` in `tables.csv` or `dataset.csv` |
+| `dataset_id` | Nothing. It only keyed the registry |
+
+A label and a definition for "weir count" are the same in every package that uses
+weir counts, so they belong in the vocabulary and not in each package. If a
+method has no shared term yet, request one, with the old label and description
+from `report["registry"]` as the proposed label and definition:
+
+- terms that other organizations would also use go to the
+  [Salmon Domain Ontology](https://github.com/salmon-data-mobilization/salmon-domain-ontology/issues/new/choose);
+- DFO-specific operational terms go to the
+  [DFO Salmon Ontology](https://github.com/dfo-pacific-science/dfo-salmon-ontology/issues/new/choose).
+
+`detect_semantic_term_gaps()` cannot find these for you: it reads search results
+for the package's own fields, and the migrated package no longer holds the
+registry's labels.
+
+## Checklist
+
+1. Back up the package, or commit it to version control.
+2. Run `migrate_sdp_methods(path, dry_run=True)` and read the whole report.
+3. Resolve any stop, and decide what to do about dropped `REVIEW:` values.
+4. Run `migrate_sdp_methods(path)`.
+5. Place `protocol_iri` and `protocol_citation` from the report.
+6. Fill `statistical_modifier_iri` for aggregated columns.
+7. Request shared terms for methods that have none.
+8. Run `validate_salmon_datapackage(path)`.
+
+## Related pages
+
+- [Tidy data for Salmon Data Packages](tidy-data.qmd): "is the method constant
+  within this table?" is only a sound question when the table holds one kind of
+  observation.
+- [Semantic review](semantic-review.qmd): find and accept terms.
+- [Glossary](glossary.qmd): the parts of a measurement, including the statistical
+  modifier.

@@ -1,0 +1,252 @@
+---
+title: "Tidy data for Salmon Data Packages"
+description: "What the two tidy checks look for, what their messages mean, and how to reshape a table with pandas."
+---
+
+A Salmon Data Package describes your data one column and one row at a time.
+`column_dictionary.csv` says what each column means, and `tables.csv` says what
+one row of each table represents. That description only works if your table has
+one variable per column and one observation per row.
+
+Spreadsheets encourage a different shape: a year per column, a species per
+column, a run of `count_1`, `count_2`, `count_3`. `validate_salmon_datapackage()`
+looks for that mismatch and tells you about it.
+
+Everything on this page runs offline with the core package, and the output shown
+is real output from these examples.
+
+## What "tidy" means here
+
+1. **Each variable forms a column.** If "survey year" is something you recorded,
+   it is a column called `survey_year`, not the *names* of several columns.
+2. **Each observation forms a row.** One row is one thing that happened: one
+   stream in one year, one fish, one sample.
+3. **Each table holds one kind of observation.** A table of stream-year counts
+   and a table of individual fish samples are two tables, not one.
+
+The third rule makes the rest of the package work. A `primary_key` can only
+identify a row if all the rows are the same kind of thing, and a table-level
+`method_iri` only makes sense when the whole table was produced the same way.
+[Migrating to SDP 0.3.0](migrating-to-sdp-0-3-0.qmd) covers that second point.
+
+## Check 1: a declared primary key must identify a row
+
+`tables.csv` has a `primary_key` field: the column, or comma-separated columns,
+whose values are unique within the table. Declaring it is optional. A key that
+you declare and that does not hold is an **error**.
+
+```python
+from metasalmonpy import set_sdp_table, validate_salmon_datapackage
+
+set_sdp_table("escapement-sdp", "escapement", primary_key="stream_id,survey_year")
+validate_salmon_datapackage("escapement-sdp")
+```
+
+Three things can go wrong, and each raises a `ValueError` with its own message.
+
+**The key repeats.** Either the key needs another column, such as `survey_date`,
+or there are duplicate records to remove. Only you know which.
+
+```
+Salmon Data Package validation failed with 1 structural issue.
+Table 'escapement' declares primary key 'stream_id, survey_year' but 1 row repeats it.
+```
+
+**The key contains blanks.** A row with a missing value in a key column has no
+identity at all, so this is reported separately from duplication.
+
+```
+Salmon Data Package validation failed with 1 structural issue.
+Table 'escapement' declares primary key 'stream_id, survey_year' but column stream_id contains missing values.
+```
+
+**The key names a column that is not there.** This is usually a typo, or a
+column renamed in the data but not in the metadata.
+
+```
+Salmon Data Package validation failed with 1 structural issue.
+Table 'escapement' primary_key references columns not present in data: survey_year.
+```
+
+### Choose a primary key
+
+Ask what one row *is*, then list the columns that answer it:
+
+| One row is | Primary key |
+|---|---|
+| One stream in one year | `stream_id,survey_year` |
+| One stream on one survey date | `stream_id,survey_date` |
+| One individual fish | `sample_id` |
+| One stream, year and species | `stream_id,survey_year,species_code` |
+
+If you cannot name a set of columns that is unique, the table probably holds
+more than one kind of observation. Leaving `primary_key` blank is allowed, but a
+key you can state is a key your collaborators can join on.
+
+## Check 2: column names that look like data values
+
+The second check reads your **column names**. It gives a **warning, never an
+error**.
+
+```python
+import pandas as pd
+from metasalmonpy import create_sdp, validate_salmon_datapackage
+
+wide = pd.DataFrame(
+    {
+        "stream_id": ["BEAR", "COHO"],
+        "2021": [310, 980],
+        "2022": [288, 1105],
+        "2023": [412, 1204],
+    }
+)
+
+package_path = create_sdp(
+    wide,
+    path="wide-demo-sdp",
+    dataset_id="wide-demo",
+    table_id="escapement",
+    seed_semantics=False,
+    check_updates=False,
+)
+
+validate_salmon_datapackage(package_path)
+```
+
+```
+UserWarning: Table 'escapement' may not be tidy: 3 column names look like data
+values: 2021, 2022, 2023. Tidy data puts each variable in a column and each
+observation in a row. Consider pandas.melt() before packaging.
+```
+
+Validation **passed**: the warning sits beside a successful result. A package
+created seconds ago also warns about placeholders and empty semantic fields,
+which is the ordinary list of things left to fill in.
+`seed_semantics=False` only keeps the example offline.
+
+The check looks for two shapes, and each needs at least **three** matching
+columns:
+
+- **Bare year-like names**, such as `1998`, `2023` or `X2023`: a four-digit
+  number starting with `19` or `20`, with an optional leading `X`.
+- **A shared stem with numeric tails**, such as `count_1998`, `count_1999`,
+  `count_2000`, or `pass1`, `pass2`, `pass3`.
+
+It can be wrong in both directions. A genuine `pass1`, `pass2`, `pass3` in a
+three-pass survey is flagged, and columns named `coho`, `chinook` and `sockeye`
+are not. Read the warning as a prompt to look.
+
+### Why this shape is a problem
+
+- `column_dictionary.csv` gets one row for each year. All of them would carry
+  the same description and link to the same term.
+- `tables.csv` has to say what one row is, and the years are in the row too.
+- Adding 2024 next year changes the *schema*, not just the data, and breaks
+  everything downstream that named those columns.
+
+The long form fixes all three: one dictionary row for `survey_year`, one for
+`spawner_count`, and next year's data is new rows in a file whose shape never
+changes.
+
+## Reshape wide data with `melt()`
+
+`DataFrame.melt()` turns columns into rows. You name the identifier columns, the
+column to make from the old *names*, and the column to make from the *values*.
+
+```python
+long = wide.melt(
+    id_vars="stream_id",
+    var_name="survey_year",
+    value_name="spawner_count",
+)
+long["survey_year"] = long["survey_year"].astype(int)
+long = long.sort_values(["stream_id", "survey_year"], ignore_index=True)
+long
+```
+
+```
+  stream_id  survey_year  spawner_count
+0      BEAR         2021            310
+1      BEAR         2022            288
+2      BEAR         2023            412
+3      COHO         2021            980
+4      COHO         2022           1105
+5      COHO         2023           1204
+```
+
+Column names are text, so convert the new column to its real type. Otherwise the
+dictionary would have to say that a year is a string.
+
+Then package the long form and declare the key you now have:
+
+```python
+package_path = create_sdp(
+    long,
+    path="escapement-sdp",
+    dataset_id="escapement",
+    table_id="escapement",
+    seed_semantics=False,
+    check_updates=False,
+)
+
+set_sdp_table(package_path, "escapement", primary_key="stream_id,survey_year")
+validate_salmon_datapackage(package_path)
+```
+
+The tidy warning is gone, and the declared key holds.
+
+### When the column names hold two things
+
+A wide column name sometimes packs more than one variable, as in `coho_2021`.
+Melt first, then split the name:
+
+```python
+wide_two = pd.DataFrame(
+    {
+        "stream_id": ["BEAR", "COHO"],
+        "coho_2021": [310, 980],
+        "coho_2022": [288, 1105],
+        "chinook_2021": [44, 190],
+        "chinook_2022": [51, 205],
+    }
+)
+
+long_two = wide_two.melt(id_vars="stream_id", value_name="spawner_count")
+long_two[["species", "survey_year"]] = long_two["variable"].str.split("_", expand=True)
+long_two["survey_year"] = long_two["survey_year"].astype(int)
+long_two = long_two[["stream_id", "species", "survey_year", "spawner_count"]]
+long_two = long_two.sort_values(
+    ["stream_id", "species", "survey_year"], ignore_index=True
+)
+long_two
+```
+
+```
+  stream_id  species  survey_year  spawner_count
+0      BEAR  chinook         2021             44
+1      BEAR  chinook         2022             51
+2      BEAR     coho         2021            310
+3      BEAR     coho         2022            288
+4      COHO  chinook         2021            190
+5      COHO  chinook         2022            205
+6      COHO     coho         2021            980
+7      COHO     coho         2022           1105
+```
+
+Now `species` is a real column, so it can become a **code column** whose values
+are defined in `metadata/codes.csv` and linked to taxon terms.
+
+## What is not checked
+
+- A primary key that you did not declare. Nothing infers one for you, and a
+  duplicate is only caught if it violates a declared key.
+- Wide tables whose column names are words, such as `coho` and `chinook`.
+- Rule 3, one kind of observation per table. That judgement is yours.
+
+## Related pages
+
+- [Package lifecycle](package-lifecycle.qmd): create, inspect, write and read a
+  package.
+- [Migrating to SDP 0.3.0](migrating-to-sdp-0-3-0.qmd): why a table-level method
+  needs a table with one kind of observation.
+- [Glossary](glossary.qmd): column roles and code lists.
