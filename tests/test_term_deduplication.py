@@ -3,6 +3,7 @@
 import pandas as pd
 import pytest
 from metasalmonpy.term_deduplication import deduplicate_proposed_terms, suggest_facet_schemes
+from metasalmonpy.validation import validate_semantics
 
 
 def test_deduplicate_empty_dataframe():
@@ -81,6 +82,52 @@ def test_deduplicate_warning_threshold():
 
     with pytest.warns(UserWarning, match='over-engineering'):
         deduplicate_proposed_terms(proposed, warn_threshold=30)
+
+
+def test_deduplicate_keeps_the_blank_parent_of_validate_semantics(tmp_path):
+    """The proposed terms of validate_semantics() have no parent (hub item B-560)."""
+    dictionary = pd.DataFrame({
+        'table_id': 't1',
+        'column_name': ['spawners_age_1', 'spawners_age_2', 'spawners_age_3', 'total_catch'],
+        'column_role': 'measurement',
+        'column_description': ['Age 1', 'Age 2', 'Age 3', 'Total catch'],
+        'term_iri': '',
+    })
+    proposed = validate_semantics(dictionary)['missing_terms']
+
+    result = deduplicate_proposed_terms(proposed)
+
+    assert result['term_label'].tolist() == ['Spawners Age 1', 'Total Catch']
+    assert result['collapsed_from'].tolist() == [3, 1]
+    assert result['suggested_parent_iri'].tolist() == ['', '']
+
+    # A list that is saved and read again has NaN where the parent was blank.
+    saved = tmp_path / 'proposed_terms.csv'
+    proposed.to_csv(saved, index=False)
+    again = deduplicate_proposed_terms(pd.read_csv(saved))
+    assert again['term_label'].tolist() == ['Spawners Age 1', 'Total Catch']
+    assert again['suggested_parent_iri'].isna().all()
+
+
+@pytest.mark.parametrize('blank', ['', None, float('nan'), pd.NA], ids=['empty', 'None', 'NaN', 'NA'])
+def test_deduplicate_accepts_each_form_of_a_blank_parent(blank):
+    """A blank parent stays blank and changes no other column (hub item B-560)."""
+    proposed = pd.DataFrame({
+        'term_label': ['Spawners Age 1', 'Spawners Age 2', 'Total Catch'],
+        'term_definition': ['Age 1', 'Age 2', 'Total catch'],
+        'term_type': 'skos_concept',
+        'suggested_parent_iri': 'http://example.org/Abundance',
+    })
+    with_parent = deduplicate_proposed_terms(proposed)
+    proposed['suggested_parent_iri'] = pd.Series([blank] * 3, dtype=object)
+
+    result = deduplicate_proposed_terms(proposed)
+
+    assert result['suggested_parent_iri'].fillna('').tolist() == ['', '']
+    pd.testing.assert_frame_equal(
+        result.drop(columns='suggested_parent_iri'),
+        with_parent.drop(columns='suggested_parent_iri'),
+    )
 
 
 def test_suggest_facet_schemes_empty():

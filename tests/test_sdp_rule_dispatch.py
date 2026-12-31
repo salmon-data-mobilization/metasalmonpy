@@ -521,6 +521,37 @@ def test_drift_is_caught_wherever_the_descriptor_repeats_the_csvs(drift, tmp_pat
     assert refusal(root, require_iris=False) is None
 
 
+@pytest.mark.parametrize(
+    "entry, columns, added",
+    [
+        ("creator", "creator", {}),
+        ("contact", "contact_name and contact_email", {}),
+        ("contact", "contact_name", {"contact_email": ""}),
+        ("contact", "contact_name, contact_email and contact_org", {"contact_org": "Data Unit"}),
+    ],
+)
+def test_a_contributor_that_differs_is_reported_with_the_columns_it_is_built_from(
+    entry, columns, added, tmp_path
+):
+    # Hub item B-528. The message named a column `contact`, which dataset.csv
+    # does not have.
+    root = conforming_package(tmp_path)
+    for field, value in added.items():
+        set_cell(root, "metadata/dataset.csv", field, value)
+    header = read_rows(root, "metadata/dataset.csv")[0]
+    assert set(columns.replace(" and ", ", ").split(", ")) <= set(header)
+
+    def change(descriptor):
+        descriptor["contributors"] = [
+            one for one in descriptor["contributors"] if one["role"] != entry
+        ]
+
+    message = warned(edit_descriptor(root, change))
+    assert (
+        f"datapackage.json contributors does not match metadata/dataset.csv {columns}." in message
+    )
+
+
 def test_a_primary_key_is_compared_as_it_is_written(tmp_path):
     # A Frictionless tool looks for a column with that exact name.
     root = set_cell(
