@@ -155,6 +155,8 @@
 
 * A second test now keeps the examples to terms that exist. The test from B-462 reads the full smn and gcdfo addresses in the README, the guides, the code and some of the data files. The new one also reads the short names, such as `gcdfo:SpawnerAbundance`, the other data files and the NuSEDS crosswalks. `data/custom-gpt-prompt.md` no longer names `gcdfo:iadoptMethod`, which is not a term.
 
+* **The small NuSEDS sample no longer calls natural spawners natural-origin fish** (hub item B-531). In `data/column_dictionary.csv`, `NATURAL_SPAWNERS_TOTAL` was described as natural-origin spawners and had the constraint `smn:NaturalOrigin`. NuSEDS counts natural spawners apart from artificial spawners such as hatchery broodstock, so the word says where a fish spawns, and not where it was born. The description says so now, and `constraint_iri` is blank. If you copied this row for your own data, check the same two cells.
+
 ## 0.6.3
 
 Joint patch with metasalmon 0.6.3. An SSSOM mapping set may record a reviewed non-match with `predicate_modifier` `Not`. A `Not` row is never read as a match, and any other `predicate_modifier` value is refused. The SDP schema pin and the vendored bundle move to `sdp-0.3.3`, so a package written with a blank `spec_version` declares `sdp-0.3.3`, and every semantic-review `packet_id` changes.
