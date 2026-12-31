@@ -46,6 +46,15 @@
 
 * **`metasalmonpy.scripts.add_exec_summary` is no longer installed.** It was a script from another project: it edited a file that this repository does not have, so importing it raised `FileNotFoundError`. Six internal helpers that nothing called went with it, and no function of the package behaves differently.
 
+* **Five names and one file that nothing used are gone.** None was exported from `metasalmonpy` itself, and no function of the package behaves differently.
+
+  - `sdp_schema.sdp_profile_uri()` and `sdp_schema.sdp_rules_uri()`: read `profile_uri` and `rules_uri` from the result of `sdp_schema.load_sdp_schema()`.
+  - `package_io.SDP_PROFILE_URL` and `package_io.SDP_RULES_URL`: the same two names in `sdp_schema` stay.
+  - `llm_review.AUTO_APPLY_ROLES`.
+  - `data/custom-gpt-prompt.md`, instructions for a Custom GPT. metasalmon no longer ships one.
+
+  The docstring of `dwc_dp_build_descriptor()` now says that `python` is ignored.
+
 * **`create_sdp()` no longer reads a number or a time of day as a date of the temporal coverage** (hub item B-606, found by a fuzz of both packages on 2026-12-30). The columns for `temporal_start` and `temporal_end` are chosen by name, and every one was read as text with `pd.to_datetime()`. The coverage now reads a date or datetime column, and a text column whose values are spelled `2001-05-06`, `05/06/2001` (month first), `2001/05/06`, `06-May-2001` or `06-May-01`, with or without a time after the date. The docstring of `create_sdp()` says so.
 
   - A number column gives no date, whatever its name. `survey_count` with 1200 and 1500 gave the years 1200 to 1500.
@@ -159,6 +168,8 @@
 * **`find_terms()` and `suggest_semantics()` say when a term is retired, and rank it last** (hub item B-507). A search for "Integrated status (3-category collapsed)" gave the retired `gcdfo:IntegratedStatusThreeCategory` with nothing to say so. Both now read `owl:deprecated` in smn and gcdfo. A retired term ranks below every current term, and its `definition` begins with `RETIRED TERM:` and gives the term that its vocabulary points to, if it points to one. Its `score` is 100 lower, so it is normally negative. No column is added. `apply_semantic_suggestions()` and `create_sdp()` do not write a retired term into a dictionary that nobody has reviewed. `write_sdp_semantic_closure()` writes the definition that the vocabulary gives, without the notice, so a retired term that has no definition is still reported as incomplete. A term that gcdfo writes as more than one node has the notice on each of its rows. metasalmon makes the same change under B-503.
 
 * **`validate_semantics()` reports the `https` form of a QUDT IRI.** QUDT names its terms with `http`, such as `http://qudt.org/vocab/unit/INDIV`. The `https` address opens the same page but is a different IRI, so a join on it finds nothing. It is a warning, also under `require_iris=True`, and the message gives the IRI to write. The starter dictionary and the examples used the `https` form and are corrected. The scheme and the host are read in any letter case. `write_eml_from_sdp()` still accepts both forms. metasalmon makes the same change (hub items B-507 and B-503).
+
+* A second test now keeps the examples to terms that exist. The test from B-462 reads the full smn and gcdfo addresses in the README, the guides, the code and some of the data files. The new one also reads the short names, such as `gcdfo:SpawnerAbundance`, the other data files and the NuSEDS crosswalks.
 
 * **`validate_semantics()` no longer proposes a parent for a new term** (hub item B-560, the metasalmonpy half of metasalmon's B-559). In `missing_terms`, each measurement column without a `term_iri` had `https://w3id.org/smn/TargetOrLimitRateOrAbundance` as its `suggested_parent_iri`, whatever the column measured, a water temperature included. A parent is a decision about meaning, and the owner of the ontology makes it. `suggested_parent_iri` is now blank in each row. The column keeps its place, and `deduplicate_proposed_terms()` keeps the blank value.
 
