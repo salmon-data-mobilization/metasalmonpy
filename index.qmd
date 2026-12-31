@@ -61,9 +61,17 @@ flowchart LR
 | Create a package from raw tables | [Get started](getting-started.qmd) | `create_sdp()` |
 | Control inference and package assembly | [Package lifecycle](guides/package-lifecycle.qmd) | `infer_salmon_datapackage_artifacts()`, `write_salmon_datapackage()` |
 | Decide ontology IRIs and fill in metadata | [Semantic review](guides/semantic-review.qmd) | `review_semantics()`, `accept_suggestion()`, `apply_sdp_semantics()`, `review_metadata()`, `set_sdp_*()` |
+| Reshape a wide table before packaging | [Tidy data](guides/tidy-data.qmd) | `set_sdp_table()`, `validate_salmon_datapackage()` |
 | Record missing ontology concepts | [Term requests](guides/term-requests.qmd) | `detect_semantic_term_gaps()`, `render_ontology_term_request()` |
 | Validate and export EDH metadata | [EDH and validation](guides/edh-validation.qmd) | `validate_salmon_datapackage()`, `write_edh_xml_from_sdp()` |
+| Write EML and deposit in KNB | [Publishing to EML and KNB](guides/publishing-eml-knb.qmd) | `write_sdp_semantic_closure()`, `write_eml_from_sdp()`, `publish_sdp_to_knb()` |
+| Move a package made for sdp-0.2.0 | [Migrating to SDP 0.3.0](guides/migrating-to-sdp-0-3-0.qmd) | `migrate_sdp_methods()` |
 | Look up function signatures | [API reference](reference/index.qmd) | All exported functions |
 
 LLM review is strictly opt-in. Supplying context files or context text does not
-enable a provider call; `llm_assess=True` is always required.
+enable a provider call; `llm_assess=True` is always required. That in-package
+call is deprecated and is removed in 0.7.0: a model's judgement now comes from
+[your own harness](guides/semantic-review.qmd#have-your-own-harness-judge-the-shortlists).
+
+This site describes the `main` branch, which can be ahead of the release that
+[Get started](getting-started.qmd) installs first.

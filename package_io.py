@@ -32,6 +32,7 @@ from .metadata import (
     infer_dataset_metadata_from_resources,
     infer_table_metadata_from_resources,
     is_review_placeholder,
+    is_text_like_field_name,
     normalize_codes,
     normalize_dataset_meta,
     normalize_dictionary,
@@ -186,11 +187,6 @@ def _meta_scalar_present(value) -> bool:
     if rendered is None:
         return False
     return bool(str(rendered).strip())
-
-
-def _csv_value(value):
-    cleaned = _clean(value)
-    return "" if cleaned is None else cleaned
 
 
 def _metadata_csv_bytes(df: pd.DataFrame) -> bytes:
@@ -1036,12 +1032,7 @@ def _is_semantic_code_candidate(column_name: str, series: pd.Series) -> bool:
         or isinstance(series.dtype, pd.CategoricalDtype)
     ):
         return False
-    if re.search(
-        r"comment|note|remark|description|details?|memo|narrative|summary|"
-        r"reason|explanation|text",
-        str(column_name),
-        flags=re.I,
-    ):
+    if is_text_like_field_name(column_name):
         return False
     values = series.dropna().astype(str).str.strip()
     values = values[values != ""]
@@ -3088,6 +3079,21 @@ def create_sdp(
     rewrite. Pass ``prune=True`` (which requires ``overwrite=True``) to delete
     everything else, after the new package is in place. See
     :func:`write_salmon_datapackage`.
+
+    The temporal coverage written to ``metadata/dataset.csv``
+    (``temporal_start`` and ``temporal_end``) is inferred from the columns
+    whose name suggests a date or a time, leaving out administrative dates
+    such as ``process_date``. A date or datetime column contributes its dates.
+    A text column contributes the values spelled ``2001-05-06``,
+    ``05/06/2001`` (month first), ``2001/05/06``, ``06-May-2001`` or
+    ``06-May-01``, with or without a time after the date; a day-first
+    ``25/12/2001`` is not read, because ``03/04/2001`` could not be told from a
+    month-first date. A table with no date to read falls back on its year
+    columns: 1 January of the earliest year to 31 December of the latest. A
+    year column has a name that says year (``year``, ``brood_year``,
+    ``RETURN_YR``), values that are all whole numbers from 1800 to 2500, and
+    the role ``temporal``. Any other column of numbers contributes nothing.
+    Correct the two fields with :func:`set_sdp_dataset`.
 
     Returns
     -------
