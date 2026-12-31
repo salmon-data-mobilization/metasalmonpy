@@ -219,7 +219,7 @@ def test_bundled_demos_separate_abundance_semantics_from_the_counting_unit():
         row for row in rows if row["column_name"] == "NATURAL_SPAWNERS_TOTAL"
     ]
     assert len(spawners) == 1
-    assert spawners[0]["unit_iri"] == "https://qudt.org/vocab/unit/INDIV"
+    assert spawners[0]["unit_iri"] == "http://qudt.org/vocab/unit/INDIV"
     assert spawners[0]["unit_label"] == "Individual"
     assert spawners[0]["property_iri"] == "https://w3id.org/smn/Abundance"
     assert not [row for row in rows if "NumberOfOrganisms" in row["property_iri"]]
