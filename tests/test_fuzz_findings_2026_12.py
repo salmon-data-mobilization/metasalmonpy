@@ -10,6 +10,8 @@ defect had an R half.
 
 * B-606: temporal coverage read numbers and times of day as dates, and a
   negative number stopped ``create_sdp()`` (metasalmon: B-607).
+* B-622: a column of year numbers sets the start and the end date of a table
+  that has no date, by Brett's ruling of 2026-12-30 (metasalmon: B-615).
 * B-608: a nullable ``Float64`` column holding ``pd.NA`` stopped
   ``create_sdp()``.
 * B-609: ``apply_salmon_dictionary()`` asked Python whether a value is truthy
@@ -77,14 +79,10 @@ def test_a_negative_number_in_a_column_named_like_a_date_does_not_stop_create_sd
         ("survey_count", [1200, 1500]),
         ("survey_area_m2", [1200.5, 1500.25]),
         ("yearly_catch", [1500, 2100]),
-        # A year number is a number too. Before this it was 1 January of that
-        # year here and nothing in metasalmon; now it is nothing in both.
-        ("year", [1999, 2001]),
         ("survey", [True, False]),
-        ("brood_year", pd.array([1999, None], dtype="Int64")),
     ],
 )
-def test_a_number_column_gives_no_temporal_coverage(name, values):
+def test_a_number_column_gives_no_date(name, values):
     assert _coverage(pd.DataFrame({name: values})) == (None, None)
 
 
@@ -175,6 +173,60 @@ def test_a_datetime_outside_the_calendar_is_left_out():
         np.array(["-0110-01-01T00:00:00", "2001-01-02T00:00:00"], dtype="datetime64[s]")
     )
     assert _parse_dates(column) == [dt.date(2001, 1, 2)]
+
+
+# ---------------------------------------------------------------------------
+# B-622. A column of year numbers can set the start and the end date
+# ---------------------------------------------------------------------------
+
+
+def _year_coverage(name, values=(1990, 2010)) -> tuple:
+    return _coverage(pd.DataFrame({name: list(values)}))
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["year", "Year", "BROOD_YEAR", "brood_yr", "broodYear", "broodyear", "RETURN_YR", "years"],
+)
+def test_a_year_column_gives_the_first_day_of_its_first_year_and_the_last_of_its_last(name):
+    # Brett, 2026-12-30: "a column of year numbers can set start and end date."
+    assert _year_coverage(name) == ("1990-01-01", "2010-12-31")
+
+
+def test_year_numbers_held_as_floats_text_or_nullable_integers_count():
+    assert _year_coverage("year", [1999.0, None, 2001.0]) == ("1999-01-01", "2001-12-31")
+    assert _year_coverage("year", ["1999", "2001"]) == ("1999-01-01", "2001-12-31")
+    nullable = pd.DataFrame({"brood_year": pd.array([1999, None, 2003], dtype="Int64")})
+    assert _coverage(nullable) == ("1999-01-01", "2003-12-31")
+
+
+@pytest.mark.parametrize(
+    "name",
+    # The name does not say year, says more than year, or is administrative.
+    ["BY", "yearly_catch", "catch", "survey_count", "year_id", "process_year", "elevation_m"],
+)
+def test_a_column_that_only_looks_like_years_gives_no_temporal_coverage(name):
+    assert _year_coverage(name) == (None, None)
+
+
+def test_a_year_column_whose_values_are_not_all_years_gives_no_coverage():
+    assert _year_coverage("year", [1700, 2001]) == (None, None)
+    assert _year_coverage("year", [1999.5, 2001]) == (None, None)
+    assert _year_coverage("year", [None, None]) == (None, None)
+
+
+def test_a_table_with_a_date_keeps_the_coverage_of_its_dates():
+    # A year column beside dates can be a brood year that reaches outside them.
+    frame = pd.DataFrame({"year": [1990, 2010], "obs_date": ["2001-05-06", "2003-01-02"]})
+    assert _coverage(frame) == ("2001-05-06", "2003-01-02")
+    # The fall-back is for each table: a second table with only years counts.
+    meta = infer_dataset_metadata_from_resources(
+        {"a": pd.DataFrame({"year": [1990, 2010]}), "b": frame[["obs_date"]]}, "d"
+    )
+    assert (meta["temporal_start"].iloc[0], meta["temporal_end"].iloc[0]) == (
+        "1990-01-01",
+        "2010-12-31",
+    )
 
 
 # ---------------------------------------------------------------------------

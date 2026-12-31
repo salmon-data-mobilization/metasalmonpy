@@ -936,7 +936,8 @@ def _parse_dates(series: pd.Series) -> list:
     ``survey``, ``time`` or ``year`` was read as text, so a count of 1200 made
     the coverage start in the year 1200, a time of day gave the day of the
     run, and a negative number stopped ``create_sdp()`` with ``year -110 is
-    out of range``. metasalmon reads the same values (B-607).
+    out of range``. metasalmon reads the same values (B-607). A column of year
+    numbers is read by :func:`_year_column_dates`, for a table with no date.
     """
     present = pd.Series(series).dropna()
     dtype = present.dtype
@@ -958,6 +959,47 @@ def _parse_dates(series: pd.Series) -> list:
             if found is not None:
                 dates.append(found)
     return dates
+
+
+def _year_column_dates(name, series: pd.Series) -> list:
+    """The first and last day of the years in a column of year numbers.
+
+    Brett ruled on 2026-12-30 that a column of year numbers can set the start
+    and the end of the temporal coverage (hub item B-615). A year column meets
+    three tests, the same three in metasalmon:
+
+    * its name says year: a word of it is ``year``, ``years``, ``yr`` or
+      ``yrs``, or ends in ``year``, as in ``brood_year``, ``RETURN_YR`` and
+      ``broodyear``. ``yearly_catch`` does not say year;
+    * every present value is year-shaped, a whole number from 1800 to 2500;
+    * ``infer_column_role()`` types it ``temporal``, which leaves out an
+      identifier such as ``year_id``.
+
+    The earliest year gives its 1 January and the latest its 31 December,
+    because a year of data runs to the end of that year. An administrative
+    column such as ``process_year`` gives nothing, as an administrative date
+    gives nothing.
+    """
+    # Deferred: ``dictionary`` imports this module.
+    from .dictionary import (
+        _name_tokens,
+        _name_words,
+        _values_look_yearish,
+        infer_column_role,
+    )
+
+    if _is_administrative_date_column(name):
+        return []
+    words = _name_words(_name_tokens(name))
+    if not any(word in ("year", "years", "yr", "yrs") or word.endswith("year") for word in words):
+        return []
+    series = pd.Series(series)
+    if pd.api.types.is_datetime64_any_dtype(series.dtype):
+        return []
+    if not _values_look_yearish(series) or infer_column_role(str(name), series) != "temporal":
+        return []
+    years = [int(float(str(value).strip())) for value in series.dropna() if str(value).strip()]
+    return [_dt.date(min(years), 1, 1), _dt.date(max(years), 12, 31)]
 
 
 # The words that make a date column administrative: it records when a row was
@@ -1097,6 +1139,7 @@ def infer_dataset_metadata_from_resources(resources: Mapping[str, pd.DataFrame],
     for df in resources.values():
         names = [str(col) for col in df.columns]
         keywords.extend(re.sub(r"_", " ", name).strip() for name in names)
+        table_dates = []
         for col in names:
             lower = col.lower()
             # Temporal coverage is when the data were observed, so a date that
@@ -1108,11 +1151,19 @@ def infer_dataset_metadata_from_resources(resources: Mapping[str, pd.DataFrame],
             if re.search(
                 r"date|time|timestamp|dtt|obsdate|survey|year", lower
             ) and not _is_administrative_date_column(col):
-                dates.extend(_parse_dates(df[col]))
+                table_dates.extend(_parse_dates(df[col]))
             if re.search(r"(^|_)lat(itude)?($|_)", lower):
                 lat_values.extend(pd.to_numeric(df[col], errors="coerce").dropna().tolist())
             if re.search(r"(^|_)lon|(^|_)long(itude)?($|_)", lower):
                 lon_values.extend(pd.to_numeric(df[col], errors="coerce").dropna().tolist())
+        if not table_dates:
+            # A table with no date to read falls back on its year columns
+            # (B-615). Dates come first where there are any: they say when the
+            # observations were made, and a year column beside them may be a
+            # brood year or a return year that reaches outside them.
+            for col in names:
+                table_dates.extend(_year_column_dates(col, df[col]))
+        dates.extend(table_dates)
 
     temporal_start = min(dates).isoformat() if dates else pd.NA
     temporal_end = max(dates).isoformat() if dates else pd.NA

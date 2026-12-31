@@ -18,13 +18,13 @@
 
 * **`create_sdp()` no longer reads a number or a time of day as a date of the temporal coverage** (hub item B-606, found by a fuzz of both packages on 2026-12-30). The columns for `temporal_start` and `temporal_end` are chosen by name, and every one was read as text with `pd.to_datetime()`. The coverage now reads a date or datetime column, and a text column whose values are spelled `2001-05-06`, `05/06/2001` (month first), `2001/05/06`, `06-May-2001` or `06-May-01`, with or without a time after the date. The docstring of `create_sdp()` says so.
 
-  - A number column gives no coverage, whatever its name. `survey_count` with 1200 and 1500 gave the years 1200 to 1500.
+  - A number column gives no date, whatever its name. `survey_count` with 1200 and 1500 gave the years 1200 to 1500.
   - A negative number in such a column stopped `create_sdp()` with "year -110 is out of range". So did text with two UTC offsets, with "Mixed timezones detected".
   - A time of day such as "12:30" gave the day on which the package was built. It gives nothing.
   - A day-first date such as "25/12/2001" gives no coverage, because `03/04/2001` could not be told from a month-first date. Other spellings that pandas can read, such as "May 6, 2001", give none either.
-  - **A table whose only time column is a year number now gets no coverage** (hub item B-615). It got 1 January of the first and last year, and nothing in metasalmon. Set the two fields with `set_sdp_dataset()`.
+  - **A table whose only time column is a year number gets 1 January of its earliest year to 31 December of its latest** (hub item B-622, ruled by Brett on 2026-12-30). It got 1 January of both years. A year column has a name that says year (`year`, `brood_year`, `RETURN_YR`, `broodyear`), values that are all whole numbers from 1800 to 2500, and the role `temporal`. `yearly_catch`, `year_id` and `process_year` give nothing. A table that has a date keeps the coverage of its dates, where a year column beside the dates used to widen it.
 
-  metasalmon makes the same change under B-607, where a date held as text gave no coverage at all.
+  metasalmon makes the same changes under B-607 and B-615, where a date held as text and a year column gave no coverage at all.
 
 * **`create_sdp()` writes a nullable float column that holds a missing value** (hub item B-608). A `Float64` or `Float32` column with `pd.NA`, which `DataFrame.convert_dtypes()` makes, stopped it with "boolean value of NA is ambiguous".
 
