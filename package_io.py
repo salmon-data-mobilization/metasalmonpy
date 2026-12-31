@@ -23,6 +23,7 @@ except ImportError as exc:  # pragma: no cover - import guard
 from .atomic_io import atomic_write
 from .dictionary import infer_dictionary, validate_dictionary
 from .metadata import (
+    EXTRA_CELLS_LEFT_OUT,
     csv_na_token,
     ensure_resource_mapping,
     fill_review_placeholders_dataset_meta,
@@ -875,8 +876,9 @@ def _warn_pruning_recorded_decisions(target: Path, writes) -> None:
     decisions = []
     if suggestions_path.is_file() and suggestions_path not in writes:
         try:
-            # A byte that is not UTF-8 is no reason to delete a decision without a word.
-            rows = read_sdp_csv(suggestions_path, utf8_columns=())
+            # A byte that is not UTF-8, or a row with more cells than the header, is no
+            # reason to delete a decision without a word.
+            rows = read_sdp_csv(suggestions_path, utf8_columns=(), **EXTRA_CELLS_LEFT_OUT)
         except Exception:
             rows = pd.DataFrame()
         if "decision" in rows.columns:
@@ -2306,6 +2308,11 @@ def read_salmon_datapackage(path: str) -> Dict[str, object]:
 
     A file that is not UTF-8 stops the read with :class:`InvalidUTF8Error`, which names
     the file and the first such cell. Save the file as UTF-8, then read the package again.
+
+    In a CSV file with a row that has more cells than the header, the cells that have no
+    column are left out where all of them are empty, such as after a comma at the end of
+    each row. Where one has a value, the read stops, and the error names the file, the row
+    and the value.
     """
     target = Path(path)
     if not target.exists():
@@ -2516,8 +2523,6 @@ def _one_column_rows(first: pd.DataFrame, file_path: Path) -> pd.DataFrame:
     """
     if (
         len(first.columns) != 1
-        # With an index that pandas took from the file, a row has more than one field.
-        or not isinstance(first.index, pd.RangeIndex)
         or _one_line_per_row(file_path, len(first))
     ):
         return first
