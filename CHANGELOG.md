@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+* **`suggest_semantics()` searches for the term of a measurement column by its definition and by its name** (hub item B-602). It used only the definition where there was one, so `exploitation_rate` with the definition "Proportion of the run that was caught" did not find the exploitation rate. It now searches for the label too, or for the name where there is no label, and keeps the best matches of both within `max_per_role`. This is for `term_iri`; the other fields are searched as before.
+
+  - The `retrieval_query` of a suggestion says which search found it. `search_query` is still the query that the definition gives, and the `target_query_basis` of such a column is `definition_and_name`.
+  - `write_semantic_review_packet()` does the same.
+  - This sends one more search for each such column, so twice as many for `term_iri`. There is no second search where the name gives the same query as the definition.
+  - A match for the name counts only when its label has a word of the name, singular or plural. So `esc` does not bring in "Escapement", and a short name such as `fl` changes nothing.
+  - On two sets of test columns, with smn and gcdfo only, the right term came first for 21 of 37, where it came first for 8, and for 19 of 28, where it came first for 7. The columns were written for the test, so this is a guide.
+  - A name that is one common word can still displace the right term. `rate`, with the definition "Ocean mortality rate", now gives "Exploitation rate" first (hub item B-605).
+
+  metasalmon makes the same change under B-601.
+
 * **`suggest_semantics()` searches a controlled column for what the column is, as metasalmon does** (hub item B-598). This covers categorical columns and the attribute columns that name a species, a stock, a place, a life stage and the like. Each was searched with its whole description, always as a `variable`. So on a new package, `create_sdp()` searched for the text "MISSING DESCRIPTION: define what 'sex' means in table ...", and a species column could only find variables.
 
   - A placeholder text (`MISSING DESCRIPTION`, `MISSING METADATA` or `REVIEW REQUIRED`) is never the query. The label or the column name is.

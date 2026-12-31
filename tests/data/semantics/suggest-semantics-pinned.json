@@ -1,13 +1,24 @@
 {
   "provenance": {
-    "captured_from": "metasalmonpy on the B-598 branch, whose controlled columns take metasalmon's queries and roles, on top of the capture made under B-441",
-    "how": "tests/test_semantic_retrieval.py::run_pinned_cases() as the commit adding this capture defines it, through the conftest binding: five configurations, of which rule-shapes-top3 and rule-shapes-top0 were added under B-382. The first three are byte-identical to the capture taken on main @ ba1b54a, before the retrieval loop was extracted (hub B-363). Re-captured under B-327: the one change from the B-382 capture is that the suggestions no longer carry a unit_label column, which the retriever used to copy from the target; the search calls, the targets and every other suggestion column and value are unchanged. Re-captured under B-441: the one change from the B-327 capture is that mean_weight, whose description names a weight of sampled fish, is no longer searched as a count, so its term_iri and property_iri targets search the description ('Mean weight of sampled fish in grams') where they searched 'count', in every configuration. metasalmon moved the same two queries the same way under B-440 (measured on this dictionary at cf4cc4c and 8a410e1). Those two targets' suggestions follow from their new queries; every other search call, target and suggestion row, the suggestion columns and the row counts are unchanged. Re-captured under B-598: life_stage is searched as constraint 'salmon life stage', species_code as entity 'species', and the attribute site_name, which was not searched, as entity 'site'; nothing else in the capture changed"
+    "captured_from": "metasalmonpy on the B-602 branch, which searches a described measurement column by its definition and by its name, on top of the capture made under B-598",
+    "how": "tests/test_semantic_retrieval.py::run_pinned_cases() as the commit adding this capture defines it, through the conftest binding: five configurations, of which rule-shapes-top3 and rule-shapes-top0 were added under B-382. The first three are byte-identical to the capture taken on main @ ba1b54a, before the retrieval loop was extracted (hub B-363). Re-captured under B-327: the one change from the B-382 capture is that the suggestions no longer carry a unit_label column, which the retriever used to copy from the target; the search calls, the targets and every other suggestion column and value are unchanged. Re-captured under B-441: the one change from the B-327 capture is that mean_weight, whose description names a weight of sampled fish, is no longer searched as a count, so its term_iri and property_iri targets search the description ('Mean weight of sampled fish in grams') where they searched 'count', in every configuration. metasalmon moved the same two queries the same way under B-440 (measured on this dictionary at cf4cc4c and 8a410e1). Those two targets' suggestions follow from their new queries; every other search call, target and suggestion row, the suggestion columns and the row counts are unchanged. Re-captured under B-598: life_stage is searched as constraint 'salmon life stage', species_code as entity 'species', and the attribute site_name, which was not searched, as entity 'site'; nothing else in the capture changed. Re-captured under B-602: the term of a described measurement column has a second search, for its name, and its target_query_basis is definition_and_name. No candidate changed, because no label here has a word of a column's name"
   },
   "cases": {
     "role-defaults-top3": {
       "search_calls": [
         [
           "Fork length in millimetres measured using callipers",
+          "variable",
+          [
+            "smn",
+            "gcdfo",
+            "nvs",
+            "ols",
+            "zooma"
+          ]
+        ],
+        [
+          "fork length",
           "variable",
           [
             "smn",
@@ -71,6 +82,17 @@
           ]
         ],
         [
+          "mean weight",
+          "variable",
+          [
+            "smn",
+            "gcdfo",
+            "nvs",
+            "ols",
+            "zooma"
+          ]
+        ],
+        [
           "Mean weight of sampled fish in grams",
           "property",
           [
@@ -122,6 +144,17 @@
         ],
         [
           "Water temperature at the site",
+          "variable",
+          [
+            "smn",
+            "gcdfo",
+            "nvs",
+            "ols",
+            "zooma"
+          ]
+        ],
+        [
+          "water temperature",
           "variable",
           [
             "smn",
@@ -337,7 +370,7 @@
             "target_label": "Fork length",
             "target_description": "Fork length in millimetres measured using callipers.",
             "search_query": "Fork length in millimetres measured using callipers",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Fork length in millimetres measured using callipers",
             "column_label": "Fork length",
             "column_description": "Fork length in millimetres measured using callipers.",
@@ -447,7 +480,7 @@
             "target_label": "Mean weight",
             "target_description": "Mean weight of sampled fish in grams.",
             "search_query": "Mean weight of sampled fish in grams",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Mean weight of sampled fish in grams",
             "column_label": "Mean weight",
             "column_description": "Mean weight of sampled fish in grams.",
@@ -579,7 +612,7 @@
             "target_label": "Water temperature",
             "target_description": "Water temperature at the site.",
             "search_query": "Water temperature at the site",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Water temperature at the site",
             "column_label": "Water temperature",
             "column_description": "Water temperature at the site.",
@@ -991,7 +1024,7 @@
             "retrieval_query": "Fork length in millimetres measured using callipers",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Fork length in millimetres measured using callipers",
             "collision_roles": "variable",
             "role_collision": false,
@@ -1029,7 +1062,7 @@
             "retrieval_query": "Fork length in millimetres measured using callipers",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Fork length in millimetres measured using callipers",
             "collision_roles": "property|variable",
             "role_collision": true,
@@ -1067,7 +1100,7 @@
             "retrieval_query": "Fork length in millimetres measured using callipers",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Fork length in millimetres measured using callipers",
             "collision_roles": "variable",
             "role_collision": false,
@@ -1561,7 +1594,7 @@
             "retrieval_query": "Mean weight of sampled fish in grams",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Mean weight of sampled fish in grams",
             "collision_roles": "variable",
             "role_collision": false,
@@ -1599,7 +1632,7 @@
             "retrieval_query": "Mean weight of sampled fish in grams",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Mean weight of sampled fish in grams",
             "collision_roles": "property|variable",
             "role_collision": true,
@@ -1637,7 +1670,7 @@
             "retrieval_query": "Mean weight of sampled fish in grams",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Mean weight of sampled fish in grams",
             "collision_roles": "variable",
             "role_collision": false,
@@ -2245,7 +2278,7 @@
             "retrieval_query": "Water temperature at the site",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Water temperature at the site",
             "collision_roles": "variable",
             "role_collision": false,
@@ -2283,7 +2316,7 @@
             "retrieval_query": "Water temperature at the site",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Water temperature at the site",
             "collision_roles": "property|variable",
             "role_collision": true,
@@ -2321,7 +2354,7 @@
             "retrieval_query": "Water temperature at the site",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Water temperature at the site",
             "collision_roles": "variable",
             "role_collision": false,
@@ -4051,6 +4084,14 @@
           ]
         ],
         [
+          "fork length",
+          "variable",
+          [
+            "smn",
+            "gcdfo"
+          ]
+        ],
+        [
           "Fork length in millimetres measured using callipers",
           "property",
           [
@@ -4084,6 +4125,14 @@
         ],
         [
           "Mean weight of sampled fish in grams",
+          "variable",
+          [
+            "smn",
+            "gcdfo"
+          ]
+        ],
+        [
+          "mean weight",
           "variable",
           [
             "smn",
@@ -4132,6 +4181,14 @@
         ],
         [
           "Water temperature at the site",
+          "variable",
+          [
+            "smn",
+            "gcdfo"
+          ]
+        ],
+        [
+          "water temperature",
           "variable",
           [
             "smn",
@@ -4297,7 +4354,7 @@
             "target_label": "Fork length",
             "target_description": "Fork length in millimetres measured using callipers.",
             "search_query": "Fork length in millimetres measured using callipers",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Fork length in millimetres measured using callipers",
             "column_label": "Fork length",
             "column_description": "Fork length in millimetres measured using callipers.",
@@ -4407,7 +4464,7 @@
             "target_label": "Mean weight",
             "target_description": "Mean weight of sampled fish in grams.",
             "search_query": "Mean weight of sampled fish in grams",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Mean weight of sampled fish in grams",
             "column_label": "Mean weight",
             "column_description": "Mean weight of sampled fish in grams.",
@@ -4539,7 +4596,7 @@
             "target_label": "Water temperature",
             "target_description": "Water temperature at the site.",
             "search_query": "Water temperature at the site",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Water temperature at the site",
             "column_label": "Water temperature",
             "column_description": "Water temperature at the site.",
@@ -4951,7 +5008,7 @@
             "retrieval_query": "Fork length in millimetres measured using callipers",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Fork length in millimetres measured using callipers",
             "collision_roles": "property|variable",
             "role_collision": true,
@@ -4989,7 +5046,7 @@
             "retrieval_query": "Fork length in millimetres measured using callipers",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Fork length in millimetres measured using callipers",
             "collision_roles": "variable",
             "role_collision": false,
@@ -5331,7 +5388,7 @@
             "retrieval_query": "Mean weight of sampled fish in grams",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Mean weight of sampled fish in grams",
             "collision_roles": "property|variable",
             "role_collision": true,
@@ -5369,7 +5426,7 @@
             "retrieval_query": "Mean weight of sampled fish in grams",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Mean weight of sampled fish in grams",
             "collision_roles": "variable",
             "role_collision": false,
@@ -5787,7 +5844,7 @@
             "retrieval_query": "Water temperature at the site",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Water temperature at the site",
             "collision_roles": "property|variable",
             "role_collision": true,
@@ -5825,7 +5882,7 @@
             "retrieval_query": "Water temperature at the site",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Water temperature at the site",
             "collision_roles": "variable",
             "role_collision": false,
@@ -6988,6 +7045,17 @@
           ]
         ],
         [
+          "fork length",
+          "variable",
+          [
+            "smn",
+            "gcdfo",
+            "nvs",
+            "ols",
+            "zooma"
+          ]
+        ],
+        [
           "Fork length in millimetres measured using callipers",
           "property",
           [
@@ -7031,6 +7099,17 @@
         ],
         [
           "Mean weight of sampled fish in grams",
+          "variable",
+          [
+            "smn",
+            "gcdfo",
+            "nvs",
+            "ols",
+            "zooma"
+          ]
+        ],
+        [
+          "mean weight",
           "variable",
           [
             "smn",
@@ -7092,6 +7171,17 @@
         ],
         [
           "Water temperature at the site",
+          "variable",
+          [
+            "smn",
+            "gcdfo",
+            "nvs",
+            "ols",
+            "zooma"
+          ]
+        ],
+        [
+          "water temperature",
           "variable",
           [
             "smn",
@@ -7307,7 +7397,7 @@
             "target_label": "Fork length",
             "target_description": "Fork length in millimetres measured using callipers.",
             "search_query": "Fork length in millimetres measured using callipers",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Fork length in millimetres measured using callipers",
             "column_label": "Fork length",
             "column_description": "Fork length in millimetres measured using callipers.",
@@ -7417,7 +7507,7 @@
             "target_label": "Mean weight",
             "target_description": "Mean weight of sampled fish in grams.",
             "search_query": "Mean weight of sampled fish in grams",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Mean weight of sampled fish in grams",
             "column_label": "Mean weight",
             "column_description": "Mean weight of sampled fish in grams.",
@@ -7549,7 +7639,7 @@
             "target_label": "Water temperature",
             "target_description": "Water temperature at the site.",
             "search_query": "Water temperature at the site",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Water temperature at the site",
             "column_label": "Water temperature",
             "column_description": "Water temperature at the site.",
@@ -7959,7 +8049,7 @@
             "retrieval_query": "Fork length in millimetres measured using callipers",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Fork length in millimetres measured using callipers",
             "collision_roles": "variable",
             "role_collision": false,
@@ -7996,7 +8086,7 @@
             "retrieval_query": "Fork length in millimetres measured using callipers",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Fork length in millimetres measured using callipers",
             "collision_roles": "property|variable",
             "role_collision": true,
@@ -8033,7 +8123,7 @@
             "retrieval_query": "Fork length in millimetres measured using callipers",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Fork length in millimetres measured using callipers",
             "collision_roles": "variable",
             "role_collision": false,
@@ -8514,7 +8604,7 @@
             "retrieval_query": "Mean weight of sampled fish in grams",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Mean weight of sampled fish in grams",
             "collision_roles": "variable",
             "role_collision": false,
@@ -8551,7 +8641,7 @@
             "retrieval_query": "Mean weight of sampled fish in grams",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Mean weight of sampled fish in grams",
             "collision_roles": "property|variable",
             "role_collision": true,
@@ -8588,7 +8678,7 @@
             "retrieval_query": "Mean weight of sampled fish in grams",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Mean weight of sampled fish in grams",
             "collision_roles": "variable",
             "role_collision": false,
@@ -9180,7 +9270,7 @@
             "retrieval_query": "Water temperature at the site",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Water temperature at the site",
             "collision_roles": "variable",
             "role_collision": false,
@@ -9217,7 +9307,7 @@
             "retrieval_query": "Water temperature at the site",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Water temperature at the site",
             "collision_roles": "property|variable",
             "role_collision": true,
@@ -9254,7 +9344,7 @@
             "retrieval_query": "Water temperature at the site",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Water temperature at the site",
             "collision_roles": "variable",
             "role_collision": false,
@@ -10942,6 +11032,17 @@
           ]
         ],
         [
+          "fork length",
+          "variable",
+          [
+            "smn",
+            "gcdfo",
+            "nvs",
+            "ols",
+            "zooma"
+          ]
+        ],
+        [
           "Fork length in millimetres measured using callipers",
           "property",
           [
@@ -10985,6 +11086,17 @@
         ],
         [
           "Mean weight of sampled fish in grams",
+          "variable",
+          [
+            "smn",
+            "gcdfo",
+            "nvs",
+            "ols",
+            "zooma"
+          ]
+        ],
+        [
+          "mean weight",
           "variable",
           [
             "smn",
@@ -11046,6 +11158,17 @@
         ],
         [
           "Water temperature at the site",
+          "variable",
+          [
+            "smn",
+            "gcdfo",
+            "nvs",
+            "ols",
+            "zooma"
+          ]
+        ],
+        [
+          "water temperature",
           "variable",
           [
             "smn",
@@ -11261,7 +11384,7 @@
             "target_label": "Fork length",
             "target_description": "Fork length in millimetres measured using callipers.",
             "search_query": "Fork length in millimetres measured using callipers",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Fork length in millimetres measured using callipers",
             "column_label": "Fork length",
             "column_description": "Fork length in millimetres measured using callipers.",
@@ -11371,7 +11494,7 @@
             "target_label": "Mean weight",
             "target_description": "Mean weight of sampled fish in grams.",
             "search_query": "Mean weight of sampled fish in grams",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Mean weight of sampled fish in grams",
             "column_label": "Mean weight",
             "column_description": "Mean weight of sampled fish in grams.",
@@ -11503,7 +11626,7 @@
             "target_label": "Water temperature",
             "target_description": "Water temperature at the site.",
             "search_query": "Water temperature at the site",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Water temperature at the site",
             "column_label": "Water temperature",
             "column_description": "Water temperature at the site.",
@@ -11915,7 +12038,7 @@
             "retrieval_query": "Fork length in millimetres measured using callipers",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Fork length in millimetres measured using callipers",
             "collision_roles": "variable",
             "role_collision": false,
@@ -11953,7 +12076,7 @@
             "retrieval_query": "Fork length in millimetres measured using callipers",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Fork length in millimetres measured using callipers",
             "collision_roles": "variable",
             "role_collision": false,
@@ -11991,7 +12114,7 @@
             "retrieval_query": "Fork length in millimetres measured using callipers",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Fork length in millimetres measured using callipers",
             "collision_roles": "variable",
             "role_collision": false,
@@ -12485,7 +12608,7 @@
             "retrieval_query": "Mean weight of sampled fish in grams",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Mean weight of sampled fish in grams",
             "collision_roles": "variable",
             "role_collision": false,
@@ -12523,7 +12646,7 @@
             "retrieval_query": "Mean weight of sampled fish in grams",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Mean weight of sampled fish in grams",
             "collision_roles": "variable",
             "role_collision": false,
@@ -12561,7 +12684,7 @@
             "retrieval_query": "Mean weight of sampled fish in grams",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Mean weight of sampled fish in grams",
             "collision_roles": "variable",
             "role_collision": false,
@@ -13169,7 +13292,7 @@
             "retrieval_query": "Water temperature at the site",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Water temperature at the site",
             "collision_roles": "variable",
             "role_collision": false,
@@ -13207,7 +13330,7 @@
             "retrieval_query": "Water temperature at the site",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Water temperature at the site",
             "collision_roles": "variable",
             "role_collision": false,
@@ -13245,7 +13368,7 @@
             "retrieval_query": "Water temperature at the site",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Water temperature at the site",
             "collision_roles": "variable",
             "role_collision": false,
@@ -14978,6 +15101,17 @@
           ]
         ],
         [
+          "fork length",
+          "variable",
+          [
+            "smn",
+            "gcdfo",
+            "nvs",
+            "ols",
+            "zooma"
+          ]
+        ],
+        [
           "Fork length in millimetres measured using callipers",
           "property",
           [
@@ -15021,6 +15155,17 @@
         ],
         [
           "Mean weight of sampled fish in grams",
+          "variable",
+          [
+            "smn",
+            "gcdfo",
+            "nvs",
+            "ols",
+            "zooma"
+          ]
+        ],
+        [
+          "mean weight",
           "variable",
           [
             "smn",
@@ -15082,6 +15227,17 @@
         ],
         [
           "Water temperature at the site",
+          "variable",
+          [
+            "smn",
+            "gcdfo",
+            "nvs",
+            "ols",
+            "zooma"
+          ]
+        ],
+        [
+          "water temperature",
           "variable",
           [
             "smn",
@@ -15297,7 +15453,7 @@
             "target_label": "Fork length",
             "target_description": "Fork length in millimetres measured using callipers.",
             "search_query": "Fork length in millimetres measured using callipers",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Fork length in millimetres measured using callipers",
             "column_label": "Fork length",
             "column_description": "Fork length in millimetres measured using callipers.",
@@ -15407,7 +15563,7 @@
             "target_label": "Mean weight",
             "target_description": "Mean weight of sampled fish in grams.",
             "search_query": "Mean weight of sampled fish in grams",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Mean weight of sampled fish in grams",
             "column_label": "Mean weight",
             "column_description": "Mean weight of sampled fish in grams.",
@@ -15539,7 +15695,7 @@
             "target_label": "Water temperature",
             "target_description": "Water temperature at the site.",
             "search_query": "Water temperature at the site",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Water temperature at the site",
             "column_label": "Water temperature",
             "column_description": "Water temperature at the site.",
@@ -15951,7 +16107,7 @@
             "retrieval_query": "Fork length in millimetres measured using callipers",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Fork length in millimetres measured using callipers",
             "collision_roles": "variable",
             "role_collision": false,
@@ -16141,7 +16297,7 @@
             "retrieval_query": "Mean weight of sampled fish in grams",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Mean weight of sampled fish in grams",
             "collision_roles": "variable",
             "role_collision": false,
@@ -16369,7 +16525,7 @@
             "retrieval_query": "Water temperature at the site",
             "retrieval_pass": 1,
             "search_role": "variable",
-            "target_query_basis": "column_context",
+            "target_query_basis": "definition_and_name",
             "target_query_context": "Water temperature at the site",
             "collision_roles": "variable",
             "role_collision": false,

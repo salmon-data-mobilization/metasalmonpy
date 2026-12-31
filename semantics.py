@@ -789,6 +789,41 @@ def _semantic_candidate_identity(candidate_rows, role=None) -> list[str]:
     return identities
 
 
+#: ``target_query_basis`` of a measurement column that is searched twice: for
+#: its definition, which is the ``search_query``, and for its label or name.
+_DEFINITION_AND_NAME = "definition_and_name"
+
+
+def _measurement_name_query(target) -> str:
+    """The query for a measurement column's term as if it had no definition.
+
+    Worked out from the target alone, because the review packet searches again
+    from a recorded target and has no dictionary row. The value type is not in a
+    target, so a number is assumed.
+    """
+    row = {
+        "column_name": target.get("column_name"),
+        "column_label": target.get("column_label"),
+        "value_type": "number",
+    }
+    header = _strip_measurement_placeholder(row["column_label"]) or _strip_measurement_placeholder(row["column_name"])
+    query = _normalize_measurement_header_query(header)
+    return _measurement_query(row, "variable", query)[0] if query else ""
+
+
+def _shares_a_word(query, label) -> bool:
+    """Whether a word of the query is a word of the label, singular or plural.
+
+    A search can match a short name inside another word, such as "m" in
+    "Abundance" or "esc" in "Escapement", and that match says nothing.
+    """
+    def words(value) -> set:
+        found = re.findall(r"[a-z0-9]+", _clean_measurement_text(value).lower())
+        return {word[:-1] if len(word) > 3 and word.endswith("s") else word for word in found}
+
+    return not words(query).isdisjoint(words(label))
+
+
 def _retrieve_semantic_target_candidates(
     target,
     source_policy: dict,
@@ -797,7 +832,41 @@ def _retrieve_semantic_target_candidates(
     query: Optional[str] = None,
     retrieval_pass: int = 1,
 ) -> pd.DataFrame:
-    """One target's shortlist: ``.ms_retrieve_semantic_target_candidates()``.
+    """One target's shortlist, from one search or two.
+
+    A measurement column with a definition is searched for the definition and
+    for its name, and the shortlist holds the best scores of both (hub item
+    B-602). A match for the name counts only when its label has a word of the
+    name. A given ``query`` is searched alone.
+    """
+    found = _search_semantic_target(target, source_policy, max_per_role, search_fn, query, retrieval_pass)
+    if query is not None or _scalar_text(target.get("target_query_basis")) != _DEFINITION_AND_NAME:
+        return found
+    name_query = _measurement_name_query(target)
+    if not name_query or name_query.lower() == _scalar_text(target.get("search_query")).lower():
+        return found
+
+    def search_name(query, role=None, sources=None):
+        answer = search_fn(query, role=role, sources=sources)
+        if answer is None or answer.empty or "label" not in answer.columns:
+            return answer
+        return answer[[_shares_a_word(query, label) for label in answer["label"]]]
+
+    by_name = _search_semantic_target(target, source_policy, max_per_role, search_name, name_query, retrieval_pass)
+    if by_name.empty:
+        return found
+    return by_name if found.empty else _merge_semantic_target_candidates(found, by_name, max_per_role)
+
+
+def _search_semantic_target(
+    target,
+    source_policy: dict,
+    max_per_role: int,
+    search_fn: Callable,
+    query: Optional[str] = None,
+    retrieval_pass: int = 1,
+) -> pd.DataFrame:
+    """The shortlist of one search: ``.ms_search_semantic_target()``.
 
     ``target`` is one discovered target, a mapping or a row of the
     ``semantic_targets`` frame. Its ``search_role`` (else ``dictionary_role``)
@@ -1475,6 +1544,8 @@ def _semantic_discover_targets(dictionary, codes_df, table_df, dataset_df,
                 # find zero-candidate targets -- must not carry targets that
                 # were never searched.
                 continue
+            if col_name == "term_iri" and _measurement_description(row):
+                query_basis = _DEFINITION_AND_NAME
             targets.append(
                 {
                     "dataset_id": row.get("dataset_id"),
@@ -1697,6 +1768,11 @@ def suggest_semantics(
     into variable, property, entity, unit, constraint, and
     statistical_modifier roles; the code-level method role survives for
     codes.csv term_iri targets.
+
+    A measurement column with a definition is searched for its ``term_iri``
+    twice, once for the definition and once for the label or the name, and the
+    best matches of both are kept. ``retrieval_query`` says which search found
+    a suggestion.
 
     Parameters
     ----------

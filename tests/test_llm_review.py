@@ -437,7 +437,8 @@ def test_duplicate_retry_query_is_recorded_without_second_request_or_search():
     assessments = result.attrs["semantic_llm_assessments"]
     unit = assessments.loc[assessments["dictionary_role"] == "unit"].iloc[0]
     assert request_count == 1
-    assert len(search_calls) == 5
+    # Five slots, and the column's term is searched for by name too (B-602).
+    assert len(search_calls) == 6
     assert unit["llm_decision"] == "retry_search"
     assert (
         unit["llm_retry_query_rejection_reason"]
@@ -616,6 +617,7 @@ def test_provider_failure_preserves_deterministic_suggestions():
 
     suggestions = result.attrs["semantic_suggestions"]
     assessments = result.attrs["semantic_llm_assessments"]
+    # The search for the column's name adds nothing: no label has a word of it.
     assert len(suggestions) == 5
     assert assessments["llm_error"].str.contains(
         "provider unavailable",
