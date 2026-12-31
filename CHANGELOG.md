@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+* **A term search for a property no longer gives a measurement method** (hub item B-511). `find_terms("fork length", role="property")` on smn and gcdfo gave `smn:FishForkLengthMeasurementMethod` first and four methods in six rows. It now gives `smn:forkLength` first, then `smn:ForkLengthMeasurement`. The cause was the word "length" in the name of the method.
+
+  - An smn term with the type `sosa:Procedure` has no `property` in its `role_hints`, unless it also has the type `sosa:ObservableProperty` or `sosa:Property`. In smn this changes five terms, the five length measurement methods. gcdfo is unchanged, because none of its methods had that hint.
+  - `suggest_semantics()` no longer suggests these methods for `property_iri`, and the review of suggestions refuses one that is offered there.
+  - A property search whose words only a method has, such as "field method", now finds nothing in smn and gcdfo.
+  - Searches for a method or a constraint give the same terms in the same order.
+  - A pinned smn release 0.0.1 or 0.0.2 still gives the methods as properties, because those releases type them as classes and not as procedures. The releases 0.0.3 to 0.0.5 change in the same way as the modules.
+
+  metasalmon makes the same change under B-510.
+
 * **A vocabulary address that answers with something else no longer stands for the vocabulary** (hub item B-525). An address of `smn` or `gcdfo` can answer HTTP 200 with only the header of the ontology, with a web page, or with the file of the other vocabulary. A document is now the vocabulary when it has at least one term in the namespace of the vocabulary and, if it declares an ontology, declares one in that namespace. Nothing is kept of another answer as the vocabulary, so the next call asks again.
 
   - `validate_salmon_datapackage()` read the header, or the file of the other vocabulary, as the vocabulary for the rest of the session. It refused a real method such as `gcdfo:AerialSurveyCount` with "the gcdfo vocabulary was read and does not declare it". It now says that the method was not checked, and why. That is a warning, and an error under `require_iris=True`.
