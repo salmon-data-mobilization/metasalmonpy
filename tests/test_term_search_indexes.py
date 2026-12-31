@@ -8,7 +8,10 @@ the gcdfo OWL document.
 
 import os
 import unittest
+import warnings
 from unittest import mock
+
+import pytest
 
 try:
     import pandas as pd
@@ -21,6 +24,13 @@ if pd is None:
 import metasalmonpy.term_search as ts
 from metasalmonpy import find_terms
 from metasalmonpy.term_search_smn import SMN_INDEX_COLUMNS, parse_smn_ttl_modules
+from vocabulary_answers import (
+    NOT_THE_VOCABULARY,
+    RESTATED,
+    declares_no_term,
+    extract,
+    is_another_ontology,
+)
 
 _DATA_DIR = os.path.join(os.path.dirname(__file__), "data")
 
@@ -373,14 +383,69 @@ class NonTurtleModuleTests(unittest.TestCase):
     def test_bad_module_triggers_rdfxml_fallback(self):
         # The index builder recovers through the root RDF/XML serialization,
         # which carries the whole ontology, so search sees no partial index.
-        gcdfo_xml = _fixture("gcdfo-sample.owl")
+        root_xml = _fixture(os.path.join("shared-vocabularies", "smn.owl"))
 
         def fake_fetch(url, accept=None, fallback_urls=None):
             if "modules" in url:
                 return "<html>Service unavailable</html>"
-            return gcdfo_xml
+            return root_xml
 
-        with mock.patch.object(ts, "_fetch_ontology_text", side_effect=fake_fetch), \
-                mock.patch.object(ts, "_SMN_IRI_PATTERN", ts._GCDFO_IRI_PATTERN):
+        with mock.patch.object(ts, "_fetch_ontology_text", side_effect=fake_fetch):
             index = ts._smn_term_index()
         self.assertFalse(index.empty)
+
+
+@pytest.mark.parametrize(
+    "source, query", [("smn", "enumeration method"), ("gcdfo", "aerial survey count")]
+)
+@pytest.mark.parametrize("answer", NOT_THE_VOCABULARY)
+def test_an_answer_that_is_not_the_vocabulary_is_a_source_that_did_not_answer(
+    source, query, answer, monkeypatch
+):
+    # Hub item B-525. The file of the other vocabulary restates a term or two of
+    # this one, so it was read as the vocabulary and kept for the session. The
+    # search then reported a success over those terms alone.
+    served = NOT_THE_VOCABULARY[answer](source)
+    asked = []
+
+    def fetch(url, accept, fallback_urls=(), timeout=30):
+        # Every address answers with the same file. It is no Turtle, so smn is
+        # read from the RDF/XML at its root.
+        asked.append(url)
+        return served
+
+    monkeypatch.setattr(ts, "_fetch_ontology_text", fetch)
+
+    def search():
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            found = find_terms(query, sources=[source], expand_query=False)
+        return found, found.attrs["diagnostics"].iloc[0], [str(one.message) for one in caught]
+
+    said = (
+        is_another_ontology(source)
+        if answer == "the other vocabulary"
+        else declares_no_term(source)
+    )
+    found, diagnostics, warned = search()
+    assert found.empty
+    assert diagnostics["status"] == "error"
+    assert diagnostics["error"] == said
+    assert len(warned) == 1
+    assert "incomplete" in warned[0]
+    # Nothing was kept, so the second search asks again.
+    first = len(asked)
+    assert search()[1]["status"] == "error"
+    assert len(asked) == 2 * first
+    assert ts._smn_index_cache == {} and ts._gcdfo_index_cache == {}
+
+    # The same addresses with the vocabulary. The term is found, and the index
+    # is kept, so the second search does not ask.
+    served = extract(source)
+    found, diagnostics, warned = search()
+    assert warned == []
+    assert diagnostics["status"] == "success"
+    assert RESTATED[source] in list(found["iri"])
+    after = len(asked)
+    assert search()[1]["status"] == "success"
+    assert len(asked) == after

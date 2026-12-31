@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+* **A vocabulary address that answers with something else no longer stands for the vocabulary** (hub item B-525). An address of `smn` or `gcdfo` can answer HTTP 200 with only the header of the ontology, with a web page, or with the file of the other vocabulary. A document is now the vocabulary when it has at least one term in the namespace of the vocabulary and, if it declares an ontology, declares one in that namespace. Nothing is kept of another answer as the vocabulary, so the next call asks again.
+
+  - `validate_salmon_datapackage()` read the header, or the file of the other vocabulary, as the vocabulary for the rest of the session. It refused a real method such as `gcdfo:AerialSurveyCount` with "the gcdfo vocabulary was read and does not declare it". It now says that the method was not checked, and why. That is a warning, and an error under `require_iris=True`.
+  - `find_terms()` searched the file of the other vocabulary and reported a success. The published `gcdfo` file has 38 `smn` terms and the published `smn` file has one `gcdfo` term, so only those could be found. The source now has `status="error"` with the reason, and the usual warning that the lookup was incomplete. `find_terms()` already refused the header and a web page.
+
+  metasalmon makes the same change under B-524.
+
+* **`find_terms()` gives an `smn` term the same roles when it reads `smn` from the file at its root** (hub item B-528). A search reads that file only when it cannot read the modules of `smn`. It was read by the reader of `gcdfo`, which takes most roles from statements that only `gcdfo` makes. Of the 151 terms in smn 0.0.5, 18 had the roles that the modules give them, and a search for the variable "total length measurement" found nothing. The file is now read by the reader of a pinned `smn` release, 148 of the 151 terms have the same roles, and that search finds `smn:TotalLengthMeasurement`. The other three are `smn:GeographicFeature`, which has no entity role there, and `smn:YearBasis` and `smn:AgeNotation`, which have a constraint role there. metasalmon makes the same change under B-527.
+
+* The message about a contact of `dataset.csv` that `datapackage.json` does not carry names the columns that the contact is built from, such as `contact_name and contact_email` (hub item B-528). It named a column `contact`, which `dataset.csv` does not have. The help of `review_metadata()` names two more things that it does not list and that strict validation refuses: the `term_iri` of a code in a `sosa:usedProcedure` column that the published vocabulary refuses, and a `method_iri` or such a `term_iri` in a vocabulary that is neither `smn` nor `gcdfo`.
+
 * **`suggest_semantics()` searches for the term of a measurement column by its definition and by its name** (hub item B-602). It used only the definition where there was one, so `exploitation_rate` with the definition "Proportion of the run that was caught" did not find the exploitation rate. It now searches for the label too, or for the name where there is no label, and keeps the best matches of both within `max_per_role`. This is for `term_iri`; the other fields are searched as before.
 
   - The `retrieval_query` of a suggestion says which search found it. `search_query` is still the query that the definition gives, and the `target_query_basis` of such a column is `definition_and_name`.
