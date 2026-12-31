@@ -15,6 +15,8 @@ except ImportError:  # pragma: no cover
 
 import requests
 
+from .metadata import EXTRA_CELLS_LEFT_OUT, _quoted_cell, _refuse_values_with_no_column
+
 try:
     import pandas as pd
 except ImportError as exc:  # pragma: no cover - import guard
@@ -46,6 +48,12 @@ def read_github_csv(
 
     Accepts a repo path or full GitHub/raw URL, sends the GitHub PAT via the
     Authorization header, retries transient errors, and returns a pandas DataFrame.
+    ``**kwargs`` go to ``pandas.read_csv()``.
+
+    Where the rows have more cells than the header, such as after a comma at the end of
+    each row, the cells with no column are left out if all of them are empty. If one has a
+    value, the call stops with ``pandas.errors.ParserError``. An ``index_col``, ``header``
+    or ``names`` that you give keeps its effect.
     """
     target = _resolve_github_path(path, ref=ref, repo=repo)
     # A token is optional, mirroring metasalmon: public repositories work
@@ -83,7 +91,86 @@ def read_github_csv(
         )
 
     resp.raise_for_status()
-    return pd.read_csv(io.BytesIO(resp.content), **kwargs)
+    return _read_downloaded_csv(resp.content, target["path"], kwargs)
+
+
+# Arguments of ``pd.read_csv()`` that do not change where a cell or a row ends.
+_VALUE_OPTIONS = {
+    "cache_dates", "converters", "date_format", "decimal", "dtype", "dtype_backend",
+    "false_values", "float_precision", "keep_default_na", "low_memory", "na_filter",
+    "na_values", "parse_dates", "thousands", "true_values", "usecols",
+}
+
+
+def _read_downloaded_csv(data: bytes, name: str, options: Dict[str, object]):
+    """``pd.read_csv()``, with each value under its own column (hub item B-667).
+
+    Where each row has more cells than the header, such as with a comma at the end,
+    pandas takes the first cells of each row as its name and moves every value. This has
+    the rule of :func:`metasalmonpy.read_sdp_csv`: cells with no column are left out where
+    all are empty, and the read stops where one has a value. An ``index_col``, ``header``
+    or ``names`` of the caller is a rule of its own, and pandas alone follows it.
+    """
+    header = options.get("header", "infer")
+    if (
+        options.get("index_col") is not None
+        or options.get("names") is not None
+        or not (header == "infer" or (type(header) is int and header == 0))
+    ):
+        return pd.read_csv(io.BytesIO(data), **options)
+
+    # A first read of the cells as text says if a row is too long. In a read with types,
+    # pandas 3 gives the names 2020 and 2021 the class that the rows of any table have.
+    cells = {
+        key: value for key, value in options.items()
+        if key not in _VALUE_OPTIONS and key not in ("chunksize", "iterator")
+    }
+    # With one of these, such as another separator, only pandas knows the cells.
+    plain = not set(cells) - {"index_col", "header", "names", "skipinitialspace"}
+    if plain:
+        # Where pandas before 3 reads a file in parts, it does not see that the first row
+        # of a part is too long. Retires when: this package needs pandas 3.
+        cells["low_memory"] = False
+    fits = {**EXTRA_CELLS_LEFT_OUT, **cells, "index_col": False}
+    text = {"dtype": str, "keep_default_na": False}
+    try:
+        frame = pd.read_csv(io.BytesIO(data), **cells, **text)
+        moved = not frame.empty and not isinstance(frame.index, pd.RangeIndex)
+        if not plain and not moved:
+            # The Python engine of pandas gives a name of whole numbers no text.
+            moved = not frame.equals(pd.read_csv(io.BytesIO(data), **fits, **text))
+        if not moved:
+            return pd.read_csv(io.BytesIO(data), **options)
+    except pd.errors.ParserError as error:
+        if not plain or "fields in line" not in str(error):
+            raise pd.errors.ParserError(f"{name} cannot be read as a CSV file: {error}") from None
+    if plain:
+        _refuse_values_with_no_column(name, data)
+    else:
+        _refuse_last_cells(frame, name)
+    return pd.read_csv(io.BytesIO(data), **{**EXTRA_CELLS_LEFT_OUT, **options, "index_col": False})
+
+
+def _refuse_last_cells(frame: pd.DataFrame, name: str) -> None:
+    """Stop where a cell with no column has a value, in a table that pandas moved.
+
+    The first cells of each row became its name there. So the cells with no column are the
+    last ones, as many as a name has parts.
+    """
+    cells = pd.concat(
+        [frame.index.to_frame(index=False), frame.reset_index(drop=True)], axis=1
+    )
+    extra = cells.iloc[:, -frame.index.nlevels:]
+    for number, row in enumerate(extra.itertuples(index=False), start=1):
+        value = next((cell for cell in row if not pd.isna(cell) and str(cell).strip()), None)
+        if value is not None:
+            raise pd.errors.ParserError(
+                f"{name} has a row with more cells than the header, so it cannot be read: "
+                "its values could be in the wrong columns. In row "
+                f"{number} below the header, the value {_quoted_cell(value)} has no column. "
+                "Put a value that has the separator in double quotes, or give each value a "
+                "column in the header, then try again."
+            )
 
 
 def ms_setup_github(repo: Optional[str] = None, token: Optional[str] = None) -> str:

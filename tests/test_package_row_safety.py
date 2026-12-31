@@ -2,7 +2,7 @@
 
 The metasalmonpy half of metasalmon's ``test-package-row-safety.R``. Each test here is one
 way that rows, or a part of a value, were lost in silence in 0.6.3, or a stop that named no
-file (hub items B-539, B-541, B-544, B-547 and B-650).
+file (hub items B-539, B-541, B-544, B-547, B-650 and B-673).
 """
 
 import copy
@@ -863,3 +863,78 @@ def test_a_package_file_with_a_value_that_has_no_column_is_named(two_columns, na
         said = too_long(function, str(two_columns))
         assert str(path) in said and "Row 1 below the header has" in said and "'lost'" in said
     assert files(two_columns) == before
+
+
+# --- a carriage return in a cell with no quotes (B-673) -------------------------------
+
+
+@pytest.mark.parametrize(("data", "rows"), [
+    (b"site,note,n\nS1,x\ry,1\nS2,z,2\n", [["S1", "x\ry", "1"], ["S2", "z", "2"]]),
+    (b"site,note,n\r\nS1,x\ry,1\r\nS2,z,2\r\n", [["S1", "x\ry", "1"], ["S2", "z", "2"]]),
+    (b"\n\r\nsite,note,n\nS1,x\r\ry,1\n", [["S1", "x\r\ry", "1"]]),
+    (b"\xef\xbb\xbfsite,note,n\nS1,x\ry,1", [["S1", "x\ry", "1"]]),
+    # Beside one in quotes, beside a line break in quotes, and at the ends of a cell.
+    (b'site,note,n\n"S\r1","x\ny",1\n\rS2\r,z\rz,2\n', [["S\r1", "x\ny", "1"], ["S2", "z\rz", "2"]]),
+    (b"site,note,n\nS1,x\ry,1,\n", [["S1", "x\ry", "1"]]),
+    # The character that hides it is one that the file does not have.
+    ("site,note,n\nS1,\ue000\r\ue001,1\n".encode(), [["S1", "\ue000\r\ue001", "1"]]),
+    # Carriage returns before a line feed are part of the line end.
+    (b"site,note,n\r\r\nS1,x,1\r\r\n\r\r\nS2,z,2\r\r\n", [["S1", "x", "1"], ["S2", "z", "2"]]),
+    # A file whose lines end with a carriage return only is read as before.
+    (b'site,note,n\rS1,x,1\rS2,"z\nz",2\r', [["S1", "x", "1"], ["S2", "z\nz", "2"]]),
+])
+def test_a_carriage_return_in_a_cell_does_not_end_the_row(tmp_path, data, rows):
+    path = tmp_path / "x.csv"
+    path.write_bytes(data)
+    frame, said = call(read_sdp_csv, path)
+    assert said == []
+    assert list(frame.columns) == ["site", "note", "n"]
+    assert frame.values.tolist() == rows
+
+
+def test_a_header_with_a_carriage_return_in_quotes_does_not_end_there(tmp_path):
+    path = tmp_path / "x.csv"
+    path.write_bytes(b'"si\rte",note\nS1,x\ry\n')
+    frame = read_sdp_csv(path)
+    assert list(frame.columns) == ["si\rte", "note"] and frame.values.tolist() == [["S1", "x\ry"]]
+
+
+def test_a_message_names_the_row_of_a_file_with_a_carriage_return_in_a_cell(tmp_path):
+    path = tmp_path / "x.csv"
+    path.write_bytes(b"site,count\nA\rB,5\nC,6,x\ry\n")
+    said = too_long(read_sdp_csv, path)
+    assert "Row 2 below the header has 3 cells, the header has 2, and the value 'x\\ry'" in said
+
+
+def test_a_package_with_a_carriage_return_in_a_cell_keeps_its_rows(tmp_path):
+    root, path = tmp_path / "package", tmp_path / "package/data/t.csv"
+    create(root, {"t": pd.DataFrame({"site": ["S1", "S2"], "note": ["x y", "z"], "n": [1, 2]})})
+    path.write_bytes(path.read_bytes().replace(b"x y", b"x\ry"))
+    package, said = read(root)
+    assert said == []
+    assert package["resources"]["t"]["note"].tolist() == ["x\ry", "z"]
+    assert package["resources"]["t"]["n"].tolist() == [1, 2]
+    # The writer puts the cell in quotes, and the read after it gives the same table.
+    assert rewrite(package, root)[0] == root
+    assert b'"x\ry"' in path.read_bytes()
+    pd.testing.assert_frame_equal(read(root)[0]["resources"]["t"], package["resources"]["t"])
+
+
+def test_the_exact_text_of_a_data_file_has_the_same_rows(tmp_path):
+    # write_eml_from_sdp() compares this with the table that was read.
+    from metasalmonpy.eml import _read_raw_csv_tokens
+    path = tmp_path / "x.csv"
+    path.write_bytes(b"site,note\nS1,x\ry\nS2, z\n")
+    assert _read_raw_csv_tokens(str(path), "t").values.tolist() == [["S1", "x\ry"], ["S2", " z"]]
+
+
+@pytest.mark.parametrize("index", ["site", ["site", "note"], ["site", "note", "n\rb"]])
+def test_a_carriage_return_in_a_row_name_is_the_one_of_the_file(tmp_path, index):
+    path = tmp_path / "x.csv"
+    path.write_bytes(b'site,note,"n\rb"\nS\r1,x\ry,1\nS2,z,2\n')
+    frame = read_sdp_csv(path, index_col=index)
+    expected = pd.DataFrame({"site": ["S\r1", "S2"], "note": ["x\ry", "z"], "n\rb": ["1", "2"]})
+    assert frame.reset_index().values.tolist() == expected.values.tolist()
+    assert list(frame.reset_index().columns) == list(expected.columns)
+    for columns in (["n\rb"], lambda name: name == "n\rb"):
+        assert read_sdp_csv(path, usecols=columns).to_dict("list") == {"n\rb": ["1", "2"]}
