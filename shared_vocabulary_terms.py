@@ -52,6 +52,7 @@ from .semantic_iri_verification import (
     _sssom_iri_cells,
     _vocabulary_iri_cells,
 )
+from .sssom import _BUILTIN_PREFIXES, _ShortName
 from .text_safety import redact_secrets
 
 _DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -71,13 +72,17 @@ class _Term(NamedTuple):
 class _VocabularyTerms:
     """One vocabulary of the list.
 
-    ``by_name`` finds a term by its name without regard to letter case; no two
-    terms of a vocabulary differ by case alone. ``ontologies`` are the names of
-    the ontology documents that sit where a term name would.
+    ``namespace`` is the address that its terms begin with. ``by_name`` finds a term by
+    its name without regard to letter case; no two terms of a vocabulary differ by case
+    alone. ``ontologies`` are the names of the ontology documents that sit where a term
+    name would.
     """
 
-    def __init__(self, version: str, terms: Sequence[_Term], ontologies: Sequence[str]) -> None:
+    def __init__(
+        self, version: str, namespace: str, terms: Sequence[_Term], ontologies: Sequence[str]
+    ) -> None:
         self.version = version
+        self.namespace = namespace
         self.ontologies = frozenset(ontologies)
         self.by_iri: Dict[str, _Term] = {term.iri: term for term in terms}
         self.by_name: Dict[str, _Term] = {_ascii_lower(term.name): term for term in terms}
@@ -116,6 +121,7 @@ def _read_shared_term_list(manifest_path: Path) -> Dict[str, _VocabularyTerms]:
         namespace = described["namespace"]
         vocabularies[vocabulary] = _VocabularyTerms(
             described["version"],
+            namespace,
             [
                 _Term(row["iri"], row["iri"][len(namespace):], row["retired"] == "TRUE")
                 for row in rows
@@ -188,6 +194,11 @@ def _ascii_lower(text: str) -> str:
     return text.translate(_ASCII_LOWER)
 
 
+def _spelled(address: str) -> str:
+    """An address as the patterns compare it: the encoding undone and a query dropped."""
+    return re.sub(r"[?][^#]*", "", _percent_decode(address), count=1)
+
+
 def _shared_term_problem(
     iri: object, vocabularies: Optional[Dict[str, _VocabularyTerms]] = None
 ) -> Tuple[Optional[str], Optional[str]]:
@@ -220,7 +231,7 @@ def _shared_term_problem(
     # The spellings are compared with a query dropped and the encoding undone. An
     # exact term is looked up as written, so neither makes an IRI pass that the
     # list does not hold.
-    spelled = re.sub(r"[?][^#]*", "", _percent_decode(iri), count=1)
+    spelled = _spelled(iri)
     lowered = _ascii_lower(spelled)
     for vocabulary, known in vocabularies.items():
         form = _TERM_FORMS[vocabulary].match(lowered)
@@ -324,6 +335,103 @@ def _shared_term_elsewhere(name: str, others: Dict[str, _VocabularyTerms]) -> st
 
 
 # ---------------------------------------------------------------------------
+# A short name in an SSSOM mapping set (hub item B-555)
+# ---------------------------------------------------------------------------
+#
+# A mapping set writes ``smn:Stock`` and declares in its ``curie_map`` which address
+# ``smn:`` stands for. The list is asked about that address, and never about the text
+# ``smn:Stock``: the set decides what a prefix means, and its name does not.
+
+# The place of each vocabulary's terms without the separator at its end.
+# ``gcdfo`` alone is not here: a name after it is not below ``gcdfo/salmon``, so it may
+# belong to another ontology.
+_OPEN_PLACES = {
+    "smn": re.compile(rf"{_SITE}smn"),
+    "gcdfo": re.compile(rf"{_SITE}gcdfo/+salmon"),
+}
+
+
+def _misplaced_prefix(
+    short: _ShortName, vocabularies: Dict[str, _VocabularyTerms]
+) -> Optional[str]:
+    """The vocabulary that the prefix of ``short`` means and has the wrong address of.
+
+    The prefix is then the one thing to correct, whatever the number of short names. There
+    are three such addresses:
+
+    - another spelling of the place of the terms, such as ``http://w3id.org/smn/``
+    - that place without its separator, ``https://w3id.org/smn``, where ``smn:Stock`` is
+      then ``https://w3id.org/smnStock``. It is right for a short name that brings the
+      separator, ``root:/Stock``, and for one that begins with a query, which leaves the
+      ontology.
+    - a name that is not a term, with a ``#`` after it: ``terms#`` below the namespace
+      (hub item B-597). Every short name is then a fragment of that name, and the list
+      refuses each one for the name in the prefix. metasalmon reports each of them.
+    """
+    place = _ascii_lower(_spelled(short.expansion))
+    brings_separator = _percent_decode(short.name).startswith(("/", "#", "?"))
+    for vocabulary, known in vocabularies.items():
+        if short.expansion == known.namespace:
+            continue
+        if _OPEN_PLACES[vocabulary].fullmatch(place):
+            return None if brings_separator else vocabulary
+        form = _TERM_FORMS[vocabulary].match(place)
+        if form is None:
+            continue
+        rest = place[form.end():]
+        if not rest or (
+            "#" in rest and _shared_term_problem(short.address, vocabularies)[0] is not None
+        ):
+            return vocabulary
+    return None
+
+
+# The properties of SKOS: the 28 of the table in appendix A of the SKOS Reference
+# (https://www.w3.org/TR/skos-reference/, W3C Recommendation 18 August 2009), as
+# metasalmon's ``.ms_skos_properties`` has them. A class of SKOS is not a predicate, so it
+# is not here. No request can check a predicate, because no request sends a fragment.
+# *Retires when* W3C publishes a later SKOS Recommendation: compare this list then.
+_SKOS_PROPERTIES = (
+    "altLabel", "broadMatch", "broader", "broaderTransitive", "changeNote",
+    "closeMatch", "definition", "editorialNote", "exactMatch", "example",
+    "hasTopConcept", "hiddenLabel", "historyNote", "inScheme", "mappingRelation",
+    "member", "memberList", "narrowMatch", "narrower", "narrowerTransitive",
+    "notation", "note", "prefLabel", "related", "relatedMatch", "scopeNote",
+    "semanticRelation", "topConceptOf",
+)
+_SKOS_PLACE = re.compile(r"https?://www[.]w3[.]org/2004/02/skos/core#")
+
+
+def _skos_predicate_problem(
+    address: str, is_short: bool
+) -> Tuple[Optional[str], Optional[str]]:
+    """What is wrong with a predicate, as ``_shared_term_problem()`` returns it.
+
+    Nothing is wrong with an address outside the SKOS namespace. The namespace is
+    recognized with ``https://`` and in any letter case, because a reader takes both for
+    SKOS. ``is_short`` says whether the file writes a short name, which decides the form
+    of the text to write.
+    """
+    if _SKOS_PLACE.match(_ascii_lower(address)) is None:
+        return None, None
+    namespace = _BUILTIN_PREFIXES["skos"]
+    name = address.partition("#")[2]
+    if address.startswith(namespace) and name in _SKOS_PROPERTIES:
+        return None, None
+    mapping = (
+        "The mapping properties of SKOS are skos:exactMatch, skos:closeMatch, "
+        "skos:broadMatch, skos:narrowMatch and skos:relatedMatch."
+    )
+    for known in _SKOS_PROPERTIES:
+        if _ascii_lower(known) == _ascii_lower(name):
+            return "respelled", (
+                "is not a SKOS property as SKOS writes it. Write it as "
+                f"{'skos:' if is_short else namespace}{known}. {mapping}"
+            )
+    return "unlisted", f"is not a SKOS property: SKOS has no property of that name. {mapping}"
+
+
+# ---------------------------------------------------------------------------
 # The findings of one package
 # ---------------------------------------------------------------------------
 
@@ -344,14 +452,16 @@ def _shared_term_findings(
     """What the list says about every selected semantic IRI of a package.
 
     These are the cells that ``verify_sdp_semantic_iris()`` requests, read by the
-    same collectors. The findings are shaped as ``_rule_finding()`` shapes them:
+    same collectors, and the short names of the mapping sets, which it does not request.
+    The findings are shaped as ``_rule_finding()`` shapes them:
 
     ``strict``
-        an unlisted or respelled IRI: a warning, and refused under
-        ``require_iris=True``
+        an unlisted or respelled IRI, and a prefix of a mapping set with the wrong
+        address: a warning, and refused under ``require_iris=True``
     ``warning``
-        a retired term, which was real when the package was written; and a file
-        that could not be read (below)
+        a retired term, which was real when the package was written; a
+        ``predicate_id`` in the SKOS namespace that is not a SKOS property; and a
+        file that could not be read (below)
 
     ``package`` is the package as ``read_salmon_datapackage()`` returned it.
     ``reported`` is the findings of the SDP rule checks. A cell they report as
@@ -369,14 +479,14 @@ def _shared_term_findings(
     """
     # Read before any file, and outside ``judged_if_read()``. A list that is not the
     # shipped one is an error for every package, and not a file left unchecked.
-    _shared_term_list()
+    vocabularies = _shared_term_list()
     root = Path(path)
     absent = [one["message"] for one in reported if one["outcome"] == "absent"]
 
     def judged(cells: Sequence[_IriCell]) -> List[dict]:
         findings = []
         for cell in cells:
-            outcome, detail = _shared_term_problem(cell.iri)
+            outcome, detail = _shared_term_problem(cell.iri, vocabularies)
             if outcome is None:
                 continue
             text = _iri_cell_text(cell.named(cell.row), cell.field, cell.iri)
@@ -385,6 +495,44 @@ def _shared_term_findings(
             level = "warning" if outcome == "retired" else "strict"
             findings.append(_rule_finding(f"{text} {detail}", level, outcome))
         return findings
+
+    def cell_finding(cell: _IriCell, shown: str, detail: str, level: str, outcome: str) -> dict:
+        text = _iri_cell_text(cell.named(cell.row), cell.field, shown)
+        return _rule_finding(f"{text} {detail}", level, outcome)
+
+    def judged_mappings(cells: Sequence[_IriCell]) -> List[dict]:
+        # No rule check reads a mapping set, so no cell of one is in ``absent``.
+        prefixes: Dict[Tuple[str, str], dict] = {}
+        terms, predicates = [], []
+        for cell in cells:
+            short = cell.short_name
+            shown = address = asked = cell.iri
+            if short is not None:
+                address = asked = short.address
+                shown = f"{cell.iri} ({address})"
+                vocabulary = _misplaced_prefix(short, vocabularies)
+                if vocabulary is not None:
+                    # One finding for the prefix of the set, and its short names are asked
+                    # about as the exact address gives them.
+                    known = vocabularies[vocabulary]
+                    asked = known.namespace + short.name
+                    prefixes.setdefault((cell.source, short.prefix), _rule_finding(
+                        f"{cell.source} curie_map prefix {short.prefix}: {short.expansion} "
+                        f"is not the exact address of the {vocabulary} terms. Write it as "
+                        f"{known.namespace}. The short names with this prefix were compared "
+                        f"with the list that metasalmonpy ships ({vocabulary} "
+                        f"{known.version}) as that address gives them.",
+                        "strict", "respelled",
+                    ))
+            outcome, detail = _shared_term_problem(asked, vocabularies)
+            if outcome is not None:
+                level = "warning" if outcome == "retired" else "strict"
+                terms.append(cell_finding(cell, shown, detail, level, outcome))
+            if cell.field == "predicate_id":
+                outcome, detail = _skos_predicate_problem(address, short is not None)
+                if outcome is not None:
+                    predicates.append(cell_finding(cell, shown, detail, "warning", outcome))
+        return [*prefixes.values(), *terms, *predicates]
 
     def judged_if_read(read: Callable[[Path], List[_IriCell]], unread: str) -> List[dict]:
         try:
@@ -405,6 +553,6 @@ def _shared_term_findings(
             _vocabulary_iri_cells, "metadata/semantic_vocabulary.csv was"
         )
         # ``validate_salmon_datapackage()`` has validated the mapping sets by now.
-        + judged(_sssom_iri_cells(root, validate=False))
+        + judged_mappings(_sssom_iri_cells(root, validate=False, short_names=True))
         + judged_if_read(_ledger_iri_cells, "The reviewed semantic selections were")
     )

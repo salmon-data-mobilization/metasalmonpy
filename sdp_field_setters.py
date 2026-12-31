@@ -426,7 +426,12 @@ def _annotate_decisions(gaps: list, target: Path) -> list:
     suggestions_path = target / "semantic_suggestions.csv"
     if not gaps or not suggestions_path.is_file():
         return gaps
-    suggestions = read_sdp_csv(suggestions_path)
+    # A byte that is not UTF-8 in another column, such as a label, stops nothing here,
+    # as in metasalmon (hub item B-544).
+    suggestions = read_sdp_csv(suggestions_path, utf8_columns=(
+        "target_sdp_file", "table_id", "column_name", "code_value", "target_sdp_field",
+        "decision", "decision_reason",
+    ))
     needed = ("target_sdp_file", "target_sdp_field", "decision")
     if not all(name in suggestions.columns for name in needed):
         return gaps
