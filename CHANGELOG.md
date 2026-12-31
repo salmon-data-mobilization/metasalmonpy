@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* **A term whose label is the query now leads the search** (hub item B-605). `find_terms()` gave an `smn` or `gcdfo` term the same score for a label that is the query and for a definition that has its words. The source decided, so an `smn` term could lead a `gcdfo` term with that exact label. A column `rate` with the definition "Ocean mortality rate" got `smn:ExploitationRate` as its first suggestion, and now it gets `gcdfo:OceanMortalityRate`. metasalmon ranks this way already. `match_type` is `label_exact` for such a term, where it was `label`. A term that an entity search finds only by the first word of the query, such as "Stock" for "Stock Management Unit", ranks as before.
+
 * **Strict validation compares every key of a field in `datapackage.json` with the dictionary** (hub item B-515). The specification lets a field entry repeat any column of `metadata/column_dictionary.csv`, and permits no other key. `validate_salmon_datapackage()` compared only the keys that this package writes. So a `unit_label` or a `column_role` that disagreed with the dictionary passed, and so did a key such as `note` or `format`. Each is now a warning, and an error under `require_iris=True`. A package that this package wrote has none of them, unless somebody added them by hand.
 
   - `set_sdp_column()` now also changes a `unit_label` or a `column_role` that a field entry has. It adds none.
@@ -80,7 +82,7 @@
   - This sends one more search for each such column, so twice as many for `term_iri`. There is no second search where the name gives the same query as the definition.
   - A match for the name counts only when its label has a word of the name, singular or plural. So `esc` does not bring in "Escapement", and a short name such as `fl` changes nothing.
   - On two sets of test columns, with smn and gcdfo only, the right term came first for 21 of 37, where it came first for 8, and for 19 of 28, where it came first for 7. The columns were written for the test, so this is a guide.
-  - A name that is one common word can still displace the right term. `rate`, with the definition "Ocean mortality rate", now gives "Exploitation rate" first (hub item B-605).
+  - A name that is one common word can still displace the right term, where the definition is not the label of a term.
 
   metasalmon makes the same change under B-601.
 

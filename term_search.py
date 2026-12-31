@@ -1235,6 +1235,13 @@ def _count_like_match(row, q_lower: str, q_tokens: Sequence[str]) -> tuple:
     return score, match_type
 
 
+#: What a term gains when its label is the query, as in metasalmon's
+#: ``.gcdfo_match_terms()``. An smn term scores above a gcdfo term by its source,
+#: so without this "Exploitation rate" of smn leads "Ocean mortality rate" of
+#: gcdfo for a column with that definition and the name "rate".
+_EXACT_LABEL_BONUS = 3.0
+
+
 def _filter_local_index(index: pd.DataFrame, query: str, role, source: str, ontology: str) -> pd.DataFrame:
     if index.empty:
         return _empty_terms(role)
@@ -1281,7 +1288,11 @@ def _filter_local_index(index: pd.DataFrame, query: str, role, source: str, onto
             match_type=[match_type for _, match_type in matches],
         ).sort_values(["backend_score", "label"], ascending=[False, True], kind="stable")
     else:
-        df = df.assign(backend_score=0.0, match_type="label")
+        exact = df["label"].fillna("").astype(str).str.strip().str.lower() == str(query).strip().lower()
+        df = df.assign(
+            backend_score=exact * _EXACT_LABEL_BONUS,
+            match_type=exact.map({True: "label_exact", False: "label"}),
+        )
     return pd.DataFrame(
         {
             "label": df["label"].fillna(""),
@@ -1655,8 +1666,8 @@ def _score_and_rank_terms(df: pd.DataFrame, role, vocab_tbl: pd.DataFrame, query
 
     df["score"] = df["source"].map(base_source_weight).fillna(0)
 
-    # How well an smn or gcdfo term matched a query for a count of fish. No
-    # other search sets it.
+    # How well an smn or gcdfo term matched the query: a label that is the query,
+    # or a query for a count of fish. No other source sets it.
     if "backend_score" in df.columns:
         df["score"] += pd.to_numeric(df["backend_score"], errors="coerce").fillna(0)
 
@@ -2006,6 +2017,8 @@ def find_terms(
     results = []
     diagnostics = []
     for query_variant in queries:
+        # An entity search looks for the first word of the query too.
+        first_word_only = query_variant != query and str(role).lower() == "entity"
         for src in resolved_sources:
             start_time = time.time()
             # Failures signalled by ``_safe_json`` are recorded here rather
@@ -2045,6 +2058,10 @@ def find_terms(
                 else:
                     res = _empty_terms(role)
                     unsupported = True
+                if src in ("smn", "gcdfo") and first_word_only:
+                    # Its label is a word of the query and not the query: "Stock"
+                    # must not lead a search for "Stock Management Unit".
+                    res = res.assign(match_type="label", backend_score=0.0)
                 status = "success" if not failures else "http_error"
                 error = None if not failures else "; ".join(failures)
                 if unsupported:
