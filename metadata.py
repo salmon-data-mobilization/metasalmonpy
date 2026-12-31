@@ -350,6 +350,18 @@ def parse_logical(values) -> pd.Series:
 # this module apply them, and ``dictionary.py`` imports this module.
 
 
+_TEXT_LIKE_FIELD_NAME = re.compile(
+    r"comment|note|remark|description|details?|memo|narrative|summary|"
+    r"reason|explanation|text",
+    flags=re.I,
+)
+
+
+def is_text_like_field_name(name) -> bool:
+    """Whether a column's name says that it holds free text, as metasalmon decides it."""
+    return bool(_TEXT_LIKE_FIELD_NAME.search(scalar_text(name)))
+
+
 def scalar_text(value) -> str:
     """Mirror ``.ms_scalar_text()``: first element as trimmed text, NA -> ""."""
     if isinstance(value, (pd.Series, list, tuple)):

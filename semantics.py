@@ -15,6 +15,7 @@ import re
 from .metadata import (
     R_SPACE_CLASS,
     _is_review_iri,
+    is_text_like_field_name,
     normalize_codes,
     normalize_dataset_meta,
     normalize_dictionary,
@@ -218,6 +219,189 @@ def _measurement_query(
         # override a description that never mentions the life stage.
         return _count_like_role_query(role, base_query.lower()), "role_shaping"
     return base_query, "column_context"
+
+
+# --- Column queries for controlled (categorical and attribute) columns -------
+#
+# The Python twin of the non-measurement helpers inside metasalmon's
+# ``.ms_semantic_discover_targets()``: which of these columns get a ``term_iri``
+# target, the role each is searched under, and the words searched for. Until
+# hub item B-598 this package searched every categorical column as a
+# ``variable`` for its description, or for the text of the
+# ``MISSING DESCRIPTION:`` note where there was none.
+
+_ATTRIBUTE_TOKEN_EXPANSIONS = (
+    ("cu", "conservation unit"),
+    ("cus", "conservation units"),
+    ("waterbody", "water body"),
+    ("cde", "code"),
+    ("dtt", "date time"),
+    ("yr", "year"),
+    ("pfma", "pacific fisheries management area"),
+    ("yn", "indicator"),
+    ("avg", "average"),
+)
+
+_NAMED_TAXA = (
+    "atlantic salmon",
+    "chinook salmon",
+    "coho salmon",
+    "sockeye salmon",
+    "chum salmon",
+    "pink salmon",
+    "steelhead trout",
+    "rainbow trout",
+    "cutthroat trout",
+    "salmo salar",
+)
+
+_LONG_FORMAT_HELPER_COLUMNS = frozenset(
+    (
+        "parameter",
+        "unit",
+        "unit_code",
+        "vmv_code",
+        "flag",
+        "status",
+        "grade",
+        "method_detect_limit",
+        "station_name",
+        "location name",
+    )
+)
+
+
+def _has_words(pattern: str, text: str) -> bool:
+    return bool(re.search(rf"\b(?:{pattern})\b", text, re.ASCII))
+
+
+def _expand_attribute_tokens(value) -> str:
+    text = _clean_measurement_text(value).lower()
+    for token, words in _ATTRIBUTE_TOKEN_EXPANSIONS:
+        text = re.sub(rf"\b{token}\b", words, text, flags=re.ASCII)
+    return _clean_measurement_text(text)
+
+
+def _attribute_column_texts(row) -> tuple[str, str]:
+    """The text to search for by default, and all the column's text.
+
+    The first is the description, else the label, else the name. A placeholder
+    description counts as none.
+    """
+    description = row.get("column_description")
+    if _MEASUREMENT_PLACEHOLDER.match(scalar_text(description)):
+        description = ""
+    texts = [
+        _strip_measurement_placeholder(value)
+        for value in (description, row.get("column_label"), row.get("column_name"))
+    ]
+    base = next((text for text in texts if text), "")
+    return _expand_attribute_tokens(base), _expand_attribute_tokens(" ".join(texts))
+
+
+def _named_taxon(text: str) -> str:
+    for taxon in _NAMED_TAXA:
+        if _has_words(taxon, text):
+            return taxon
+    latin = re.search(r"\boncorhynchus\s+[a-z]+\b", text, re.ASCII)
+    return latin.group(0) if latin else ""
+
+
+def _attribute_search_role(all_text: str) -> str:
+    if _named_taxon(all_text) and _has_words("confirm|confirmed|identify|identified|species|taxon", all_text):
+        return "entity"
+    if _has_words("method|protocol|procedure|gear|enumeration", all_text):
+        return "method"
+    if _has_words(
+        "watershed|water body|river|stream|location|site|area|conservation unit|management unit", all_text
+    ):
+        return "entity"
+    if _has_words(
+        "stage|classification|class|type|status|context|origin|accuracy|precision|reliability|index", all_text
+    ):
+        return "constraint"
+    if _has_words("species|taxon|population|stock", all_text):
+        return "entity"
+    return "variable"
+
+
+def _attribute_query(row, role: str, dictionary) -> str:
+    base, text = _attribute_column_texts(row)
+    if not base:
+        return ""
+    if role == "method" and _has_words("method", text):
+        if _has_words("estimate", text):
+            return "estimate method"
+        if _has_words("count(?:ing)?", text):
+            return "counting method"
+        if _has_words("catch", text):
+            return "capture method"
+    if role == "constraint":
+        if _has_words("run", text) and _has_words("type", text):
+            return "run context"
+        if _has_words("estimate", text) and _has_words("stage", text):
+            return "spawner stage context"
+        if _has_words("estimate", text) and _has_words("classification", text):
+            return "abundance data type"
+        if _has_words("origin", text):
+            return "origin"
+    if role == "entity":
+        taxon = _named_taxon(text)
+        if taxon:
+            return taxon
+        for pattern, query in (
+            ("conservation unit", "conservation unit"),
+            ("aquaculture management unit", "aquaculture management unit"),
+            ("management unit", "management unit"),
+            ("species|taxon", "species"),
+            ("population", "population"),
+            ("watershed", "watershed"),
+            ("water body|river|stream", "water body"),
+            ("site|location", "site"),
+        ):
+            if _has_words(pattern, text):
+                return query
+        if _has_words("area", text):
+            if _table_context_has(row, dictionary, "waterbody|watershed|river|stream"):
+                return "water body"
+            return "area"
+    return base
+
+
+def _is_long_format_helper(row, dictionary) -> bool:
+    """A companion column of a long table with ``value``, variable and unit columns."""
+    if _scalar_text(row.get("column_name")).lower() not in _LONG_FORMAT_HELPER_COLUMNS:
+        return False
+    same = pd.Series(True, index=dictionary.index)
+    for key in ("dataset_id", "table_id"):
+        value = _scalar_text(row.get(key))
+        if value and key in dictionary.columns:
+            same &= dictionary[key].apply(_scalar_text) == value
+    names = set(dictionary.loc[same, "column_name"].apply(_scalar_text).str.lower())
+    return (
+        "value" in names
+        and bool(names & {"variable_name", "measurement_name", "parameter_name", "parameter", "analyte_name"})
+        and bool(names & {"unit_code", "unit", "unit_label"})
+    )
+
+
+def _attribute_target_role(row, has_codes: bool, dictionary) -> str:
+    """The role to search a controlled column under, or ``""`` for no target.
+
+    A categorical column has a target, and so has an attribute with a code list
+    or with text that names a place. Free text, and the companion columns of a
+    long table, have none. metasalmon also leaves out a categorical column that
+    has no code list and names no place (hub item B-600).
+    """
+    column_role = _scalar_text(row.get("column_role")).lower()
+    if column_role not in {"categorical", "attribute"}:
+        return ""
+    if is_text_like_field_name(row.get("column_name")) or _is_long_format_helper(row, dictionary):
+        return ""
+    _, text = _attribute_column_texts(row)
+    role = _attribute_search_role(text)
+    names_place = role == "entity" and _has_words("watershed|water body|river|stream|location|site", text)
+    return role if column_role == "categorical" or has_codes or names_place else ""
 
 
 # metasalmon v0.1.7 widened the organism vocabulary: smolt, fry and juvenile
@@ -1326,24 +1510,17 @@ def _semantic_discover_targets(dictionary, codes_df, table_df, dataset_df,
             )
         )
     for _, row in dictionary.iterrows():
-        column_role = _first_non_empty(row.get("column_role")).lower()
+        if not _is_missing(row.get("term_iri")):
+            continue
         key = (
             str(row.get("dataset_id")),
             str(row.get("table_id")),
             str(row.get("column_name")),
         )
-        eligible = column_role == "categorical" or (
-            column_role == "attribute" and key in controlled_columns
-        )
-        if not eligible or not _is_missing(row.get("term_iri")):
+        search_role = _attribute_target_role(row, key in controlled_columns, dictionary)
+        if not search_role:
             continue
-        query = _clean_query(
-            _first_non_empty(
-                row.get("column_description"),
-                row.get("column_label"),
-                row.get("column_name"),
-            )
-        )
+        query = _attribute_query(row, search_role, dictionary)
         if not query:
             continue
         targets.append(
@@ -1353,7 +1530,7 @@ def _semantic_discover_targets(dictionary, codes_df, table_df, dataset_df,
                 "column_name": row.get("column_name"),
                 "code_value": pd.NA,
                 "dictionary_role": "variable",
-                "search_role": "variable",
+                "search_role": search_role,
                 "target_scope": "column",
                 "target_sdp_file": "column_dictionary.csv",
                 "target_sdp_field": "term_iri",

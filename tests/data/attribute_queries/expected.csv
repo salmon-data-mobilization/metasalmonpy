@@ -1,0 +1,32 @@
+table_id,column_name,search_role,search_query
+wide,species,entity,species
+wide,SPECIES_CDE,entity,species
+wide,run_type,constraint,run context
+wide,runType,constraint,run context
+wide,gear,method,net or trap used to catch the fish
+wide,estimate_method,method,estimate method
+wide,sex,variable,whether the fish is a female or a male
+wide,origin,constraint,origin
+wide,watershed_name,entity,watershed
+wide,river,entity,water body
+wide,quality,variable,quality
+wide,life_stage,constraint,life stage
+wide,tissueType,constraint,tissue type
+wide,station_name,variable,station name
+wide,age_class,constraint,age of the fish in years from scale reading
+wide,WATERBODY,entity,water body
+wide,pop_area,entity,water body
+wide,CU_NAME,entity,conservation unit
+wide,species_id_conf,entity,chinook salmon
+wide,taxon,entity,oncorhynchus nerka
+wide,estimate_stage,constraint,spawner stage context
+wide,countMethod,method,counting method
+wide,AQUA_MU,entity,aquaculture management unit
+wide,pfma,entity,water body
+wide,catchMethod,method,capture method
+wide,CU_CDE,entity,conservation unit
+long,value,variable,value
+long,variable_name,variable,variable name
+long,river_name,entity,water body
+near_water,sampling_area,entity,water body
+near_water,stream_name,entity,water body
