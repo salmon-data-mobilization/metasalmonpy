@@ -161,6 +161,8 @@
   - **A line break at the end of a quoted cell is part of the value.** The reader stripped it, so strict validation passed an IRI that ends in one, and metasalmon refused it. Both now refuse it, and the message shows the break as `\n`. A `value_type` or a `column_role` that ends in a line break, or holds only one, is refused in both modes, as in metasalmon. In every other metadata cell the break now stays in the value.
   - **A byte that is not UTF-8 in an IRI that nobody accepted stops nothing.** In `reviewed_semantic_selections.csv` such a byte in the `iri` of a rejected row stopped the check of the whole ledger, so strict validation passed an invented smn or gcdfo term in an accepted row, with a warning, and `verify_sdp_semantic_iris()` stopped with an error. In an accepted row it still does.
 
+* **`find_terms()` gives the whole definition of an `smn` term** (hub item B-509, the metasalmonpy half of metasalmon's B-508). The reader of the `smn` modules split a term at every semicolon, also at one inside a definition, and it ended a text at an escaped quote. So `smn:hasLifeHistory` and `smn:hasJuvenileFreshwaterResidenceDuration` lost the end of their definition, and `smn:hasJuvenileRearingHabitat` lost its quoted words. The search now returns the three in full. No other term and no role hint changes.
+
 ## 0.6.3
 
 Joint patch with metasalmon 0.6.3. An SSSOM mapping set may record a reviewed non-match with `predicate_modifier` `Not`. A `Not` row is never read as a match, and any other `predicate_modifier` value is refused. The SDP schema pin and the vendored bundle move to `sdp-0.3.3`, so a package written with a blank `spec_version` declares `sdp-0.3.3`, and every semantic-review `packet_id` changes.
