@@ -6,7 +6,13 @@ from unittest import mock
 
 import pandas as pd
 
-from metasalmonpy import detect_semantic_term_gaps, render_ontology_term_request, submit_term_request_issues
+from metasalmonpy import (
+    detect_semantic_term_gaps,
+    render_ontology_term_request,
+    submit_term_request_issues,
+    suggest_semantics,
+    validate_semantics,
+)
 
 
 class TermRequestTests(unittest.TestCase):
@@ -629,6 +635,75 @@ class HandPickedAcceptGapTests(unittest.TestCase):
             ["candidate_gap_and_llm_request_new_term"],
         )
         self.assertNotIn(self.HANDPICKED_IRI, gaps["top_non_smn_iri"].tolist())
+
+
+class BlankParentTests(unittest.TestCase):
+    """No request names a parent that nobody chose (hub item B-560).
+
+    ``validate_semantics()`` proposed smn:TargetOrLimitRateOrAbundance as the
+    parent of every measurement column without a term. The renderer does not read
+    ``suggested_parent_iri``. It keeps the column in its result, so the old
+    parent went out with each request that the column was joined to.
+    """
+
+    FIXED_PARENT = "TargetOrLimitRateOrAbundance"
+
+    def _dictionary(self):
+        return pd.DataFrame(
+            {
+                "dataset_id": "d1",
+                "table_id": "t1",
+                "column_name": ["id", "total_catch", "water_temperature"],
+                "column_label": ["ID", "Total catch", "Water temperature"],
+                "column_description": ["Row identifier", "Total catch", "Water temperature"],
+                "column_role": ["identifier", "measurement", "measurement"],
+                "value_type": ["string", "integer", "integer"],
+                "term_iri": "",
+            }
+        )
+
+    def _term_gaps(self, dictionary):
+        # The search finds nothing, so each target is a gap and no network is used.
+        suggested = suggest_semantics(
+            None, dictionary, sources="ols", max_per_role=1,
+            search_fn=lambda *args, **kwargs: pd.DataFrame(),
+        )
+        gaps = detect_semantic_term_gaps(suggested)
+        gaps = gaps[gaps["target_sdp_field"] == "term_iri"].reset_index(drop=True)
+        self.assertEqual(set(gaps["column_name"]), {"total_catch", "water_temperature"})
+        return gaps
+
+    def test_the_parent_of_validate_semantics_reaches_a_request_as_blank(self):
+        dictionary = self._dictionary()
+        gaps = self._term_gaps(dictionary)
+        missing = validate_semantics(dictionary)["missing_terms"]
+        parents = dict(zip(dictionary.loc[missing.index, "column_name"], missing["suggested_parent_iri"]))
+        gaps["suggested_parent_iri"] = gaps["column_name"].map(parents)
+
+        for scope in ("smn", "gcdfo", "profile", "auto"):
+            with self.subTest(scope=scope):
+                requests = render_ontology_term_request(gaps, scope=scope, profile_name="p")
+                self.assertEqual(requests["suggested_parent_iri"].tolist(), ["", ""])
+                self.assertNotIn(self.FIXED_PARENT, requests.to_csv())
+
+    def test_each_form_of_a_blank_parent_gives_the_same_request(self):
+        gaps = self._term_gaps(self._dictionary())
+        parent_text = {
+            "smn": "## Suggested parent term(s)\n\nCurator decision required.\n",
+            "gcdfo": "* **Parent term(s):** Curator decision required.\n",
+        }
+        for scope in ("smn", "gcdfo", "profile", "auto"):
+            without_column = render_ontology_term_request(gaps, scope=scope, profile_name="p")
+            for body in without_column["request_body"]:
+                self.assertIn(parent_text.get(scope, ""), body)
+            for blank in ("", None, float("nan"), pd.NA):
+                with self.subTest(scope=scope, blank=repr(blank)):
+                    with_blank = gaps.copy()
+                    with_blank["suggested_parent_iri"] = pd.Series([blank] * len(gaps), dtype=object)
+                    requests = render_ontology_term_request(with_blank, scope=scope, profile_name="p")
+                    pd.testing.assert_frame_equal(
+                        requests.drop(columns="suggested_parent_iri"), without_column
+                    )
 
 
 if __name__ == "__main__":  # pragma: no cover
