@@ -3080,6 +3080,21 @@ def create_sdp(
     everything else, after the new package is in place. See
     :func:`write_salmon_datapackage`.
 
+    The temporal coverage written to ``metadata/dataset.csv``
+    (``temporal_start`` and ``temporal_end``) is inferred from the columns
+    whose name suggests a date or a time, leaving out administrative dates
+    such as ``process_date``. A date or datetime column contributes its dates.
+    A text column contributes the values spelled ``2001-05-06``,
+    ``05/06/2001`` (month first), ``2001/05/06``, ``06-May-2001`` or
+    ``06-May-01``, with or without a time after the date; a day-first
+    ``25/12/2001`` is not read, because ``03/04/2001`` could not be told from a
+    month-first date. A table with no date to read falls back on its year
+    columns: 1 January of the earliest year to 31 December of the latest. A
+    year column has a name that says year (``year``, ``brood_year``,
+    ``RETURN_YR``), values that are all whole numbers from 1800 to 2500, and
+    the role ``temporal``. Any other column of numbers contributes nothing.
+    Correct the two fields with :func:`set_sdp_dataset`.
+
     Returns
     -------
     pathlib.Path

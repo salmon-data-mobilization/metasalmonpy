@@ -26,6 +26,7 @@ from .metadata import (
     parse_logical,
     values_form_code_list,
 )
+from .resource_types import parse_logical_token
 from .sdp_schema import _run_sdp_rule_checks
 from .semantic_review_deprecation import deprecated_llm_entry_point
 
@@ -901,6 +902,61 @@ def validate_dictionary(dict_df: pd.DataFrame, require_iris: bool = False) -> pd
     return df
 
 
+def _coerce_boolean(series: pd.Series) -> pd.Series:
+    """The ``boolean`` conversion of ``apply_salmon_dictionary()`` (hub B-609).
+
+    ``series.astype(bool)`` asks Python whether each value is truthy, which is
+    a different question. Measured on main before this function existed: the
+    text ``"FALSE"`` became ``True``, as every text value that is not empty
+    did; a missing value became ``False`` in a column of objects and ``True``
+    in a column of floats; and a nullable ``boolean`` column holding ``pd.NA``
+    could not be converted at all.
+
+    The rule is the one the package's own reader applies to a ``boolean``
+    column (``resource_types.parse_logical_token``): the spellings
+    ``readr::parse_logical()`` accepts. A missing or blank value stays
+    missing. A number is true unless it is zero, as R's ``as.logical()`` has
+    it. A present value that is none of these raises, so the caller reports it
+    instead of guessing. The result is ``bool`` when nothing is missing, as it
+    always was, and pandas' nullable ``boolean`` otherwise.
+    """
+    if pd.api.types.is_bool_dtype(series.dtype):
+        return series
+    values, unreadable = [], []
+    for value in series:
+        if isinstance(value, bool):
+            values.append(value)
+        elif isinstance(value, str):
+            if value.strip(READR_TRIM_CHARS) == "":
+                values.append(pd.NA)
+                continue
+            parsed = parse_logical_token(value)
+            if parsed is None:
+                unreadable.append(value)
+            values.append(pd.NA if parsed is None else parsed)
+        elif pd.api.types.is_scalar(value) and pd.isna(value):
+            values.append(pd.NA)
+        elif pd.api.types.is_bool(value):
+            values.append(bool(value))
+        elif pd.api.types.is_number(value) and not pd.api.types.is_complex(value):
+            values.append(bool(value != 0))
+        else:
+            unreadable.append(value)
+            values.append(pd.NA)
+    if unreadable:
+        distinct = list(dict.fromkeys(repr(value) for value in unreadable))
+        count = len(distinct)
+        noun = "value" if count == 1 else "values"
+        raise ValueError(
+            f"{count} {noun} cannot be read as boolean: "
+            + _collapse_inline(distinct, trunc=20)
+        )
+    coerced = pd.Series(
+        pd.array(values, dtype="boolean"), index=series.index, name=series.name
+    )
+    return coerced if coerced.isna().any() else coerced.astype(bool)
+
+
 def _coerce_series(series: pd.Series, target: str, strict: bool = True) -> pd.Series:
     try:
         if target == "integer":
@@ -908,7 +964,7 @@ def _coerce_series(series: pd.Series, target: str, strict: bool = True) -> pd.Se
         if target == "number":
             return pd.to_numeric(series, errors="raise")
         if target == "boolean":
-            return series.astype(bool)
+            return _coerce_boolean(series)
         if target == "date":
             return pd.to_datetime(series, errors="raise").dt.date
         if target == "datetime":

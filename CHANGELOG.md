@@ -40,6 +40,31 @@
 
 * **`metasalmonpy.scripts.add_exec_summary` is no longer installed.** It was a script from another project: it edited a file that this repository does not have, so importing it raised `FileNotFoundError`. Six internal helpers that nothing called went with it, and no function of the package behaves differently.
 
+* **`create_sdp()` no longer reads a number or a time of day as a date of the temporal coverage** (hub item B-606, found by a fuzz of both packages on 2026-12-30). The columns for `temporal_start` and `temporal_end` are chosen by name, and every one was read as text with `pd.to_datetime()`. The coverage now reads a date or datetime column, and a text column whose values are spelled `2001-05-06`, `05/06/2001` (month first), `2001/05/06`, `06-May-2001` or `06-May-01`, with or without a time after the date. The docstring of `create_sdp()` says so.
+
+  - A number column gives no date, whatever its name. `survey_count` with 1200 and 1500 gave the years 1200 to 1500.
+  - A negative number in such a column stopped `create_sdp()` with "year -110 is out of range". So did text with two UTC offsets, with "Mixed timezones detected".
+  - A time of day such as "12:30" gave the day on which the package was built. It gives nothing.
+  - A day-first date such as "25/12/2001" gives no coverage, because `03/04/2001` could not be told from a month-first date. Other spellings that pandas can read, such as "May 6, 2001", give none either.
+  - **A table whose only time column is a year number gets 1 January of its earliest year to 31 December of its latest** (hub item B-622, ruled by Brett on 2026-12-30). It got 1 January of both years. A year column has a name that says year (`year`, `brood_year`, `RETURN_YR`, `broodyear`), values that are all whole numbers from 1800 to 2500, and the role `temporal`. `yearly_catch`, `year_id` and `process_year` give nothing. A table that has a date keeps the coverage of its dates, where a year column beside the dates used to widen it.
+
+  metasalmon makes the same changes under B-607 and B-615, where a date held as text and a year column gave no coverage at all.
+
+* **`create_sdp()` writes a nullable float column that holds a missing value** (hub item B-608). A `Float64` or `Float32` column with `pd.NA`, which `DataFrame.convert_dtypes()` makes, stopped it with "boolean value of NA is ambiguous".
+
+* **`apply_salmon_dictionary()` reads a boolean column and no longer tests whether a value is truthy** (hub item B-609). For a column declared `boolean`:
+
+  - The text "FALSE" was `True`, as was every text that is not empty. Text is now read with the spellings the package reader accepts: `TRUE`, `true`, `True`, `T`, `t` and `1`, and the same for false.
+  - A missing value was `False` in a column of objects and `True` in a column of floats. It stays missing, and the column is then pandas' nullable `boolean`. With nothing missing it is `bool`, as before.
+  - A nullable `boolean` column with `pd.NA` stopped with "cannot convert float NaN to bool". It is kept.
+  - A present value that is no boolean, such as "yes", is named in the error. Under `strict=False` the column is kept as text.
+
+  metasalmon: B-610.
+
+* **`suggest_semantics()` names the column that a `search_fn` left out** (hub item B-611). An answer with no `source`, `ontology`, `label` or `iri` column raised `KeyError`. metasalmon: B-612.
+
+* **`find_terms()` refuses a query that is not one text value, by name** (hub item B-613). A number is searched as its text, a missing value is no search, and a list, a tuple or bytes raise `ValueError`. They raised `AttributeError` or `TypeError`, or searched for nothing. metasalmon: B-614.
+
 * **`validate_salmon_datapackage()` checks every rule the specification declares** (hub item B-463, the metasalmonpy half of metasalmon's B-48, metasalmon pull request #312). It now runs one check for each rule id in the bundled `sdp.rules.yaml`, read without PyYAML. An error from a rule carries the rule's id in its `sdp_rule_ids` attribute. Each such error is still a `ValueError`. A package that passed before can now be refused:
 
   - A dictionary with a `categorical` column needs a `metadata/codes.csv`.
