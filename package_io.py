@@ -884,7 +884,8 @@ def _warn_pruning_recorded_decisions(target: Path, writes) -> None:
     decisions = []
     if suggestions_path.is_file() and suggestions_path not in writes:
         try:
-            rows = read_sdp_csv(suggestions_path)
+            # A byte that is not UTF-8 is no reason to delete a decision without a word.
+            rows = read_sdp_csv(suggestions_path, utf8_columns=())
         except Exception:
             rows = pd.DataFrame()
         if "decision" in rows.columns:

@@ -5,8 +5,10 @@ way that rows, or a part of a value, were lost in silence in 0.6.3, or a stop th
 file (hub items B-539, B-541, B-544 and B-547).
 """
 
+import copy
 import datetime as dt
 import json
+import pickle
 import warnings
 from pathlib import Path
 
@@ -45,11 +47,12 @@ def read(root: Path):
     return call(ms.read_salmon_datapackage, str(root))
 
 
-def rewrite(package: dict, root: Path, **changed):
+def rewrite(package: dict, root: Path, prune: bool = False, **changed):
     parts = {**package, **changed}
     return call(
         ms.write_salmon_datapackage, parts["resources"], parts["dataset"], parts["tables"],
         parts["dictionary"], codes=parts["codes"], path=str(root), overwrite=True,
+        prune=prune,
     )
 
 
@@ -350,6 +353,7 @@ def test_a_data_file_with_one_column_keeps_its_blank_rows(tmp_path):
     (b"site", "site", []),
     # A header that is blank has no place that the reader can know: as before.
     (b'""\nA\n\nB\n', "Unnamed: 0", ["A", "B"]),
+    (b'""\nA\n\n\nB\n', "Unnamed: 0", ["A", "B"]),
     # A row with more fields than the header: as before.
     (b"a\n1,2\n\n3,4\n", "a", ["2", "4"]),
 ])
@@ -461,6 +465,12 @@ def test_a_data_file_that_is_not_utf_8_is_named_with_the_cell(two_tables):
         ("n,année\n1,é\n", "The name of column 2 is 'ann<e9>e'."),
         ("n\n1,2,é\n", "Column 3, row 1 below the header, has '<e9>'."),
         ('n,"a\nb"\n1,"x\né"\n', "Column a\\nb, row 1 below the header, has 'x\\n<e9>'."),
+        # A line of only spaces or tabs is no row, above the header and below it.
+        ("  \nn,site\n1,A\n \t \n2,Rivière\n",
+         "Column site, row 2 below the header, has 'Rivi<e8>re'."),
+        # In a file with one column it is a row (B-541).
+        ("\nsite\nA\n\n  \nRivière\n",
+         "Column site, row 4 below the header, has 'Rivi<e8>re'."),
         # The part of a long text that has the byte.
         ("n\n" + "x" * 300 + "é" + "y" * 300 + "\n",
          f"Column n, row 1 below the header, has '{'x' * 40}<e9>{'y' * 39}'."),
@@ -568,6 +578,22 @@ def test_a_byte_that_review_metadata_needs_stops_it_and_is_named(with_a_gap, fie
     for function in (ms.semantic_suggestions, ms.review_semantics):
         assert str(path) in refused(function, with_a_gap)
     assert files(with_a_gap) == before
+
+
+def test_a_prune_names_the_decisions_of_a_file_that_is_not_utf_8(with_a_gap):
+    path = _with_suggestions(with_a_gap, label="Rivière")
+    package, _ = read(with_a_gap)
+    said = rewrite(package, with_a_gap, prune=True)[1]
+    assert any("about to delete semantic_suggestions.csv, which records 2 review decisions" in one
+               for one in said)
+    assert not path.exists()
+
+
+def test_a_copy_of_the_error_is_the_same_error():
+    error = ms.InvalidUTF8Error("x.csv", "Column a, row 1 below the header, has '<e8>'.")
+    for one in (copy.copy(error), pickle.loads(pickle.dumps(error))):
+        assert type(one) is ms.InvalidUTF8Error and str(one) == str(error)
+    assert str(error).count("not valid UTF-8") == 1
 
 
 # --- the fraction of a second (B-547) -------------------------------------------------

@@ -168,7 +168,13 @@ class InvalidUTF8Error(UnicodeError):
     """
 
     def __init__(self, path, place: str = "", is_csv: bool = True) -> None:
-        super().__init__(
+        # The arguments and not the message, so that a copy or a pickle of the error,
+        # such as one from a worker process, is the same error.
+        super().__init__(path, place, is_csv)
+
+    def __str__(self) -> str:
+        path, place, is_csv = self.args
+        return (
             f"{path} has text that is not valid UTF-8, so it cannot be read. "
             + (f"{place} A byte that is not UTF-8 is shown as its code, such as <e8>. "
                if place else "")
@@ -194,14 +200,20 @@ def _invalid_utf8_cells(path) -> list[tuple[str, str]]:
     """The column and the place of each CSV cell with text that is not UTF-8.
 
     It is empty where the cells cannot be told apart, such as in a file that pandas
-    unpacks. The rows are counted as pandas counts them: an empty line is no row.
+    unpacks. The rows are counted as the reader counts them: a line that is empty, or has
+    only spaces or tabs, is a row only below the header of a file with one column.
     """
     if Path(path).suffix.lower() in _PACKED_SUFFIXES:
         return []
     text = Path(path).read_bytes().decode("utf-8-sig", errors="surrogateescape")
-    lines = csv.reader(io.StringIO(text.replace("\0", ""), newline=""), skipinitialspace=True)
+    lines = list(io.StringIO(text.replace("\0", ""), newline=""))
+    reader, rows, start = csv.reader(lines, skipinitialspace=True), [], 0
     try:
-        rows = [row for row in lines if row]
+        for row in reader:
+            blank = not "".join(lines[start:reader.line_num]).strip(" \t\r\n")
+            start = reader.line_num
+            if not blank or (rows and len(rows[0]) == 1):
+                rows.append(row)
     except csv.Error:
         return []
     header, cells = rows[0], []
