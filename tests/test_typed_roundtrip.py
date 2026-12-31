@@ -160,6 +160,68 @@ def test_a_value_that_fails_its_declared_type_keeps_its_token_and_is_reported(tm
     assert issues["column_name"].iloc[0] == "count"
 
 
+# Hub B-584: a package that metasalmon wrote, where readr gives a few numbers 17
+# significant digits.
+
+
+def _package_with_cpue(tmp_path, texts, codes=None):
+    """A package whose number column ``cpue`` holds these texts on disk."""
+    path = tmp_path / "package"
+    create_sdp(
+        pd.DataFrame({"site": ["a", "b"], "cpue": [1.5, 2.5]}),
+        path=str(path), dataset_id="d", table_id="catch", seed_semantics=False,
+    )
+    (path / "data" / "catch.csv").write_text(
+        "site,cpue\n" + "".join(f"{site},{text}\n" for site, text in zip("ab", texts)),
+        encoding="utf-8",
+    )
+    if codes is not None:
+        (path / "metadata" / "codes.csv").write_text(
+            "dataset_id,table_id,column_name,code_value,code_label\n"
+            + "".join(f"d,catch,cpue,{code},{code}\n" for code in codes),
+            encoding="utf-8",
+        )
+    return str(path)
+
+
+def test_a_package_with_numbers_that_readr_writes_with_17_digits_is_valid(tmp_path):
+    path = _package_with_cpue(tmp_path, ["1.4748000000000001", "427.79880000000003"])
+    result = validate_salmon_datapackage(path, require_iris=False)
+    assert len(result["issues"]) == 0
+    frame = read_salmon_datapackage(path)["resources"]["catch"]
+    assert frame["cpue"].dtype == "float64"
+    assert list(frame["cpue"]) == [1.4748, 427.7988]
+    assert "ms_value_type_mismatches" not in frame.attrs
+
+
+@pytest.mark.parametrize(
+    "text", ["9007199254740993", "90071992547409900", "0.12345678901234567"]
+)
+def test_a_number_that_loses_a_digit_still_makes_a_package_invalid(tmp_path, text):
+    path = _package_with_cpue(tmp_path, ["1.4748000000000001", text])
+    with pytest.raises(ValueError, match=f"beyond exact numeric precision.*{text}"):
+        validate_salmon_datapackage(path, require_iris=False)
+    frame = read_salmon_datapackage(path)["resources"]["catch"]
+    assert list(frame["cpue"]) == ["1.4748000000000001", text]
+
+
+def test_a_code_of_a_number_column_can_have_17_digits(tmp_path):
+    # The same number in the data and in codes.csv, each in its own text.
+    path = _package_with_cpue(
+        tmp_path, ["1.4748000000000001", "0.1"], codes=["1.4748", "0.10000000000000001"]
+    )
+    assert len(validate_salmon_datapackage(path, require_iris=False)["issues"]) == 0
+
+
+def test_a_code_that_loses_a_digit_is_still_refused(tmp_path):
+    # 0.12345678901234567 is read as the double 0.12345678901234566.
+    path = _package_with_cpue(
+        tmp_path, ["0.12345678901234566", "0.1"], codes=["0.12345678901234567", "0.1"]
+    )
+    with pytest.raises(ValueError, match="codes.csv value.*beyond exact numeric precision"):
+        validate_salmon_datapackage(path, require_iris=False)
+
+
 def test_the_descriptor_derives_every_uri_from_the_loaded_bundle(tmp_path):
     _, destination = _roundtrip(tmp_path)
     descriptor = json.loads((destination / "datapackage.json").read_text(encoding="utf-8"))

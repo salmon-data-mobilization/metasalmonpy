@@ -31,10 +31,13 @@ second test rather than a wider first one.
 WHERE THE CLAIM IS NOT YET TRUE, and each is a residual and not a choice: an IRI
 the term list refuses in a file that no ``set_sdp_*()`` call writes (the extension
 CSVs, an SSSOM mapping set, the reviewed-selections ledger); the rules that read a
-published vocabulary for a method, a protocol or a statistical modifier (hub item
-B-463), for its TYPE and for whether the vocabulary still declares a term that the
-list holds as retired, which need a network that this function does not use; a
-``datapackage.json`` that disagrees with the CSVs; and an ``*_iri`` column that the
+published vocabulary for a method, a protocol, a statistical modifier or the term
+of a code in a ``sosa:usedProcedure`` column (hub item B-463), for its TYPE and for
+whether the vocabulary still declares a term that the list holds as retired, which
+need a network that this function does not use; a method, or the term of such a
+code, in a vocabulary that is neither smn nor gcdfo, which strict validation refuses
+as not checked (a protocol or a statistical modifier from outside passes with a
+warning); a ``datapackage.json`` that disagrees with the CSVs; and an ``*_iri`` column that the
 schema does not declare. The docstring of :func:`review_metadata` names them to the
 user.
 
@@ -698,11 +701,15 @@ def review_metadata(path) -> MetadataReview:
       the observation components, ``semantic_vocabulary.csv``, an SSSOM mapping set
       and the reviewed-selections ledger) or in an ``*_iri`` column the schema does
       not declare. No ``set_sdp_*()`` call writes those;
-    * a ``method_iri``, a ``protocol_iri`` or a ``statistical_modifier_iri`` that
-      the published vocabulary refuses: a term that is not of the type its field
-      needs, or a retired term that the vocabulary no longer declares. A
-      ``set_sdp_*()`` call corrects the field, but validation learns this from the
-      published vocabulary, and this function does not use a network;
+    * a ``method_iri``, a ``protocol_iri``, a ``statistical_modifier_iri`` or the
+      ``term_iri`` of a code in a ``sosa:usedProcedure`` column that the published
+      vocabulary refuses: a term that is not of the type its field needs, or a
+      retired term that the vocabulary no longer declares. A ``set_sdp_*()`` call
+      corrects the field, but validation learns this from the published
+      vocabulary, and this function does not use a network;
+    * a ``method_iri``, or the ``term_iri`` of such a code, in a vocabulary that is
+      neither ``smn`` nor ``gcdfo``. Validation cannot check that it is a
+      procedure, and strict validation refuses a method that it did not check;
     * a ``datapackage.json`` that no longer agrees with the CSVs.
 
     :func:`validate_salmon_datapackage` names each one.

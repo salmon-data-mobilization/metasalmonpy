@@ -15,9 +15,9 @@ both languages:
   significant digits, a POSIXct collapses sub-resolution instants), and no
   amount of careful formatting downstream can recover what the collector
   discarded.
-* Fidelity is decided by an actual round trip — token versus the shortest
-  rendering of the value it produced — not by digit or exponent thresholds,
-  which misclassify in both directions at the boundaries.
+* Fidelity is decided by an actual round trip — token versus the texts of the
+  value it produced — not by digit or exponent thresholds, which misclassify
+  in both directions at the boundaries.
 
 **Logged decision — ``integer`` reads as a float, not ``Int64``**
 (2026-08-17, S10 rung 3). metasalmon reads both ``integer`` and ``number``
@@ -470,17 +470,37 @@ def numeric_token_lossy(token: Any) -> bool:
         return True
     if parsed == 0 and exponent is not None:
         return True
+    if exponent is not None and abs(exponent) > 290:
+        return True
+
+    # A token is the number when it is what a writer of 17, 16 or 15
+    # significant digits makes of it. ``readr::write_csv()`` writes 1.4748 as
+    # 1.4748000000000001, for 1 to 3 in 1,000 numbers of four to six decimals,
+    # so a package that metasalmon wrote was refused (hub B-584).
+    #
+    # Not for a whole number from 2^53 without an exponent: that can be a tag
+    # number or another identifier, where every digit counts, so it has to be
+    # the one text of the last rule. 251479239496275140 is refused, and
+    # 2.5147923949627514e17 is the same double written as a measurement.
+    text = str(token).strip(_TRIM)
+    if abs(parsed) < 2.0**53 or "e" in text.lower():
+        if any(
+            _decimal_tokens_equal(text, f"{parsed:.{places}e}")
+            for places in (16, 15, 14)
+        ):
+            return False
+
+    # Every other token has to be the shortest rendering that reads back as
+    # the same double. ``log10()`` rounds up for a double just below a power of
+    # ten, so the test of the exponent refuses 9999999999999998, which a double
+    # holds exactly (hub B-593).
     parsed_exponent = (
         math.floor(math.log10(abs(parsed))) if parsed != 0 else None
     )
     if exponent is not None and parsed_exponent is not None:
         if exponent != parsed_exponent:
             return True
-    if exponent is not None and abs(exponent) > 290:
-        return True
-    return not _decimal_tokens_equal(
-        str(token).strip(_TRIM), shortest_round_trip(parsed)
-    )
+    return not _decimal_tokens_equal(text, shortest_round_trip(parsed))
 
 
 # --- datetime fidelity -----------------------------------------------------
