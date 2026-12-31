@@ -4737,16 +4737,29 @@ def validate_salmon_datapackage(
     vocabularies that metasalmonpy ships, and makes no request to do it. The IRIs
     are the ones :func:`verify_sdp_semantic_iris` requests: the ``*_iri`` fields of
     the metadata CSVs, the accepted rows of the reviewed-selections ledger and the
-    IRIs of the reviewed SSSOM mapping sets.
+    IRIs of the reviewed SSSOM mapping sets. A short name (CURIE) in a mapping set,
+    such as ``smn:Stock``, is compared too, although
+    :func:`verify_sdp_semantic_iris` does not request it. Validation reads it as the
+    address that the ``curie_map`` of its set, or a built-in prefix of SSSOM, gives
+    it, and the message shows both.
 
     An ``smn`` or ``gcdfo`` IRI that names no term in the list is a warning, and an
     error under ``require_iris=True``. The message names the cell, the IRI and the
     version of the vocabulary that the list was built from. Another spelling of a
     real term is treated the same, such as ``http://`` for ``https://``, another
     letter case, ``gcdfo#ConservationUnit`` for ``gcdfo/salmon#ConservationUnit``
-    or the CURIE ``smn:Stock``, and its message gives the exact IRI to write. A term
-    that its vocabulary has deprecated or removed is a warning in both modes,
-    because it was a term when the package was written.
+    or the CURIE ``smn:Stock`` in a metadata CSV, and its message gives the exact IRI
+    to write. A term that its vocabulary has deprecated or removed is a warning in
+    both modes, because it was a term when the package was written.
+
+    Where the ``curie_map`` of a mapping set gives a prefix the wrong address of a
+    vocabulary's terms, validation reports the prefix once, with the address to write,
+    and not each short name. Such an address is another spelling
+    (``http://w3id.org/smn/``), the address without its last character
+    (``https://w3id.org/smn``), or the address with a name and a ``#`` after it. That
+    is a warning, and an error under ``require_iris=True``. A ``predicate_id`` in the
+    SKOS namespace that is not a property of SKOS, such as ``skos:totallySameMatch``,
+    is a warning in both modes.
 
     The fields that a published vocabulary decides (above) are the exception: a
     table's ``method_iri``, the ``term_iri`` of a code in a ``sosa:usedProcedure``
@@ -4759,11 +4772,11 @@ def validate_salmon_datapackage(
     Not compared: the address of an ontology itself, of a version of it (three
     numbers, such as ``https://w3id.org/smn/0.0.5``) or of a path below its
     namespace (such as ``https://w3id.org/smn/modules/01-entity-systematics``), and
-    a CURIE in an SSSOM mapping set. The reviewed-selections ledger and
-    ``metadata/semantic_vocabulary.csv`` are not compared when they cannot be read,
-    and a warning says so. A ledger also cannot be read where the package has an EML
-    mapping sidecar, which can name the ledger, and PyYAML is not installed: install
-    ``metasalmonpy[eml]``.
+    a row of an SSSOM mapping set with the ``predicate_modifier`` ``Not``. The
+    reviewed-selections ledger and ``metadata/semantic_vocabulary.csv`` are not
+    compared when they cannot be read, and a warning says so. A ledger also cannot be
+    read where the package has an EML mapping sidecar, which can name the ledger, and
+    PyYAML is not installed: install ``metasalmonpy[eml]``.
 
     The list is a snapshot. ``data/shared-vocabulary-terms.json`` in the installed
     package names the version of each vocabulary, the files it was built from and

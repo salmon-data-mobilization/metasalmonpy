@@ -20,6 +20,9 @@ What these tests hold:
    and the message names the file, the row and the field.
 5. A cell that a rule of hub item B-463 and the list both refuse is one issue, and it
    says what the list says.
+6. A short name in an SSSOM mapping set is judged as the address that the
+   ``curie_map`` of its set gives it, and a ``predicate_id`` in the SKOS namespace must
+   be a SKOS property (hub item B-555, the mirror of B-554).
 
 metasalmon builds the list and tests the script that does.
 ``test_shared_vocabulary_terms_parity.py`` compares the two packages' copies.
@@ -56,7 +59,7 @@ from metasalmonpy import (
     vocabulary_graph,
     write_sdp_sssom,
 )
-from metasalmonpy.semantic_iri_verification import _selected_iris
+from metasalmonpy.semantic_iri_verification import _selected_iris, verify_sdp_semantic_iris
 from metasalmonpy.shared_vocabulary_terms import (
     _read_shared_term_list,
     _shared_term_findings,
@@ -653,7 +656,8 @@ def test_every_file_that_holds_a_selected_semantic_iri_is_asked_about_and_named(
     write_sdp_sssom(root, [
         mapping_set(
             "term-test-1",
-            # A rejected candidate, and a CURIE, which is SSSOM's own notation.
+            # A rejected candidate, and a short name, which is judged as the address that
+            # the curie_map gives it (hub item B-555).
             mapping("S-0001", "Not", no_such("Negated")),
             mapping("S-0002", "", no_such("Mapped")),
             mapping("S-0003", "", "smn:NoSuchCurie"),
@@ -681,6 +685,8 @@ def test_every_file_that_holds_a_selected_semantic_iri_is_asked_about_and_named(
         f"metadata/semantic_vocabulary.csv row 1 field iri: {no_such('VocabularyTerm')}",
         # The number of a row counts the rows that select nothing.
         f"{first_set} row 2 field object_id: {no_such('Mapped')}",
+        # The short name is shown as the file has it, with its address after it.
+        f"{first_set} row 3 field object_id: smn:NoSuchCurie ({no_such('Curie')})",
         f"{second_set} row 1 field object_id: {no_such('MappedInTheSecondSet')}",
         f"reviewed_semantic_selections.csv row 2 field iri: {no_such('Accepted')}",
     ]
@@ -688,10 +694,12 @@ def test_every_file_that_holds_a_selected_semantic_iri_is_asked_about_and_named(
     assert {(one["outcome"], one["level"]) for one in findings} == {("unlisted", "strict")}
 
     # The same package through the collector that verify_sdp_semantic_iris() reads:
-    # every IRI reported above is one that it selects, so the two checks agree about
-    # what a package selects.
+    # every full IRI reported above is one that it selects, so the two checks agree about
+    # which full IRIs a package selects. It requests no short name, and no address that a
+    # short name stands for.
     selected = _selected_iris(root)
-    assert {one.rsplit(": ", 1)[-1] for one in expected} <= set(selected)
+    assert {one.rsplit(": ", 1)[-1] for one in expected if "smn:NoSuchCurie" not in one
+            } <= set(selected)
     assert not [iri for iri in selected if re.search(
         "Rejected|Negated|Candidate|SourceDocument|NoSuchCurie", iri)]
 
@@ -1108,6 +1116,382 @@ def test_a_row_is_named_only_where_a_finding_reports_its_cell(tmp_path, monkeypa
     (found,) = _shared_term_findings(bad)
     assert f"(table_id={TABLE}, column_name=WATERBODY) field term_iri" in found["message"]
     assert named == [3]
+
+
+# --- a short name in an SSSOM mapping set (hub item B-555) ------------------------
+
+SMN, GCDFO, SKOS = smn(""), gcdfo(""), "http://www.w3.org/2004/02/skos/core#"
+RETIRED = "EscapementMeasurement"
+
+
+def mapping_source(directory, rows, curie_map=None, name="term-test") -> Path:
+    """A reviewed mapping set. Each row is a predicate and an object, or those two with a
+    modifier between them.
+
+    ``write_sdp_sssom()`` sorts the mappings and a finding names the row of the file in
+    the package, so the subjects are numbered to sort in the order given. ``skos``,
+    ``semapv`` and ``sssom`` are built-in prefixes, so no set declares them.
+    """
+    if curie_map is None:
+        curie_map = {"smn": SMN, "gcdfo": GCDFO}
+    lines = [
+        "# sssom_version: 1.1", f"# mapping_set_id: https://example.org/mappings/{name}",
+        "# mapping_set_version: v0", "# license: https://creativecommons.org/licenses/by/4.0/",
+        "# subject_source: https://example.org/subject/", "# subject_source_version: v0",
+        "# object_source: https://example.org/object/", "# object_source_version: v0",
+        "# curie_map:", *(f"#   {prefix}: {address}" for prefix, address in curie_map.items()),
+        "\t".join(["subject_id", "predicate_id", "predicate_modifier", "object_id",
+                   "mapping_justification", "mapping_cardinality"]),
+    ]
+    for at, row in enumerate(rows, start=1):
+        predicate, modifier, target = row if len(row) == 3 else (row[0], "", row[1])
+        lines.append("\t".join([
+            f"https://example.org/subject/S-{at:04d}", predicate, modifier, target,
+            "semapv:ManualMappingCuration", "1:0" if target == "sssom:NoTermFound" else "",
+        ]))
+    source = directory / f"{name}.sssom.tsv"
+    source.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return source
+
+
+def mapped(coho, rows, curie_map=None) -> str:
+    """Put a mapping set into the package, and return its path there."""
+    write_sdp_sssom(coho, [mapping_source(coho.parent, rows, curie_map)])
+    manifest = json.loads((coho / "metadata/semantic/mapping-sets.json").read_text("utf-8"))
+    return manifest["mapping_sets"][0]["path"]
+
+
+def unlisted(vocabulary: str) -> str:
+    return (
+        f"is not in the list of {vocabulary} terms that metasalmonpy ships "
+        f"({listed(vocabulary)}). Correct the spelling, or choose a term with "
+        "`find_terms()`. If the term is newer than the list, update metasalmonpy."
+    )
+
+
+def retired(vocabulary: str) -> str:
+    return (
+        f"is a retired term: {listed(vocabulary)} has deprecated or removed it. Choose a "
+        "current term with `find_terms()`."
+    )
+
+
+def prefix_finding(mapping_set: str, prefix: str, address: str, vocabulary: str) -> str:
+    return (
+        f"{mapping_set} curie_map prefix {prefix}: {address} is not the exact address of "
+        f"the {vocabulary} terms. Write it as {SMN if vocabulary == 'smn' else GCDFO}. The "
+        "short names with this prefix were compared with the list that metasalmonpy ships "
+        f"({listed(vocabulary)}) as that address gives them."
+    )
+
+
+def assert_judged(root, strict, warned=()) -> None:
+    """The findings are ``strict`` and then ``warned``, and only ``strict`` is refused."""
+    findings = _shared_term_findings(root)
+    assert [one["message"] for one in findings] == [*strict, *warned]
+    assert [one["level"] for one in findings] == ["strict"] * len(strict) + [
+        "warning"] * len(warned)
+    result, error, _ = validated(root, False)
+    assert error is None
+    assert list(result["semantic_validation"]["issues"]["message"]) == [*strict, *warned]
+    result, error, _ = validated(root, True)
+    if strict:
+        assert f"failed with {len(strict)} unresolved review issue" in error
+        assert all(message in error for message in strict[:10])
+    else:
+        assert error is None
+        assert list(result["semantic_validation"]["issues"]["message"]) == list(warned)
+
+
+def test_a_short_name_is_expanded_by_the_whole_name_of_its_prefix_and_an_address_never():
+    from metasalmonpy.sssom import _expand_short_name
+
+    curie_map = {"smn": SMN, "other": "https://example.org/other/", "urn": SMN}
+
+    def address(value, prefixes=curie_map):
+        found = _expand_short_name(value, prefixes)
+        return None if found is None else found.address
+
+    assert address("smn:Stock") == smn("Stock")
+    assert address("other:a:b") == "https://example.org/other/a:b"
+    assert address("skos:exactMatch") == SKOS + "exactMatch"
+    # ``urn`` is a scheme to SSSOM, also in a set that declares it as a prefix.
+    for value in ("sm:Stock", "smnx:Stock", "SMN:Stock", smn("Stock"), "urn:Stock",
+                  "no prefix", "smn:", ""):
+        assert address(value) is None, value
+    # A prefix that the set declares is read from the set, not from the built-in ones.
+    assert address("skos:a", {"skos": "https://example.org/skos/"}) == "https://example.org/skos/a"
+
+
+def test_an_invented_term_that_a_mapping_set_writes_as_a_short_name_is_refused(
+    coho, no_sockets
+):
+    mapping_set = mapped(coho, [
+        ("skos:closeMatch", "smn:NoSuchTerm"),
+        ("skos:closeMatch", "gcdfo:NoSuchTerm"),
+        # KNOWN GOOD: a term of each list, and one through a prefix of another name.
+        ("skos:exactMatch", "smn:Stock"),
+        ("skos:exactMatch", "gcdfo:SpawnerAbundance"),
+        ("skos:exactMatch", "term:returnYear"),
+        # The address of a prefix decides, and not its name.
+        ("skos:closeMatch", "term:NoSuchOtherName"),
+        # A rejected candidate is not a selection, and a gap is not a term.
+        ("skos:exactMatch", "Not", "smn:NoSuchNegated"),
+        ("skos:exactMatch", "sssom:NoTermFound"),
+        ("skos:closeMatch", "smn.v1:NoSuchDotted"),
+        # KNOWN LIMITS, pinned so that a change to either is a decision. SSSOM reads both
+        # as an address: a value with ``://``, and one whose prefix is named urn, mailto,
+        # doi, tag or data.
+        ("skos:closeMatch", "smn://NoSuchLimit"),
+        ("skos:closeMatch", "data:NoSuchLimit"),
+        # A real term in another letter case. It is right to write the whole address too.
+        ("skos:exactMatch", "smn:stock"),
+        # Each short name of a list in one cell is judged.
+        ("skos:exactMatch", "smn:Stock|smn:NoSuchListed|gcdfo:NoSuchListed"),
+    ], {"smn": SMN, "gcdfo": GCDFO, "term": SMN, "smn.v1": SMN, "data": SMN})
+
+    def cell(row, value, address):
+        return f"{mapping_set} row {row} field object_id: {value} ({address})"
+
+    assert_judged(coho, [
+        f"{cell(1, 'smn:NoSuchTerm', smn('NoSuchTerm'))} {unlisted('smn')}",
+        f"{cell(2, 'gcdfo:NoSuchTerm', gcdfo('NoSuchTerm'))} {unlisted('gcdfo')}",
+        f"{cell(6, 'term:NoSuchOtherName', smn('NoSuchOtherName'))} {unlisted('smn')}",
+        f"{cell(9, 'smn.v1:NoSuchDotted', smn('NoSuchDotted'))} {unlisted('smn')}",
+        f"{cell(12, 'smn:stock', smn('stock'))} is not the exact IRI of a term in the list "
+        f"that metasalmonpy ships ({listed('smn')}). Write it as {smn('Stock')}.",
+        f"{cell(13, 'smn:NoSuchListed', smn('NoSuchListed'))} {unlisted('smn')}",
+        f"{cell(13, 'gcdfo:NoSuchListed', gcdfo('NoSuchListed'))} {unlisted('gcdfo')}",
+    ])
+
+
+def test_a_retired_term_that_a_mapping_set_writes_as_a_short_name_is_only_a_warning(coho):
+    mapping_set = mapped(coho, [("skos:exactMatch", f"gcdfo:{RETIRED}")])
+    assert_judged(coho, [], [
+        f"{mapping_set} row 1 field object_id: gcdfo:{RETIRED} ({gcdfo(RETIRED)}) "
+        + retired("gcdfo")
+    ])
+
+
+def test_a_prefix_named_smn_that_the_set_declares_as_another_address_is_not_judged(coho):
+    # The text ``smn:NoSuchTerm`` alone is an unlisted term to the list, so the list must
+    # be asked about the address.
+    assert outcome("smn:NoSuchTerm") == "unlisted"
+    mapping_set = mapped(coho, [
+        ("skos:exactMatch", "smn:NoSuchTerm"),
+        ("skos:exactMatch", "smn:stock"),
+        ("skos:exactMatch", "term:NoSuchTerm"),
+    ], {"smn": "https://example.org/vocabulary/", "term": SMN})
+    assert_judged(coho, [
+        f"{mapping_set} row 3 field object_id: term:NoSuchTerm ({smn('NoSuchTerm')}) "
+        + unlisted("smn")
+    ])
+
+
+def test_a_prefix_with_another_spelling_of_a_namespace_is_one_finding(coho):
+    good_rows = 40
+    mapping_set = mapped(coho, [("skos:exactMatch", "smn:Stock")] * good_rows + [
+        # After the correction of the prefix these two are still wrong.
+        ("skos:closeMatch", "smn:NoSuchTerm"),
+        ("skos:exactMatch", f"gcdfo:{RETIRED}"),
+        ("skos:exactMatch", "gcdfo:SpawnerAbundance"),
+        # An exact address is not reported. Nor is one that goes on below it: ``type:6``
+        # is gcdfo's term Type6, as the list spells it.
+        ("skos:exactMatch", "term:returnYear"),
+        ("skos:exactMatch", "type:6"),
+    ], {"smn": "http://w3id.org/smn/", "gcdfo": "https://w3id.org/gcdfo#", "term": SMN,
+        "type": gcdfo("Type")})
+    assert outcome(gcdfo("Type6")) is None and gcdfo("Type6") in _shared_term_list()["gcdfo"].by_iri
+    assert_judged(coho, [
+        prefix_finding(mapping_set, "smn", "http://w3id.org/smn/", "smn"),
+        prefix_finding(mapping_set, "gcdfo", "https://w3id.org/gcdfo#", "gcdfo"),
+        f"{mapping_set} row {good_rows + 1} field object_id: smn:NoSuchTerm "
+        f"(http://w3id.org/smn/NoSuchTerm) {unlisted('smn')}",
+    ], [
+        f"{mapping_set} row {good_rows + 2} field object_id: gcdfo:{RETIRED} "
+        f"(https://w3id.org/gcdfo#{RETIRED}) {retired('gcdfo')}",
+    ])
+
+
+def test_a_prefix_that_lacks_only_the_separator_is_one_finding(coho):
+    root, dfo = "https://w3id.org/smn", "https://w3id.org/gcdfo/salmon"
+    mapping_set = mapped(coho, [
+        # ``smn:NoSuchTerm`` is https://w3id.org/smnNoSuchTerm here, which is no place that
+        # the list is asked about.
+        ("skos:closeMatch", "smn:NoSuchTerm"),
+        ("skos:exactMatch", "smn:Stock"),
+        ("skos:closeMatch", "gcdfo:NoSuchTerm"),
+        ("skos:exactMatch", "gcdfo:SpawnerAbundance"),
+        ("skos:exactMatch", "loud:Stock"),
+        # THE SAME ADDRESSES, USED CORRECTLY: the short name brings the separator.
+        ("skos:closeMatch", "root:/NoSuchTerm"),
+        ("skos:exactMatch", "root:/Stock"),
+        ("skos:exactMatch", "dfo:#SpawnerAbundance"),
+        # One prefix used in both ways: this name is right.
+        ("skos:exactMatch", "smn:/Stock"),
+        # ``gcdfo`` alone is not the place of gcdfo's terms without its separator.
+        ("skos:exactMatch", "above:NoSuchTerm"),
+        # A percent-encoded separator is a separator, and a query leaves the ontology.
+        ("skos:exactMatch", "root:%2FStock"),
+        ("skos:exactMatch", "root:?v=1"),
+        ("skos:exactMatch", "profile:SomeProfileTerm"),
+    ], {"smn": root, "gcdfo": dfo, "loud": "HTTP://W3ID.ORG/SMN", "root": root, "dfo": dfo,
+        "above": "https://w3id.org/gcdfo", "profile": f"{root}/profile/hakai/"})
+
+    def cell(row, value):
+        return f"{mapping_set} row {row} field object_id: {value}"
+
+    assert_judged(coho, [
+        prefix_finding(mapping_set, "smn", root, "smn"),
+        prefix_finding(mapping_set, "gcdfo", dfo, "gcdfo"),
+        prefix_finding(mapping_set, "loud", "HTTP://W3ID.ORG/SMN", "smn"),
+        f"{cell(1, f'smn:NoSuchTerm ({root}NoSuchTerm)')} {unlisted('smn')}",
+        f"{cell(3, f'gcdfo:NoSuchTerm ({dfo}NoSuchTerm)')} {unlisted('gcdfo')}",
+        f"{cell(6, f'root:/NoSuchTerm ({root}/NoSuchTerm)')} {unlisted('smn')}",
+        f"{cell(11, f'root:%2FStock ({root}%2FStock)')} is not the exact IRI of a term in "
+        f"the list that metasalmonpy ships ({listed('smn')}). Write it as {smn('Stock')}.",
+    ])
+
+
+def test_a_prefix_with_a_name_and_a_fragment_after_the_namespace_is_one_finding(coho):
+    # Hub item B-597. With this prefix every short name is a fragment of one name that is
+    # not a term, ``terms``, so no short name is right and the prefix is the one thing to
+    # correct. metasalmon reports each of these mappings.
+    terms, release = smn("terms#"), "https://w3id.org/gcdfo/salmon/0.0.9#"
+    mapping_set = mapped(coho, [
+        ("skos:exactMatch", "smn:Stock"),
+        ("skos:exactMatch", "smn:returnYear"),
+        ("skos:exactMatch", "smn:Population"),
+        ("skos:closeMatch", "smn:NoSuchTerm"),
+        ("skos:closeMatch", "right:NoSuchTerm"),
+        ("skos:exactMatch", "gcdfo:SpawnerAbundance"),
+        # Not the list's to judge, as a full address there is not: a fragment of a path
+        # below the namespace.
+        ("skos:exactMatch", "module:NoSuchTerm"),
+        # A prefix for the first part of a name has no ``#`` after that name. It is a right
+        # prefix, so an invented name behind it is one finding for the mapping.
+        ("skos:closeMatch", "part:NoSuchTerm"),
+    ], {"smn": terms, "right": SMN, "gcdfo": release,
+        "module": smn("modules/07-controlled-vocabularies#"), "part": smn("Fish")})
+    assert_judged(coho, [
+        prefix_finding(mapping_set, "smn", terms, "smn"),
+        prefix_finding(mapping_set, "gcdfo", release, "gcdfo"),
+        f"{mapping_set} row 4 field object_id: smn:NoSuchTerm ({terms}NoSuchTerm) "
+        + unlisted("smn"),
+        f"{mapping_set} row 5 field object_id: right:NoSuchTerm ({smn('NoSuchTerm')}) "
+        + unlisted("smn"),
+        f"{mapping_set} row 8 field object_id: part:NoSuchTerm ({smn('FishNoSuchTerm')}) "
+        + unlisted("smn"),
+    ])
+
+
+def test_each_set_of_a_package_gets_its_own_finding_for_a_prefix(coho):
+    # Capitals, and a percent-encoded letter: each is still the place of the smn terms.
+    curie_map = {"smn": "HTTPS://W3ID.ORG/SMN/", "enc": "https://w3id.org/sm%6E/"}
+    rows = [("skos:exactMatch", "smn:Stock"), ("skos:exactMatch", "enc:Stock")]
+    write_sdp_sssom(coho, [
+        mapping_source(coho.parent, rows, curie_map, name) for name in ("set-a", "set-b")])
+    assert_judged(coho, [
+        prefix_finding(f"metadata/semantic/{name}.sssom.tsv", prefix, address, "smn")
+        for name in ("set-a", "set-b") for prefix, address in curie_map.items()
+    ])
+
+
+def test_a_predicate_in_the_skos_namespace_that_skos_does_not_have_is_only_a_warning(coho):
+    https = "https://www.w3.org/2004/02/skos/core#"
+    capitals = "http://www.w3.org/2004/02/SKOS/core#"
+    mapping_set = mapped(coho, [(*row, "smn:Stock") for row in (
+        ("skos:totallySameMatch",),
+        (f"{SKOS}totallySameMatch",),
+        # A class of SKOS is not a property.
+        ("skos:Concept",),
+        # A real property in another letter case, and with ``https://``.
+        ("skos:exactmatch",),
+        (f"{https}closeMatch",),
+        ("skos:broadMatch|skos:nearlyMatch",),
+        (f"{capitals}exactMatch",),
+        # KNOWN GOOD. A property that is not a mapping property is still a property.
+        ("skos:exactMatch",),
+        (f"{SKOS}narrowMatch",),
+        ("skos:related",),
+        # Not asked about: another vocabulary, and a rejected candidate.
+        ("https://example.org/predicate/totallySameMatch",),
+        ("skos:noSuchNegated", "Not"),
+    )] + [("skos:exactMatch", "skos:noSuchObject")])
+    properties = (
+        "The mapping properties of SKOS are skos:exactMatch, skos:closeMatch, "
+        "skos:broadMatch, skos:narrowMatch and skos:relatedMatch."
+    )
+    none = f"is not a SKOS property: SKOS has no property of that name. {properties}"
+
+    def respelled(exact):
+        return f"is not a SKOS property as SKOS writes it. Write it as {exact}. {properties}"
+
+    def cell(row, value):
+        return f"{mapping_set} row {row} field predicate_id: {value}"
+
+    assert_judged(coho, [], [
+        f"{cell(1, f'skos:totallySameMatch ({SKOS}totallySameMatch)')} {none}",
+        f"{cell(2, f'{SKOS}totallySameMatch')} {none}",
+        f"{cell(3, f'skos:Concept ({SKOS}Concept)')} {none}",
+        f"{cell(4, f'skos:exactmatch ({SKOS}exactmatch)')} {respelled('skos:exactMatch')}",
+        f"{cell(5, f'{https}closeMatch')} {respelled(f'{SKOS}closeMatch')}",
+        f"{cell(6, f'skos:nearlyMatch ({SKOS}nearlyMatch)')} {none}",
+        f"{cell(7, f'{capitals}exactMatch')} {respelled(f'{SKOS}exactMatch')}",
+    ])
+
+
+def test_the_skos_properties_are_the_28_of_the_skos_reference():
+    # Appendix A of https://www.w3.org/TR/skos-reference/, "SKOS Properties and Classes".
+    from metasalmonpy.shared_vocabulary_terms import _SKOS_PROPERTIES
+
+    assert sorted(_SKOS_PROPERTIES) == sorted([
+        "altLabel", "broadMatch", "broader", "broaderTransitive", "changeNote", "closeMatch",
+        "definition", "editorialNote", "exactMatch", "example", "hasTopConcept",
+        "hiddenLabel", "historyNote", "inScheme", "mappingRelation", "member", "memberList",
+        "narrowMatch", "narrower", "narrowerTransitive", "notation", "note", "prefLabel",
+        "related", "relatedMatch", "scopeNote", "semanticRelation", "topConceptOf",
+    ])
+
+
+def test_validation_changes_no_byte_and_the_dereference_report_requests_no_short_name(
+    coho, tmp_path
+):
+    def requested():
+        asked = []
+        verify_sdp_semantic_iris(
+            coho, report_path=tmp_path / "dereference.csv", sleep_fn=lambda _: None,
+            requester=lambda iri: asked.append(iri) or {"status": 200, "final_url": iri},
+        )
+        return set(asked)
+
+    def files():
+        return {path: path.read_bytes() for path in coho.rglob("*") if path.is_file()}
+
+    without_set = requested()
+    assert len(without_set) > 5
+    mapping_set = mapped(coho, [
+        ("skos:totallySameMatch", "smn:NoSuchShortName"),
+        ("skos:exactMatch", smn("NoSuchFullAddress")),
+        ("skos:exactMatch", "old:Stock"),
+    ], {"smn": SMN, "old": "http://w3id.org/smn/"})
+    before = files()
+    assert coho / mapping_set in before
+    # The collector has the short names only for a caller that asks for them.
+    cells = semantic_iri_verification._sssom_iri_cells(coho)
+    assert {cell.iri for cell in cells if cell.field != "subject_id"} == {
+        smn("NoSuchFullAddress")}
+    # The check ran, and found what it reads short names for.
+    _, error, _ = validated(coho, True)
+    assert "failed with 3 unresolved review issues" in error
+    assert "smn:NoSuchShortName (" in error and "curie_map prefix old:" in error
+    validated(coho, False)
+    assert files() == before
+    assert requested() - without_set == {
+        *(f"https://example.org/subject/S-000{at}" for at in (1, 2, 3)),
+        smn("NoSuchFullAddress"),
+    }
+    assert files() == before
 
 
 # --- what the package itself shows a reader ---------------------------------------
