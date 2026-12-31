@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+* **`suggest_semantics()` searches for the term of a measurement column by its definition and by its name** (hub item B-602). It used only the definition where there was one, so `exploitation_rate` with the definition "Proportion of the run that was caught" did not find the exploitation rate. It now searches for the label too, or for the name where there is no label, and keeps the best matches of both within `max_per_role`. This is for `term_iri`; the other fields are searched as before.
+
+  - The `retrieval_query` of a suggestion says which search found it. `search_query` is still the query that the definition gives, and the `target_query_basis` of such a column is `definition_and_name`.
+  - `write_semantic_review_packet()` does the same.
+  - This sends one more search for each such column, so twice as many for `term_iri`. There is no second search where the name gives the same query as the definition.
+  - A match for the name counts only when its label has a word of the name, singular or plural. So `esc` does not bring in "Escapement", and a short name such as `fl` changes nothing.
+  - On two sets of test columns, with smn and gcdfo only, the right term came first for 21 of 37, where it came first for 8, and for 19 of 28, where it came first for 7. The columns were written for the test, so this is a guide.
+  - A name that is one common word can still displace the right term. `rate`, with the definition "Ocean mortality rate", now gives "Exploitation rate" first (hub item B-605).
+
+  metasalmon makes the same change under B-601.
+
+* **`suggest_semantics()` searches a controlled column for what the column is, as metasalmon does** (hub item B-598). This covers categorical columns and the attribute columns that name a species, a stock, a place, a life stage and the like. Each was searched with its whole description, always as a `variable`. So on a new package, `create_sdp()` searched for the text "MISSING DESCRIPTION: define what 'sex' means in table ...", and a species column could only find variables.
+
+  - A placeholder text (`MISSING DESCRIPTION`, `MISSING METADATA` or `REVIEW REQUIRED`) is never the query. The label or the column name is.
+  - A column that names a species, a stock, a place, a life stage, an origin, a run, a gear or a method is searched with short words for that, and in the role that fits: `entity`, `constraint` or `method`. `species_code` searches for the entity "species". The `target_sdp_field` is still `term_iri`.
+  - `lifeStage`, `LIFE_STAGE` and `life_stage` give the same query. A `WATERBODY` column is searched as a place.
+  - An attribute column that names a place, such as `site_name`, now has suggestions. It had none.
+
+  The suggestions for such columns change. To get them for a package that you already have, run `suggest_semantics()` on its dictionary, because `create_sdp(overwrite=True)` starts the descriptions afresh. metasalmonpy still searches a categorical column that has no code list, and metasalmon does not (hub item B-600). The query of a measurement column is unchanged.
+
+* The semantic review guide shows how to load definitions from a table of terms and definitions, and the help of `apply_salmon_dictionary()` says that it needs an SDP dictionary and never changes a package.
+
 * **A whole measured quantity is no longer offered as its own property** (hub item B-464, the metasalmonpy half of metasalmon's B-119, metasalmon pull request #311). For "spawner abundance", `find_terms(role="property")` returned `gcdfo:SpawnerAbundance` and `find_terms(role="variable")` did not. The term is the whole quantity, and the property is only the characteristic measured (hub question Q9, ruled 2026-12-23). The variable search now returns `gcdfo:SpawnerAbundance` first, for "spawner abundance" and "spawner count", and the property search returns `smn:Abundance` first. A drafted spawner count gets the same two terms.
 
   - **A gcdfo term that descends from IAO's "measurement datum" is a variable.** The variable search gains 26 terms and loses none, so "survival" and "mortality rate" now find gcdfo's survival and mortality terms. gcdfo's mortality, exploitation and survival terms are found only when the query names one and no count or abundance, so "total catch" and "catch count" do not find a mortality rate whose definition mentions a catch. smn's terms keep the roles that the words in their names, types and parents give them. Its length measurements, such as `smn:TotalLengthMeasurement`, are still found as both a variable and a property.
