@@ -202,6 +202,21 @@ def test_a_pinned_release_gives_the_same_hints():
     }
 
 
+def test_both_readers_keep_a_no_break_space_in_an_address():
+    # It is part of the address, so this is not sosa:Procedure. metasalmon reads
+    # the same two texts the same way.
+    module = f"{SMN}modules/07-controlled-vocabularies"
+    turtle = PREFIXES + f"""smn:ForkLengthMeasurementMethod a skos:Concept, <{PROCEDURE}\u00a0> ;
+  skos:prefLabel "Fork-length measurement method"@en .
+"""
+    release = RELEASE.replace(f'rdf:resource="{PROCEDURE}"', f'rdf:resource="{PROCEDURE}&#xA0;"')
+    assert release != RELEASE
+    for index in (parse_smn_ttl_modules({module: turtle}), _smn_release_index(release)):
+        row = index.set_index("iri").loc[f"{SMN}ForkLengthMeasurementMethod"]
+        assert f"{PROCEDURE}\u00a0" in row["type_iris"].split(" | ")
+        assert "property" in row["role_hints"].split("|")
+
+
 @pytest.mark.parametrize(
     "types, is_property",
     [
@@ -219,6 +234,9 @@ def test_a_pinned_release_gives_the_same_hints():
         # Only the whole name counts.
         ([f"{PROCEDURE}Collection"], True),
         (["http://example.org/notsosa/Procedure"], True),
+        # A no-break space is part of an address, as in metasalmon.
+        ([f"{PROCEDURE}\u00a0"], True),
+        ([PROCEDURE, f"{PROPERTY}\u00a0"], False),
         ([PROCEDURE, f"{PROPERTY}Collection"], False),
         ([PROCEDURE, f"{OBSERVABLE_PROPERTY}Collection"], False),
         ([PROCEDURE, "http://example.org/notsosa/Property"], False),
