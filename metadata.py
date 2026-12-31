@@ -200,17 +200,52 @@ def _shown_bytes(text: str) -> str:
                   text[start:start + 80])
 
 
-def _csv_rows(path) -> list[list[str]]:
+def _hide_cell_returns(data: bytes) -> tuple[bytes, str]:
+    """Hide each carriage return in a cell from a CSV parser (hub item B-673).
+
+    pandas and the ``csv`` module take a carriage return outside quotes for the end of a
+    row, also in a file whose lines end with a line feed. So ``S1,x\\ry,1`` was two rows.
+    Here each one becomes a character that the file does not have. The result is the bytes
+    and that character, which :func:`_show_cell_returns` turns back. The character is ""
+    where nothing is hidden: no such carriage return, or a file whose first line ends with
+    one, as on an old Mac. One or more of them before a line feed are part of the line end.
+    """
+    if data.count(b"\r") == data.count(b"\r\n"):
+        return data, ""
+    header = re.match(rb'(?:[^"\r\n]+|"[^"]*")*(\r*\n)?', data)
+    if header[1] is None:
+        return data, ""
+    mark = next(
+        chr(code) for code in range(0xE000, 0xF900) if chr(code).encode() not in data
+    )
+    hidden = re.sub(
+        rb"\r+\n?",
+        lambda found: found[0] if found[0].endswith(b"\n") else mark.encode() * len(found[0]),
+        data,
+    )
+    return hidden, mark
+
+
+def _show_cell_returns(value, mark: str):
+    """Turn back what :func:`_hide_cell_returns` hid in one value."""
+    return value.replace(mark, "\r") if mark and isinstance(value, str) else value
+
+
+def _csv_rows(path, data: Optional[bytes] = None) -> list[list[str]]:
     """The cells of each row of a CSV file, with the header first, to find one for a message.
 
     It is empty where the cells cannot be told apart, such as in a file that pandas
     unpacks. The rows are counted as the reader counts them: a line that is empty, or has
     only spaces or tabs, is a row only below the header of a file with one column. A byte
-    that is not UTF-8 is a surrogate escape.
+    that is not UTF-8 is a surrogate escape. ``data`` is the file where ``path`` is only
+    its name.
     """
-    if Path(path).suffix.lower() in _PACKED_SUFFIXES:
-        return []
-    text = Path(path).read_bytes().decode("utf-8-sig", errors="surrogateescape")
+    if data is None:
+        if Path(path).suffix.lower() in _PACKED_SUFFIXES:
+            return []
+        data = Path(path).read_bytes()
+    data, mark = _hide_cell_returns(data)
+    text = data.decode("utf-8-sig", errors="surrogateescape")
     lines = list(io.StringIO(text.replace("\0", ""), newline=""))
     reader, rows, start = csv.reader(lines, skipinitialspace=True), [], 0
     # The csv module stops at a cell of 131,072 characters, and a polygon can be longer.
@@ -220,7 +255,7 @@ def _csv_rows(path) -> list[list[str]]:
             blank = not "".join(lines[start:reader.line_num]).strip(" \t\r\n")
             start = reader.line_num
             if not blank or (rows and len(rows[0]) == 1):
-                rows.append(row)
+                rows.append([_show_cell_returns(cell, mark) for cell in row])
     except csv.Error:
         return []
     finally:
@@ -255,13 +290,13 @@ def _invalid_utf8_cells(path) -> list[tuple[str, str]]:
 EXTRA_CELLS_LEFT_OUT = {"index_col": False, "usecols": lambda name: True}
 
 
-def _refuse_values_with_no_column(path) -> None:
+def _refuse_values_with_no_column(path, data: Optional[bytes] = None) -> None:
     """Stop where a row of a CSV file has a value after the last column of the header.
 
     A caller knows that a row is too long. So where the cells cannot be told apart, or
     no row is too long here, this stops as well.
     """
-    rows, place = _csv_rows(path), None
+    rows, place = _csv_rows(path, data), None
     width = len(rows[0]) if rows else 0
     for number, row in enumerate(rows):
         value = next((cell for cell in row[width:] if _trim_cell(cell)), None)
@@ -295,19 +330,31 @@ def _read_cells(path, **options) -> pd.DataFrame:
     the read stops where one has a value. A caller that gives ``index_col`` has a rule
     of its own for such a row.
     """
+    data, mark = b"", ""
+    if Path(path).suffix.lower() not in _PACKED_SUFFIXES:
+        data, mark = _hide_cell_returns(Path(path).read_bytes())
+
+    def read(**options) -> pd.DataFrame:
+        # A path stays a path where nothing is hidden, because pandas unpacks by its name.
+        frame = pd.read_csv(io.BytesIO(data) if mark else path, **options)
+        if mark:
+            frame.columns = [_show_cell_returns(name, mark) for name in frame.columns]
+            frame = frame.apply(lambda column: column.map(lambda cell: _show_cell_returns(cell, mark)))
+        return frame
+
     if "index_col" in options:
-        return pd.read_csv(path, **options)
+        return read(**options)
     try:
         # Where pandas before 3 reads a file in parts, it does not see that the first row
         # of a part is too long. Retires when: this package needs pandas 3.
-        frame = pd.read_csv(path, **{"low_memory": False, **options})
+        frame = read(**{"low_memory": False, **options})
         if frame.empty or isinstance(frame.index, pd.RangeIndex):
             return frame
     except pd.errors.ParserError as error:
         if "fields in line" not in str(error):
             raise
     _refuse_values_with_no_column(path)
-    return pd.read_csv(path, **{**EXTRA_CELLS_LEFT_OUT, **options})
+    return read(**{**EXTRA_CELLS_LEFT_OUT, **options})
 
 
 def decode_utf8(data: bytes, path) -> str:
@@ -357,7 +404,8 @@ def read_sdp_csv(
 
     A row with more cells than the header stops the read where one of the cells with no
     column has a value. Where all are empty, such as after a comma at the end of each
-    row, they are left out. With ``**EXTRA_CELLS_LEFT_OUT``, such a value is left out
+    row, they are left out. A carriage return in a cell with no quotes is part of the
+    cell where the lines of the file end with a line feed (hub item B-673). With ``**EXTRA_CELLS_LEFT_OUT``, such a value is left out
     too, and the caller must say so where it matters.
     """
     options = dict(

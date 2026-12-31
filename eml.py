@@ -36,6 +36,7 @@ against (vendored from emld 0.5.3; see the README there).
 from __future__ import annotations
 
 import csv
+import io
 import hashlib
 import math
 import os
@@ -51,7 +52,15 @@ import pandas as pd
 
 from . import knb_environments as _knb_env
 from .atomic_io import apply_default_file_mode
-from .metadata import R_CNTRL_CLASS, R_SPACE_CLASS, _contains_review_iri, csv_na_token, read_sdp_csv
+from .metadata import (
+    R_CNTRL_CLASS,
+    R_SPACE_CLASS,
+    _contains_review_iri,
+    _hide_cell_returns,
+    _show_cell_returns,
+    csv_na_token,
+    read_sdp_csv,
+)
 
 EML_VERSION = "2.2.0"
 _EML_NAMESPACE = "https://eml.ecoinformatics.org/eml-2.2.0"
@@ -2444,14 +2453,17 @@ def _missing_value_entry_scalar(value: object, field: str, name: str) -> str:
 
 def _read_raw_csv_tokens(path: str, table_id: str) -> pd.DataFrame:
     """Mirror ``.ms_eml_read_raw_csv_tokens`` (exact tokens, nothing missing)."""
-    with open(path, "r", encoding="utf-8-sig", newline="") as handle:
-        try:
-            records = list(csv.reader(handle))
-        except csv.Error as error:
-            raise ValueError(
-                f"Could not audit the exact CSV tokens for EML table "
-                f"{table_id!r}. The first parse problem is: {error}."
-            ) from None
+    data, mark = _hide_cell_returns(Path(path).read_bytes())
+    try:
+        records = [
+            [_show_cell_returns(cell, mark) for cell in row]
+            for row in csv.reader(io.StringIO(data.decode("utf-8-sig"), newline=""))
+        ]
+    except csv.Error as error:
+        raise ValueError(
+            f"Could not audit the exact CSV tokens for EML table "
+            f"{table_id!r}. The first parse problem is: {error}."
+        ) from None
     header = next((row for row in records if row), None)
     if header is None:
         return pd.DataFrame()

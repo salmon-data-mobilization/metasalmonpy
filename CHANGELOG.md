@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+* **A carriage return in a cell with no quotes no longer splits a row into two** (hub item B-673, the metasalmonpy half of metasalmon's B-672). In releases up to 0.6.3, a data file from another program with the row `S1,x\ry,1`, where `\r` is a carriage return, gave the two rows `S1,x` and `y,1`, with no message. A file of 20,000 such rows gave 40,000. The cell is now read as it is, for data files and for the metadata CSV files, where the lines of the file end with a line feed. `write_eml_from_sdp()` and `publish_sdp_to_knb()` read the same rows when they compare the exact text of a data file.
+  - A file whose lines end with a carriage return only, as on an old Mac, is read as before. So is a compressed file, such as `.csv.gz`, which can still have this fault.
+  - This package and metasalmon write such a cell in quotes, and a cell in quotes was always read right. So only a file from another program can have the fault. If you read one with 0.6.3 or an earlier release and wrote the package again, take the data file from its source and write the package again.
+
+* **`read_github_csv()` and `read_github_csv_dir()` keep each value under its own column where a row is longer than the header** (hub item B-667). For a file with the header `year,count` and the rows `2020,5,` and `2021,7,`, releases up to 0.6.3 gave `year` the values 5 and 7 and `count` no values, with no message. The rule is now that of `read_sdp_csv()` (B-650): cells that have no column are left out where all of them are empty, and the call stops with `pandas.errors.ParserError` where one has a value. The message names the file, and also the row where pandas or this package can tell it. An `index_col`, a `header` or `names` that you give keeps its effect.
+
 * **Strict validation compares every key of a field in `datapackage.json` with the dictionary** (hub item B-515). The specification lets a field entry repeat any column of `metadata/column_dictionary.csv`, and permits no other key. `validate_salmon_datapackage()` compared only the keys that this package writes. So a `unit_label` or a `column_role` that disagreed with the dictionary passed, and so did a key such as `note` or `format`. Each is now a warning, and an error under `require_iris=True`. A package that this package wrote has none of them, unless somebody added them by hand.
 
   - `set_sdp_column()` now also changes a `unit_label` or a `column_role` that a field entry has. It adds none.
