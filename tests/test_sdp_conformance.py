@@ -100,6 +100,7 @@ def test_the_conformance_set_is_the_one_its_manifest_names():
     # The commit is checked by its shape only. That the copy is the file at that commit
     # needs the network, so whoever renews the copy compares the bytes.
     assert re.fullmatch("[0-9a-f]{40}", manifest["commit"])
+    assert manifest["source"].startswith("https://github.com/")
     assert read_set()["source"] == manifest["source"]
 
 
