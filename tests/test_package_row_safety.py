@@ -926,3 +926,15 @@ def test_the_exact_text_of_a_data_file_has_the_same_rows(tmp_path):
     path = tmp_path / "x.csv"
     path.write_bytes(b"site,note\nS1,x\ry\nS2, z\n")
     assert _read_raw_csv_tokens(str(path), "t").values.tolist() == [["S1", "x\ry"], ["S2", " z"]]
+
+
+@pytest.mark.parametrize("index", ["site", ["site", "note"], ["site", "note", "n\rb"]])
+def test_a_carriage_return_in_a_row_name_is_the_one_of_the_file(tmp_path, index):
+    path = tmp_path / "x.csv"
+    path.write_bytes(b'site,note,"n\rb"\nS\r1,x\ry,1\nS2,z,2\n')
+    frame = read_sdp_csv(path, index_col=index)
+    expected = pd.DataFrame({"site": ["S\r1", "S2"], "note": ["x\ry", "z"], "n\rb": ["1", "2"]})
+    assert frame.reset_index().values.tolist() == expected.values.tolist()
+    assert list(frame.reset_index().columns) == list(expected.columns)
+    for columns in (["n\rb"], lambda name: name == "n\rb"):
+        assert read_sdp_csv(path, usecols=columns).to_dict("list") == {"n\rb": ["1", "2"]}

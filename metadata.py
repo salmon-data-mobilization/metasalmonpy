@@ -227,7 +227,9 @@ def _hide_cell_returns(data: bytes) -> tuple[bytes, str]:
 
 
 def _show_cell_returns(value, mark: str):
-    """Turn back what :func:`_hide_cell_returns` hid in one value."""
+    """Turn back what :func:`_hide_cell_returns` hid in one value, or in each of a tuple."""
+    if isinstance(value, tuple):
+        return tuple(_show_cell_returns(one, mark) for one in value)
     return value.replace(mark, "\r") if mark and isinstance(value, str) else value
 
 
@@ -335,11 +337,26 @@ def _read_cells(path, **options) -> pd.DataFrame:
         data, mark = _hide_cell_returns(Path(path).read_bytes())
 
     def read(**options) -> pd.DataFrame:
+        # The caller names a column as the file does.
+        for key in {"index_col", "usecols"}.intersection(options) if mark else ():
+            given = options[key]
+            if callable(given):
+                options[key] = lambda name, given=given: given(_show_cell_returns(name, mark))
+            elif isinstance(given, str):
+                options[key] = given.replace("\r", mark)
+            elif pd.api.types.is_list_like(given):
+                options[key] = [
+                    name.replace("\r", mark) if isinstance(name, str) else name for name in given
+                ]
         # A path stays a path where nothing is hidden, because pandas unpacks by its name.
         frame = pd.read_csv(io.BytesIO(data) if mark else path, **options)
         if mark:
             frame.columns = [_show_cell_returns(name, mark) for name in frame.columns]
             frame = frame.apply(lambda column: column.map(lambda cell: _show_cell_returns(cell, mark)))
+            if not isinstance(frame.index, pd.RangeIndex):
+                names = [_show_cell_returns(name, mark) for name in frame.index.names]
+                frame.index = frame.index.map(lambda name: _show_cell_returns(name, mark))
+                frame.index.names = names
         return frame
 
     if "index_col" in options:
