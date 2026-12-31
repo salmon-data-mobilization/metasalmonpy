@@ -8,7 +8,7 @@
   - `suggest_semantics()` no longer suggests these methods for `property_iri`, and the review of suggestions refuses one that is offered there.
   - A property search whose words only a method has, such as "field method", now finds nothing in smn and gcdfo.
   - Searches for a method or a constraint give the same terms in the same order.
-  - A pinned smn release 0.0.1 or 0.0.2 still gives the methods as properties, because those releases type them as classes and not as procedures. The releases 0.0.3 to 0.0.5 change in the same way as the modules. The single file at the root address of smn, which is read when the modules cannot be, never gave them the `property` hint.
+  - A pinned smn release 0.0.1 or 0.0.2 still gives the methods as properties, because those releases type them as classes and not as procedures. The releases 0.0.3 to 0.0.5 change in the same way as the modules.
 
   metasalmon makes the same change under B-510.
 

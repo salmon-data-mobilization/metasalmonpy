@@ -221,6 +221,7 @@ def test_a_pinned_release_gives_the_same_hints():
         (["http://example.org/notsosa/Procedure"], True),
         ([PROCEDURE, f"{PROPERTY}Collection"], False),
         ([PROCEDURE, f"{OBSERVABLE_PROPERTY}Collection"], False),
+        ([PROCEDURE, "http://example.org/notsosa/Property"], False),
         ([PROCEDURE, "http://example.org/notsosa/ObservableProperty"], False),
         ([CONCEPT], True),
         ([], True),
