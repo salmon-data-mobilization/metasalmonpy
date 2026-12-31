@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-* **A term whose label is the query now leads the search** (hub item B-605). `find_terms()` gave an `smn` or `gcdfo` term the same score for a label that is the query and for one word of it in a definition. The source decided, so an `smn` term could lead a `gcdfo` term with that exact label. A column `rate` with the definition "Ocean mortality rate" got `smn:ExploitationRate` as its first suggestion, and now it gets `gcdfo:OceanMortalityRate`. metasalmon ranks this way already. `match_type` is `label_exact` for such a term, where it was `label`.
+* **A term whose label is the query now leads the search** (hub item B-605). `find_terms()` gave an `smn` or `gcdfo` term the same score for a label that is the query and for a definition that has its words. The source decided, so an `smn` term could lead a `gcdfo` term with that exact label. A column `rate` with the definition "Ocean mortality rate" got `smn:ExploitationRate` as its first suggestion, and now it gets `gcdfo:OceanMortalityRate`. metasalmon ranks this way already. `match_type` is `label_exact` for such a term, where it was `label`. A term that an entity search finds only by the first word of the query, such as "Stock" for "Stock Management Unit", ranks as before.
 
 * **`write_salmon_datapackage()` no longer loses a data file where two rows of `tables.csv` have one `table_id`** (hub item B-539). Release 0.6.3 and the releases before it lost data this way. A copied row whose id was not changed gives `tables.csv` two rows such as `a,data/a.csv` and `a,data/b.csv`. `read_salmon_datapackage()` returned one table `a` with the rows of `data/b.csv`, and said nothing. A rewrite of what it returned then put those rows in `data/a.csv` and removed `data/b.csv`, so the rows that `data/a.csv` had were gone.
   - `write_salmon_datapackage()` now stops, and changes no file, where a table that you give data for has more than one row in `table_meta`. `a` and `a ` are one id, because a reader trims the space. The message says what to do. Where the rows name two files or more, give each row its own `table_id`. Where they name one file and are equal in every other column, they are copies of one row: compare the package with a backup, then keep one of them. Where they name one file and differ in another column, they are the rows of two tables, and the message names the columns. A repeated id that you give no data for is written as before.
@@ -58,7 +58,7 @@
   - This sends one more search for each such column, so twice as many for `term_iri`. There is no second search where the name gives the same query as the definition.
   - A match for the name counts only when its label has a word of the name, singular or plural. So `esc` does not bring in "Escapement", and a short name such as `fl` changes nothing.
   - On two sets of test columns, with smn and gcdfo only, the right term came first for 21 of 37, where it came first for 8, and for 19 of 28, where it came first for 7. The columns were written for the test, so this is a guide.
-  - A name that is one common word can still displace the right term. `rate`, with the definition "Ocean mortality rate", now gives "Exploitation rate" first (hub item B-605).
+  - A name that is one common word can still displace the right term, where the definition is not the label of a term.
 
   metasalmon makes the same change under B-601.
 

@@ -205,6 +205,8 @@ def test_a_label_that_is_the_query_leads_one_that_holds_a_word_of_it(search, gcd
         assert search(query, "variable") == ["gcdfo:OceanMortalityRate", "smn:ExploitationRate"]
     # The label of an smn term counts the same.
     assert search("exploitation rate", "variable")[0] == "smn:ExploitationRate"
+    found = find_terms("Ocean mortality rate", role="variable", sources=BOTH)
+    assert found["match_type"].tolist() == ["label_exact", "label"]
 
     dictionary = pd.DataFrame(
         [
@@ -224,6 +226,24 @@ def test_a_label_that_is_the_query_leads_one_that_holds_a_word_of_it(search, gcd
     variables = suggestions[suggestions["dictionary_role"] == "variable"]
     # The name alone finds the exploitation rate, and the definition is exact.
     assert variables["iri"].tolist() == [f"{GCDFO}OceanMortalityRate", f"{SMN}ExploitationRate"]
+
+
+def test_the_first_word_of_an_entity_query_is_not_the_query(search, smn_index):
+    # Hub item B-605. An entity search for "Stock Management Unit" looks for "Stock"
+    # too, and create_sdp() writes the first term as the unit of a table.
+    names = {
+        "Stock": "A group of fish that is managed together.",
+        "Reporting or management stratum": "A stratum such as a Stock Management Unit.",
+    }
+    for old_iri, (label, definition) in zip(smn_index["iri"].tolist(), names.items()):
+        iri = SMN + label.title().replace(" ", "")
+        _replace_term(smn_index, old_iri, iri, label, definition)
+        smn_index.loc[smn_index["iri"] == iri, "is_entity"] = True
+    assert search("Stock Management Unit", "entity")[0] == "smn:ReportingOrManagementStratum"
+    found = find_terms("Stock Management Unit", role="entity", sources=BOTH)
+    assert f"{SMN}Stock" in found["iri"].tolist() and set(found["match_type"]) == {"label"}
+    # The word alone is the label of the term.
+    assert search("Stock", "entity")[0] == "smn:Stock"
 
 
 def test_a_spawner_rate_is_not_a_count(search):

@@ -1666,8 +1666,8 @@ def _score_and_rank_terms(df: pd.DataFrame, role, vocab_tbl: pd.DataFrame, query
 
     df["score"] = df["source"].map(base_source_weight).fillna(0)
 
-    # How well an smn or gcdfo term matched a query for a count of fish. No
-    # other search sets it.
+    # How well an smn or gcdfo term matched the query: a label that is the query,
+    # or a query for a count of fish. No other source sets it.
     if "backend_score" in df.columns:
         df["score"] += pd.to_numeric(df["backend_score"], errors="coerce").fillna(0)
 
@@ -2017,6 +2017,8 @@ def find_terms(
     results = []
     diagnostics = []
     for query_variant in queries:
+        # An entity search looks for the first word of the query too.
+        first_word_only = query_variant != query and str(role).lower() == "entity"
         for src in resolved_sources:
             start_time = time.time()
             # Failures signalled by ``_safe_json`` are recorded here rather
@@ -2056,6 +2058,10 @@ def find_terms(
                 else:
                     res = _empty_terms(role)
                     unsupported = True
+                if src in ("smn", "gcdfo") and first_word_only:
+                    # Its label is a word of the query and not the query: "Stock"
+                    # must not lead a search for "Stock Management Unit".
+                    res = res.assign(match_type="label", backend_score=0.0)
                 status = "success" if not failures else "http_error"
                 error = None if not failures else "; ".join(failures)
                 if unsupported:
