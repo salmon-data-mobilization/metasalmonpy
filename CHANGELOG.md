@@ -57,6 +57,15 @@
 
 * **`metasalmonpy.scripts.add_exec_summary` is no longer installed.** It was a script from another project: it edited a file that this repository does not have, so importing it raised `FileNotFoundError`. Six internal helpers that nothing called went with it, and no function of the package behaves differently.
 
+* **Five names and one file that nothing used are gone.** None was exported from `metasalmonpy` itself, and no function of the package behaves differently.
+
+  - `sdp_schema.sdp_profile_uri()` and `sdp_schema.sdp_rules_uri()`: read `profile_uri` and `rules_uri` from the result of `sdp_schema.load_sdp_schema()`.
+  - `package_io.SDP_PROFILE_URL` and `package_io.SDP_RULES_URL`: the same two names in `sdp_schema` stay.
+  - `llm_review.AUTO_APPLY_ROLES`.
+  - `data/custom-gpt-prompt.md`, instructions for a Custom GPT. metasalmon no longer ships one.
+
+  The docstring of `dwc_dp_build_descriptor()` now says that `python` is ignored.
+
 * **`create_sdp()` no longer reads a number or a time of day as a date of the temporal coverage** (hub item B-606, found by a fuzz of both packages on 2026-12-30). The columns for `temporal_start` and `temporal_end` are chosen by name, and every one was read as text with `pd.to_datetime()`. The coverage now reads a date or datetime column, and a text column whose values are spelled `2001-05-06`, `05/06/2001` (month first), `2001/05/06`, `06-May-2001` or `06-May-01`, with or without a time after the date. The docstring of `create_sdp()` says so.
 
   - A number column gives no date, whatever its name. `survey_count` with 1200 and 1500 gave the years 1200 to 1500.
@@ -171,7 +180,7 @@
 
 * **`validate_semantics()` reports the `https` form of a QUDT IRI.** QUDT names its terms with `http`, such as `http://qudt.org/vocab/unit/INDIV`. The `https` address opens the same page but is a different IRI, so a join on it finds nothing. It is a warning, also under `require_iris=True`, and the message gives the IRI to write. The starter dictionary and the examples used the `https` form and are corrected. The scheme and the host are read in any letter case. `write_eml_from_sdp()` still accepts both forms. metasalmon makes the same change (hub items B-507 and B-503).
 
-* A second test now keeps the examples to terms that exist. The test from B-462 reads the full smn and gcdfo addresses in the README, the guides, the code and some of the data files. The new one also reads the short names, such as `gcdfo:SpawnerAbundance`, the other data files and the NuSEDS crosswalks. `data/custom-gpt-prompt.md` no longer names `gcdfo:iadoptMethod`, which is not a term.
+* A second test now keeps the examples to terms that exist. The test from B-462 reads the full smn and gcdfo addresses in the README, the guides, the code and some of the data files. The new one also reads the short names, such as `gcdfo:SpawnerAbundance`, the other data files and the NuSEDS crosswalks.
 
 * **Three kinds of file that a spreadsheet or a text editor leaves are read as metasalmon reads them** (hub items B-481, B-521 and B-523).
 
