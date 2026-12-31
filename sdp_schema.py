@@ -74,9 +74,10 @@ DEFAULT_SDP_SCHEMA_BASE_URL = (
     + SDP_SPEC_TAG
 )
 
-# Fallbacks only, for a bundle that omits the values. They must agree with the
-# vendored files under ``data/``. ``sdp_profile_uri()`` / ``sdp_rules_uri()``
-# are what callers use.
+# These must agree with the vendored files under ``data/``, which
+# ``tests/test_sdp_schema.py`` checks. ``SDP_RULES_URL`` is also the fallback for
+# a profile that names no rules. Callers read ``profile_uri`` and ``rules_uri``
+# from the bundle that ``load_sdp_schema()`` returns.
 SDP_PROFILE_URL = (
     "https://salmon-data-mobilization.github.io/smn-data-pkg/"
     "profiles/salmon-data-package/v0.3/profile.json"
@@ -771,14 +772,6 @@ def _sdp_same_minor_version(a: Any, b: Any) -> bool:
     )
 
 
-def sdp_profile_uri() -> str:
-    return load_sdp_schema(quiet=True).get("profile_uri") or SDP_PROFILE_URL
-
-
-def sdp_rules_uri() -> str:
-    return load_sdp_schema(quiet=True).get("rules_uri") or SDP_RULES_URL
-
-
 @lru_cache(maxsize=None)
 def _vendored_schema_document(table_name: str) -> dict:
     try:
@@ -974,9 +967,7 @@ __all__ = [
     "reset_schema_cache",
     "sdp_metadata_resource_entries",
     "sdp_metadata_resource_schema",
-    "sdp_profile_uri",
     "sdp_profile_version",
-    "sdp_rules_uri",
     "sdp_schema_field_names",
     "sdp_schema_url",
     "set_sdp_schema_base_url",
