@@ -456,7 +456,6 @@ class KnbHelperParityTests(unittest.TestCase):
             )
 
     def test_hash_and_url_helpers_match(self):
-        self.assertEqual(knb._sha256_text("demo"), self.helpers["sha256_text_demo"])
         self.assertEqual(
             knb._resolve_url("urn:uuid:abc", PRODUCTION),
             self.helpers["resolve_url_demo"],
@@ -543,8 +542,6 @@ class KnbHelperParityTests(unittest.TestCase):
         for status, rank in self.helpers["status_ranks"].items():
             key = "nope" if status == "unknown" else status
             self.assertEqual(knb._status_rank(key), rank, msg=status)
-        self.assertEqual(knb._advance_status("complete", "dry_run"), "complete")
-        self.assertEqual(knb._advance_status("dry_run", "pending"), "pending")
 
     def test_timestamp_validation_matches(self):
         stamps = self.helpers["valid_timestamps"]

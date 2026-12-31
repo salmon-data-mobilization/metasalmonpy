@@ -10,7 +10,6 @@ This module prevents term proliferation by:
 
 import re
 import warnings
-from typing import Optional
 import pandas as pd
 
 
