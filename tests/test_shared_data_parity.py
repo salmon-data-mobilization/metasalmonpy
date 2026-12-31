@@ -32,7 +32,6 @@ DATA = Path(__file__).resolve().parent.parent / "data"
 # Files that metasalmon does not ship under inst/extdata/. A folder ends in "/".
 ONLY_HERE = {
     "__init__.py": "makes data/ importable, so that the wheel carries it",
-    "custom-gpt-prompt.md": "a prompt for a Custom GPT; metasalmon no longer ships one",
     "xsd/eml-2.2.0/": "metasalmon validates with the copy inside the R package emld",
 }
 # Files that metasalmon ships with other bytes.
