@@ -32,17 +32,16 @@ SET_PATH = "conformance/sdp-conformance.json"
 # A gap here that metasalmon does not have is a parity deviation and needs its
 # row in both registers.
 #
-# No hub item asks for these two yet; S-01 is the nearest one. The review of
-# B-48 recorded the second (metasalmon's ``.hub/workpads/B-48.md``).
+# Hub item B-515 asks for these two, and B-514 for the same two in metasalmon.
 KNOWN_GAPS = {
     "datapackage_consistent_with_csv_metadata__unit_label": (
         "A field entry of datapackage.json is compared on the keys that "
         "write_salmon_datapackage() writes, and it does not write unit_label or "
-        "column_role. Retires when a carried one must equal its dictionary cell."
+        "column_role. Retires with B-515: a carried one must equal its dictionary cell."
     ),
     "datapackage_consistent_with_csv_metadata__unknown_field_key": (
         "A key of a field entry that is no column of the dictionary is ignored. "
-        "Retires when it is refused, as SPECIFICATION.md asks."
+        "Retires with B-515, which refuses it, as SPECIFICATION.md asks."
     ),
 }
 
@@ -110,6 +109,9 @@ def test_the_conformance_set_covers_the_rules_this_package_vendors():
     assert conformance["spec_version"] == sdp_schema.sdp_profile_version()
     assert conformance["rules"] == declared
     assert {case["rule"] for case in conformance["cases"]} == set(declared)
+    # The comparison below reads every case as one that must be refused.
+    assert conformance["good"]["verdict"] == "accept"
+    assert {case["verdict"] for case in conformance["cases"]} == {"refuse"}
 
 
 def test_strict_validation_gives_the_verdicts_the_specification_expects(tmp_path):
