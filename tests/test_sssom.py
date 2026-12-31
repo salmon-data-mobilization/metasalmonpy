@@ -2345,6 +2345,19 @@ def test_a_value_that_is_not_text_is_written_as_metasalmon_writes_it(tmp_path, v
     assert set(table["author_label"]) == {text}
 
 
+@pytest.mark.parametrize(("value", "text"), [
+    ("9007199254740993", "9007199254740993"), ("0.12345678901234567891", "0.12345678901234567891"),
+    ("1E+5", "100000"), ("1E-7", "0.0000001"), ("100", "100"), ("-0.00", "0"),
+])
+def test_a_decimal_keeps_each_of_its_digits(tmp_path, value, text):
+    # A float holds about 17 digits, so a Decimal does not go through one.
+    value = decimal.Decimal(value)
+    data = _written(tmp_path, _changed({"other": value}, {"author_label": value}))
+    assert _header(data, "other")[0] in (f"#other: {text}", f'#other: "{text}"')
+    table = read_sssom_mapping_set(next(tmp_path.glob("sdp/metadata/semantic/*.tsv"))).mappings
+    assert set(table["author_label"]) == {text}
+
+
 def test_the_rounding_of_a_number_reads_its_plain_text(tmp_path):
     for value, text in ((0.0005, "0.001"), (0.95, "0.95"), (1.0, "1"), (1e-5, "0")):
         _written(tmp_path, _changed(mappings={"confidence": value}))

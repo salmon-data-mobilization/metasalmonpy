@@ -1284,6 +1284,11 @@ def _in_memory_values(value: object, kind: str, name: str) -> List[str]:
         text = "TRUE" if value else "FALSE"
     elif isinstance(value, (int, np.integer)):
         text = str(int(value))
+    elif isinstance(value, Decimal) and value.is_finite():
+        # Not through a float, which would round more than about 17 digits.
+        text = format(value, "f")
+        text = text.rstrip("0").rstrip(".") if "." in text else text
+        text = "0" if value.is_zero() else text
     elif isinstance(value, (float, np.floating, Decimal)):
         # Through the text, so that a 32-bit 0.1 is 0.1. The number 100000.0 is 100000.
         text = format_number_token(float(str(value)))
