@@ -8,6 +8,15 @@
 
 * **`read_github_csv()` and `read_github_csv_dir()` keep each value under its own column where a row is longer than the header** (hub item B-667). For a file with the header `year,count` and the rows `2020,5,` and `2021,7,`, releases up to 0.6.3 gave `year` the values 5 and 7 and `count` no values, with no message. The rule is now that of `read_sdp_csv()` (B-650): cells that have no column are left out where all of them are empty, and the call stops with `pandas.errors.ParserError` where one has a value. The message names the file, and also the row where pandas or this package can tell it. An `index_col`, a `header` or `names` that you give keeps its effect.
 
+* **`write_sdp_sssom()` no longer writes a list of names as the text of a Python list** (hub item B-662, the metasalmonpy half of metasalmon's B-661). With `creator_label=["Ann", "Bob"]` in the `metadata` of a mapping set, releases up to 0.6.3 wrote `['Ann', 'Bob']` as one name. A list in a cell of the mappings was written the same way. `None` was written as the name `None`, and `nan` as `nan`. A field that SSSOM does not have was left out with no message.
+  - A field that SSSOM gives several values, such as `creator_label`, can now hold a list, a tuple, an array or a Series. `["Ann", "Bob"]` gives the same bytes as `"Ann|Bob"`, which always was right. `None` and `nan` in a list are left out.
+  - These stop the call, and the message names the field: a second value in a field that takes one, a field with no value, a field that is not in SSSOM, a list of several values in a cell of the mappings, and an object that is not text, a number or a date. SSSOM has no field for a time of day, so a `datetime` that is not midnight stops too.
+  - A number or a date is written as metasalmon writes it, so `100000.0` is `100000`. The bytes for a mapping set that comes from a file do not change, with one exception. A no-break space at the start or the end of a header value was lost, and now it stays, as in metasalmon.
+  - The function checks the new files before it changes the package. Before, it replaced the files and then read them back, so a call that stopped could leave a mapping file that no reader accepts in the place of a good one.
+  - Check each mapping set that you built in Python and wrote with an earlier release: look in its header and in its table for `['`, `('`, `[]`, `None`, `nan`, `<NA>`, `dtype:` and ` 00:00:00`. Write a set that has one of them again from its source.
+
+* **A term whose label is the query now leads the search** (hub item B-605). `find_terms()` gave an `smn` or `gcdfo` term the same score for a label that is the query and for a definition that has its words. The source decided, so an `smn` term could lead a `gcdfo` term with that exact label. A column `rate` with the definition "Ocean mortality rate" got `smn:ExploitationRate` as its first suggestion, and now it gets `gcdfo:OceanMortalityRate`. metasalmon ranks this way already. `match_type` is `label_exact` for such a term, where it was `label`. A term that an entity search finds only by the first word of the query, such as "Stock" for "Stock Management Unit", ranks as before.
+
 * **Strict validation compares every key of a field in `datapackage.json` with the dictionary** (hub item B-515). The specification lets a field entry repeat any column of `metadata/column_dictionary.csv`, and permits no other key. `validate_salmon_datapackage()` compared only the keys that this package writes. So a `unit_label` or a `column_role` that disagreed with the dictionary passed, and so did a key such as `note` or `format`. Each is now a warning, and an error under `require_iris=True`. A package that this package wrote has none of them, unless somebody added them by hand.
 
   - `set_sdp_column()` now also changes a `unit_label` or a `column_role` that a field entry has. It adds none.
@@ -86,7 +95,7 @@
   - This sends one more search for each such column, so twice as many for `term_iri`. There is no second search where the name gives the same query as the definition.
   - A match for the name counts only when its label has a word of the name, singular or plural. So `esc` does not bring in "Escapement", and a short name such as `fl` changes nothing.
   - On two sets of test columns, with smn and gcdfo only, the right term came first for 21 of 37, where it came first for 8, and for 19 of 28, where it came first for 7. The columns were written for the test, so this is a guide.
-  - A name that is one common word can still displace the right term. `rate`, with the definition "Ocean mortality rate", now gives "Exploitation rate" first (hub item B-605).
+  - A name that is one common word can still displace the right term, where the definition is not the label of a term.
 
   metasalmon makes the same change under B-601.
 
