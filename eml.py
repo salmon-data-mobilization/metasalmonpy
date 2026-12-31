@@ -2446,15 +2446,19 @@ def _read_raw_csv_tokens(path: str, table_id: str) -> pd.DataFrame:
     """Mirror ``.ms_eml_read_raw_csv_tokens`` (exact tokens, nothing missing)."""
     with open(path, "r", encoding="utf-8-sig", newline="") as handle:
         try:
-            records = [row for row in csv.reader(handle) if row]
+            records = list(csv.reader(handle))
         except csv.Error as error:
             raise ValueError(
                 f"Could not audit the exact CSV tokens for EML table "
                 f"{table_id!r}. The first parse problem is: {error}."
             ) from None
-    if not records:
+    header = next((row for row in records if row), None)
+    if header is None:
         return pd.DataFrame()
-    header = records[0]
+    # An empty line below a header with one column is a row with a missing value, as
+    # ``package_io._one_column_rows()`` reads it (hub item B-541).
+    below = records[records.index(header) + 1:]
+    records = [header] + [row or [""] for row in below if row or len(header) == 1]
     width = len(header)
     for index, row in enumerate(records[1:], start=1):
         if len(row) != width:

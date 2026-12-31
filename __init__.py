@@ -60,6 +60,7 @@ from .sdp_methods import (
 )
 from .semantic_closure import write_sdp_semantic_closure
 from .semantic_iri_verification import verify_sdp_semantic_iris
+from .metadata import InvalidUTF8Error
 from .metadata_write import apply_sdp_semantics
 from .review_console import (
     SemanticReview,
@@ -103,6 +104,7 @@ from .semantic_review_packet import write_semantic_review_packet
 
 __all__ = [
     "__version__",
+    "InvalidUTF8Error",
     "LLMDeprecationWarning",
     "MetadataReview",
     "OntologyReleaseError",
