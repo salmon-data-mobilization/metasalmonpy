@@ -1,0 +1,212 @@
+"""A measurement method is not offered where a search asks for a property (hub B-511).
+
+``_smn_role_flags()`` gives the property role to a term whose text has a word such
+as "length", and "Fork-length field method" has it. The type of the term says that
+it is a procedure. The excerpt has the text of the smn modules at commit 38a58ad.
+Mirrors metasalmon's hub item B-510. No test here uses the network.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from metasalmonpy import find_terms, term_search
+from metasalmonpy.llm_review import _role_type_message
+from metasalmonpy.term_search_smn import (
+    _smn_release_index,
+    _smn_role_flags,
+    parse_smn_ttl_modules,
+)
+
+GCDFO_EXCERPT = Path(__file__).resolve().parent / "data" / "variable_property_roles" / "gcdfo.owl"
+SMN = "https://w3id.org/smn/"
+PROCEDURE = "http://www.w3.org/ns/sosa/Procedure"
+PROPERTY = "http://www.w3.org/ns/sosa/Property"
+CONCEPT = "http://www.w3.org/2004/02/skos/core#Concept"
+
+PREFIXES = """@prefix smn: <https://w3id.org/smn/> .
+@prefix iao: <http://purl.obolibrary.org/obo/IAO_> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix sosa: <http://www.w3.org/ns/sosa/> .
+
+"""
+
+MODULES = {
+    f"{SMN}modules/02-observation-measurement": PREFIXES
+    + """smn:forkLength a owl:Class ;
+  rdfs:label "Fork length"@en ;
+  rdfs:subClassOf smn:FishLength ;
+  rdfs:isDefinedBy <https://w3id.org/smn> .
+""",
+    f"{SMN}modules/alignment-research": PREFIXES
+    + """smn:usesObservationProcedure a owl:ObjectProperty ;
+  rdfs:label "uses observation procedure"@en ;
+  iao:0000115 "Relates a survey event to the procedure/protocol used to execute it."@en ;
+  rdfs:subPropertyOf <http://www.w3.org/ns/sosa/usedProcedure> ;
+  rdfs:domain smn:SurveyEvent ;
+  rdfs:range iao:0000104 ;
+  rdfs:isDefinedBy <https://w3id.org/smn> .
+""",
+    f"{SMN}modules/07-controlled-vocabularies": PREFIXES
+    + """smn:EnumerationMethod a skos:Concept, sosa:Procedure ;
+  skos:prefLabel "Enumeration method"@en ;
+  skos:inScheme smn:MethodScheme ;
+  skos:topConceptOf smn:MethodScheme ;
+  skos:definition "A method used to enumerate or count salmon in the field."@en ;
+  rdfs:isDefinedBy <https://w3id.org/smn> .
+
+smn:FishLengthMeasurementMethod a skos:Concept, sosa:Procedure ;
+  skos:prefLabel "Fish length measurement method"@en ;
+  skos:inScheme smn:MethodScheme ;
+  skos:topConceptOf smn:MethodScheme ;
+  rdfs:isDefinedBy <https://w3id.org/smn> .
+
+smn:FishForkLengthMeasurementMethod a skos:Concept, sosa:Procedure ;
+  skos:prefLabel "Fish fork-length measurement method"@en ;
+  skos:inScheme smn:MethodScheme ;
+  skos:broader smn:FishLengthMeasurementMethod ;
+  rdfs:isDefinedBy <https://w3id.org/smn> .
+
+smn:ForkLengthMeasurementMethod a skos:Concept, sosa:Procedure ;
+  skos:prefLabel "Fork-length measurement method"@en ;
+  skos:inScheme smn:MethodScheme ;
+  skos:broader smn:FishForkLengthMeasurementMethod ;
+  rdfs:isDefinedBy <https://w3id.org/smn> .
+
+smn:ForkLengthMeasurementFieldMethod a skos:Concept, sosa:Procedure ;
+  skos:prefLabel "Fork-length field method"@en ;
+  skos:inScheme smn:MethodScheme ;
+  skos:broader smn:ForkLengthMeasurementMethod ;
+  rdfs:isDefinedBy <https://w3id.org/smn> .
+
+smn:ForkLengthMeasurementLabMethod a skos:Concept, sosa:Procedure ;
+  skos:prefLabel "Fork-length lab method"@en ;
+  skos:inScheme smn:MethodScheme ;
+  skos:broader smn:ForkLengthMeasurementMethod ;
+  rdfs:isDefinedBy <https://w3id.org/smn> .
+""",
+}
+
+# The four methods whose label has "fork" and "length".
+FORK_LENGTH_METHODS = {
+    "FishForkLengthMeasurementMethod",
+    "ForkLengthMeasurementMethod",
+    "ForkLengthMeasurementFieldMethod",
+    "ForkLengthMeasurementLabMethod",
+}
+
+# The same two kinds of term, as a release writes them.
+RELEASE = f"""<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+  xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+  xmlns:owl="http://www.w3.org/2002/07/owl#"
+  xmlns:skos="http://www.w3.org/2004/02/skos/core#">
+  <owl:Class rdf:about="{SMN}forkLength">
+    <rdfs:label xml:lang="en">Fork length</rdfs:label>
+  </owl:Class>
+  <owl:NamedIndividual rdf:about="{SMN}ForkLengthMeasurementMethod">
+    <rdf:type rdf:resource="{PROCEDURE}"/>
+    <rdf:type rdf:resource="{CONCEPT}"/>
+    <skos:inScheme rdf:resource="{SMN}MethodScheme"/>
+    <skos:prefLabel xml:lang="en">Fork-length measurement method</skos:prefLabel>
+  </owl:NamedIndividual>
+</rdf:RDF>"""
+
+
+@pytest.fixture
+def search(monkeypatch):
+    """``find_terms()`` on the excerpts: the local name and the hints of each row."""
+    smn = parse_smn_ttl_modules(MODULES)
+    gcdfo = term_search._parse_salmon_rdfxml(
+        GCDFO_EXCERPT.read_text(encoding="utf-8"), iri_pattern=term_search._GCDFO_IRI_PATTERN
+    )
+    monkeypatch.setattr(term_search, "_smn_term_index", lambda refresh=False: smn)
+    monkeypatch.setattr(term_search, "_gcdfo_term_index", lambda refresh=False: gcdfo)
+
+    def rows(query, role):
+        found = find_terms(query, role=role, sources=("smn", "gcdfo"))
+        return [(iri.rsplit("/", 1)[-1], hints) for iri, hints in zip(found["iri"], found["role_hints"])]
+
+    return rows
+
+
+def _hints(index):
+    return dict(zip(index["iri"].str.replace(SMN, "", regex=False), index["role_hints"]))
+
+
+def test_a_property_search_for_fork_length_gives_the_length_and_no_method(search):
+    assert search("fork length", "property") == [("forkLength", "property")]
+
+
+@pytest.mark.parametrize("role", ["constraint", "method"])
+def test_the_methods_are_still_found_as_methods_and_constraints(search, role):
+    found = search("fork length", role)
+    assert {name for name, _ in found} == FORK_LENGTH_METHODS
+    assert {hints for _, hints in found} == {"constraint|method"}
+
+
+def test_a_property_whose_name_has_procedure_keeps_its_role():
+    # smn:usesObservationProcedure is an owl:ObjectProperty, so its types and not
+    # its words have to decide.
+    assert _hints(parse_smn_ttl_modules(MODULES)) == {
+        "forkLength": "property",
+        "usesObservationProcedure": "property|method",
+        "EnumerationMethod": "constraint|method",
+        "FishLengthMeasurementMethod": "constraint|method",
+        **{name: "constraint|method" for name in FORK_LENGTH_METHODS},
+    }
+
+
+def test_a_pinned_release_gives_the_same_hints():
+    assert _hints(_smn_release_index(RELEASE)) == {
+        "forkLength": "property",
+        "ForkLengthMeasurementMethod": "constraint|method",
+    }
+
+
+@pytest.mark.parametrize(
+    "types, is_property",
+    [
+        ([PROCEDURE], False),
+        ([PROCEDURE, CONCEPT], False),
+        ([CONCEPT, PROCEDURE.lower()], False),
+        # A term that is typed as both keeps the role.
+        ([PROCEDURE, PROPERTY], True),
+        ([PROPERTY, PROCEDURE], True),
+        # Only the whole name counts.
+        ([f"{PROCEDURE}Collection"], True),
+        ([PROCEDURE, f"{PROPERTY}Collection"], False),
+        ([CONCEPT], True),
+        ([], True),
+    ],
+)
+def test_only_the_types_take_the_property_role_away(types, is_property):
+    flags = _smn_role_flags(
+        label="Fork-length method",
+        definition=f"See {PROCEDURE}",
+        resource_kind="Concept",
+        module_name="07-controlled-vocabularies",
+        in_scheme=PROCEDURE,
+        parent_iris=PROCEDURE,
+        type_iris=" | ".join(types),
+        iri=f"{SMN}Procedure",
+    )
+    assert flags["is_property"] is is_property
+    # No other role reads the change.
+    assert flags["is_method"] and flags["is_constraint"]
+
+
+def test_the_role_check_refuses_a_method_for_the_property_slot_only(search):
+    # The check reads the hints that find_terms() gives, so it let a method fill
+    # the property slot.
+    found = dict(search("fork length", "method"))
+    method = {"iri": f"{SMN}ForkLengthMeasurementMethod", "role_hints": found["ForkLengthMeasurementMethod"]}
+    assert _role_type_message("property", method) == (
+        "Candidate role hints are incompatible with the property slot: constraint, method."
+    )
+    assert _role_type_message("constraint", method) is None
+    assert _role_type_message("method", method) is None

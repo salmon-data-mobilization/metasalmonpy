@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+* **A term search for a property no longer gives a measurement method** (hub item B-511). `find_terms("fork length", role="property")` on smn and gcdfo gave `smn:FishForkLengthMeasurementMethod` first and four methods in six rows. It now gives `smn:forkLength` first, then `smn:ForkLengthMeasurement`. The cause was the word "length" in the name of the method.
+
+  - An smn term with the type `sosa:Procedure` has no `property` in its `role_hints`, unless it also has the type `sosa:Property`. In smn this changes five terms, the five length measurement methods. gcdfo is unchanged, because none of its methods had that hint.
+  - `suggest_semantics()` no longer suggests these methods for `property_iri`, and the review of suggestions refuses one that is offered there.
+  - A property search whose words only a method has, such as "field method", now finds nothing in smn and gcdfo.
+  - Searches for a method or a constraint give the same terms in the same order.
+  - A pinned smn release 0.0.1 or 0.0.2 still gives the methods as properties, because those releases type them as classes and not as procedures.
+
+  metasalmon makes the same change under B-510.
+
 * **`suggest_semantics()` searches for the term of a measurement column by its definition and by its name** (hub item B-602). It used only the definition where there was one, so `exploitation_rate` with the definition "Proportion of the run that was caught" did not find the exploitation rate. It now searches for the label too, or for the name where there is no label, and keeps the best matches of both within `max_per_role`. This is for `term_iri`; the other fields are searched as before.
 
   - The `retrieval_query` of a suggestion says which search found it. `search_query` is still the query that the definition gives, and the `target_query_basis` of such a column is `definition_and_name`.
