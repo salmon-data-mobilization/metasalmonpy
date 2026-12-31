@@ -84,6 +84,10 @@ def dwc_dp_build_descriptor(
     validate
         Run Frictionless validation when the optional ``metasalmonpy[dwc]``
         dependency is installed.
+    python
+        Accepted and ignored. metasalmon runs Frictionless in the Python that
+        this argument names, and this package runs it in the Python that is
+        already running (PARITY.md row 72).
 
     Returns
     -------
