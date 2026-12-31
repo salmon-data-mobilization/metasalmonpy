@@ -24,7 +24,6 @@ from .package_io import (
     _descriptor_apply_dataset_meta,
     _descriptor_apply_resource_meta,
     _descriptor_field_entry,
-    _descriptor_field_keys,
     _descriptor_is_data_table,
     _descriptor_same,
     _descriptor_temporal_text,
@@ -383,9 +382,10 @@ def _check_descriptor_agreement(context: dict) -> List[dict]:
     ``scripts/validate_package.py``: identity, license, contributors, one resource
     per metadata file and per table, and each table's key and fields. An optional
     annotation that a table or field entry leaves out is not a disagreement, and
-    neither is a key that no CSV column holds. A contact's organization that the
-    descriptor leaves out is one, and so is a table that ``tables.csv`` does not
-    declare: that script accepts both.
+    neither is a key that no CSV column holds, except in a field entry: the
+    specification says which keys that one may have. A contact's organization that
+    the descriptor leaves out is a disagreement, and so is a table that
+    ``tables.csv`` does not declare: that script accepts both.
 
     A disagreement is a ``strict`` finding because the rule is about a PUBLISHED
     descriptor. The CSVs are canonical and documented as editable by hand, and
@@ -529,9 +529,15 @@ def _metadata_file_differences(resources: List[dict], root: Path) -> List[str]:
     ]
 
 
+#: The keys that ``_descriptor_field_entry()`` builds from the core columns.
+_FIELD_ENTRY_CORE_KEYS = ("name", "title", "type", "description", "constraints")
+
+
 def _table_differences(
     resources: List[dict], table: pd.Series, dictionary: pd.DataFrame
 ) -> List[str]:
+    from .sdp_field_setters import _field_entry_optional_keys
+
     table_id = scalar_text(table.get("table_id"))
     file_name = scalar_text(table.get("file_name"))
     if not table_id or not file_name:
@@ -578,13 +584,18 @@ def _table_differences(
     ):
         add("does not list the columns of metadata/column_dictionary.csv in its order.")
         return messages
+    optional = _field_entry_optional_keys()
     for field, (_, row) in zip(fields, rows.iterrows()):
+        column = scalar_text(row.get("column_name"))
         entry = _descriptor_field_entry(row)
-        carried = [key for key in _descriptor_field_keys().values() if key in field]
         differs = [
             key
-            for key in ["title", "type", "description", *carried]
+            for key in ("title", "type", "description")
             if not _descriptor_same(field.get(key), entry.get(key))
+        ] + [
+            key
+            for key in optional
+            if key in field and not _descriptor_same(field[key], row.get(key))
         ]
         constraints = field.get("constraints")
         required = isinstance(constraints, dict) and constraints.get("required") is True
@@ -592,8 +603,26 @@ def _table_differences(
             differs.append("constraints.required")
         if differs:
             add(
-                f"field '{scalar_text(row.get('column_name'))}' does not match "
+                f"field '{column}' does not match "
                 f"metadata/column_dictionary.csv: {', '.join(differs)}."
+            )
+        unknown = [key for key in field if key not in (*_FIELD_ENTRY_CORE_KEYS, *optional)]
+        if unknown:
+            # The two places where sdp-0.2.0 had the method of a column. The rewrite
+            # that every one of these findings advises drops both.
+            custom = field.get("custom")
+            methods = [field.get("method_iri")]
+            methods += [custom.get("iAdopt:methodIri")] if isinstance(custom, dict) else []
+            add(
+                f"field '{column}' has a key that a field entry may not have: "
+                f"{', '.join(unknown)}. Besides {', '.join(_FIELD_ENTRY_CORE_KEYS)}, it "
+                f"may have only {', '.join(optional)}."
+                + (
+                    ""
+                    if all(map(_is_blank, methods))
+                    else " Run migrate_sdp_methods() before a rewrite, which would lose the "
+                    "method: it moves the method to metadata/tables.csv."
+                )
             )
     return messages
 
