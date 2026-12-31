@@ -672,7 +672,11 @@ def format_number_token(value: Optional[float]) -> Optional[str]:
     R and ``"100000.0"`` in pandas — both are the exact defect this
     canonicalizer exists to prevent.
     """
-    if value is None:
+    if value is None or value is pd.NA:
+        # ``pd.NA`` is the missing value of pandas' nullable ``Float64`` and
+        # ``Float32`` columns, which ``DataFrame.convert_dtypes()`` produces.
+        # Every comparison with it is ``pd.NA`` again, which has no truth
+        # value, so it has to be caught before the first one (hub B-608).
         return None
     if isinstance(value, float) and value != value:
         return None
