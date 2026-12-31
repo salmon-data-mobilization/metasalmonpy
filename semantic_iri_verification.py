@@ -243,7 +243,7 @@ def _iri_cells_of_csv(path: Path, source: str, **options) -> List[_IriCell]:
     return _iri_cells(_read_metadata_csv(path), source, **options) if path.exists() else []
 
 
-def _read_review_csv(path: Path) -> pd.DataFrame:
+def _read_review_csv(path: Path, counts: Optional[Callable] = None) -> pd.DataFrame:
     """The reviewed-selections ledger or ``metadata/semantic_vocabulary.csv``.
 
     Nothing else in validation reads these two files. In every other metadata file, a
@@ -258,11 +258,13 @@ def _read_review_csv(path: Path) -> pd.DataFrame:
       warning names the line, because the comma may stand before the IRI and move it.
     * **A byte that is not UTF-8 stops the read only in the ``iri`` column**, or where
       there is no such column. A reason or a label can hold one: a spreadsheet can save
-      a CSV as Windows-1252.
+      a CSV as Windows-1252. ``counts`` says which rows are used, and a byte in the
+      ``iri`` of another row stops nothing.
     """
     rows = read_sdp_csv(path, index_col=False, usecols=lambda name: True,
                         encoding_errors="replace")
-    if "iri" not in rows.columns or any("\ufffd" in str(iri) for iri in rows["iri"]):
+    used = rows if counts is None else rows[counts(rows)]
+    if "iri" not in rows.columns or any("\ufffd" in str(iri) for iri in used["iri"]):
         path.read_text(encoding="utf-8")  # Raises where the file is not UTF-8.
     text = path.read_text(encoding="utf-8-sig", errors="replace").replace("\0", "")
     table = csv.reader(io.StringIO(text, newline=""), skipinitialspace=True)
@@ -393,15 +395,20 @@ def _vocabulary_iri_cells(root: Path) -> List[_IriCell]:
 
 def _ledger_iri_cells(root: Path) -> List[_IriCell]:
     """The IRIs of the accepted rows of the reviewed-selections ledger."""
+    def accepted(rows: pd.DataFrame) -> List[bool]:
+        if "decision" not in rows.columns:
+            return [True] * len(rows)  # The caller refuses this ledger by its columns.
+        return (rows["decision"] == "accepted").tolist()
+
     cells = []
     for name, path in _review_ledgers(root):
         if not path.exists():
             continue
-        rows = _read_review_csv(path)
+        rows = _read_review_csv(path, accepted)
         if not {"decision", "iri"} <= set(rows.columns):
             raise ValueError(f"Reviewed semantic selections need decision and iri in {path}.")
         cells.extend(_iri_cells(rows, name, fields=["iri"], separator=None,
-                                keep=(rows["decision"] == "accepted").tolist()))
+                                keep=accepted(rows)))
     return cells
 
 
