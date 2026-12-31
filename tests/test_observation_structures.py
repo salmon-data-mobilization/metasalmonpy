@@ -276,6 +276,24 @@ def test_row_varying_procedure_codes_resolve_to_absolute_iris(tmp_path):
         validate_sdp_observation_structures(root)
 
 
+def test_a_number_code_that_readr_wrote_with_17_digits_is_registered(tmp_path):
+    # Hub B-584. readr writes 1.4748 as 1.4748000000000001 in the data file.
+    # The column stayed text, so its code 1.4748 was reported as unregistered.
+    root = _sdp(tmp_path)
+    for name, old, new in [
+        ("data/stock_recruit.csv", "mark_recapture", "1.4748000000000001"),
+        ("data/stock_recruit.csv", "expanded_count", "2"),
+        ("metadata/codes.csv", ",mark_recapture,", ",1.4748,"),
+        ("metadata/codes.csv", ",expanded_count,", ",2,"),
+        ("metadata/column_dictionary.csv", "categorical,string", "categorical,number"),
+    ]:
+        path = root / name
+        text = path.read_text(encoding="utf-8")
+        assert old in text
+        path.write_text(text.replace(old, new), encoding="utf-8")
+    assert validate_sdp_observation_structures(root) is True
+
+
 def test_an_enumerated_but_unobserved_code_must_still_resolve(tmp_path):
     # An allowed value nobody has used yet is still a promise about what the
     # column may contain; deferring the check to first use is how an

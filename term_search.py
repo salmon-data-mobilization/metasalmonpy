@@ -703,6 +703,10 @@ _GCDFO_FALLBACK_URLS = (
 )
 _SMN_IRI_PATTERN = r"^https?://w3id\.org/smn(#|/|$)"
 _GCDFO_IRI_PATTERN = r"^https?://w3id\.org/gcdfo/salmon(#|$)"
+_SHARED_VOCABULARIES = {
+    "smn": (_SMN_ROOT_URL, _SMN_ROOT_FALLBACK_URLS, _SMN_IRI_PATTERN),
+    "gcdfo": (_GCDFO_URL, _GCDFO_FALLBACK_URLS, _GCDFO_IRI_PATTERN),
+}
 
 
 def _fetch_ontology_text(
@@ -746,6 +750,62 @@ def _fetch_ontology_text(
     raise RuntimeError(
         f"Failed to fetch ontology from {', '.join(urls)}; last error: {last_error}"
     )
+
+
+def _rdfxml_root(xml_text: str) -> "ET.Element":
+    try:
+        return ET.fromstring(xml_text)
+    except ET.ParseError as exc:
+        raise RuntimeError(f"Failed to parse ontology RDF/XML: {exc}") from exc
+
+
+def _require_vocabulary_document(root: "ET.Element", vocabulary: str) -> None:
+    """Raises unless ``root``, parsed RDF/XML, is the document of ``vocabulary``.
+
+    An address can answer HTTP 200 with something else (hub item B-525). A
+    document that is read as the vocabulary and holds none of its terms says
+    that every term is absent. Three such answers are known: only the ontology
+    header, as smn published its release 0.0.0; a web page that is well-formed
+    XML; and the file of the other vocabulary, which restates terms of this one.
+
+    Two rules, which are those of metasalmon's
+    ``.ms_require_vocabulary_document()``:
+
+    1. At least one subject other than an ontology header is in the namespace of
+       the vocabulary. One is not enough to tell the two apart, because each
+       vocabulary restates terms of the other.
+    2. When the document declares an ontology, one that it declares is in that
+       namespace. No header is no evidence that it is another ontology.
+
+    The search indexes below and the graph that validation reads
+    (``vocabulary_graph.py``) all ask this, so they cannot disagree about
+    whether an answer is the vocabulary.
+    """
+    pattern = _SHARED_VOCABULARIES[vocabulary][2]
+    subjects = set()
+    ontologies = set()
+    if root.tag == f"{{{_RDF_NS}}}RDF":
+        for node in root:
+            iri = node.attrib.get(f"{{{_RDF_NS}}}about")
+            if iri is None:
+                continue
+            subjects.add(iri)
+            # A header is an `owl:Ontology` element, or another element with
+            # that type. A subject can be spread over several elements, so it is
+            # a header when any of them says so.
+            if node.tag == f"{{{_OWL_NS}}}Ontology" or f"{_OWL_NS}Ontology" in (
+                _xml_resource_values(node, _RDF_NS, "type")
+            ):
+                ontologies.add(iri)
+    if not any(re.search(pattern, iri) for iri in subjects - ontologies):
+        raise RuntimeError(
+            f"the document that answered declares no term of the {vocabulary} vocabulary"
+        )
+    if ontologies and not any(re.search(pattern, iri) for iri in ontologies):
+        raise RuntimeError(
+            f"the document that answered is another ontology ({', '.join(sorted(ontologies))}), "
+            f"and not the {vocabulary} vocabulary"
+        )
 
 
 def _iri_local_name(value: Optional[str]) -> str:
@@ -838,12 +898,13 @@ def _measured_quantity_iris(records: Sequence[dict]) -> set:
     it, however many steps down. The walk needs the whole document, because
     gcdfo's file carries the smn classes between its own and the datum.
 
-    Only the RDF/XML reader calls this. smn's module and release readers take
-    their roles from the words ``_smn_role_flags()`` reads, which make the seven
-    smn classes below the datum variables and not properties (measured
-    2026-12-23 on the published modules). Retires when: both ontologies give
-    each of these classes its I-ADOPT role themselves. Mirrors metasalmon's
-    ``.ms_measured_quantity_iris()``.
+    Only the reader of gcdfo's RDF/XML calls this. smn's module and release
+    readers take their roles from the words ``_smn_role_flags()`` reads, which
+    make the seven smn classes below the datum variables and not properties
+    (measured 2026-12-23 on the published modules). The file at the root of smn
+    is read with the release reader (hub item B-528). Retires when: both
+    ontologies give each of these classes its I-ADOPT role themselves. Mirrors
+    metasalmon's ``.ms_measured_quantity_iris()``.
     """
     found = {_MEASUREMENT_DATUM}
     while True:
@@ -862,10 +923,7 @@ def _parse_salmon_rdfxml(xml_text: str, iri_pattern: str) -> pd.DataFrame:
     decomposition targets drive the role flags, and a whole measured quantity is
     a variable (``_measured_quantity_iris()``).
     """
-    try:
-        root = ET.fromstring(xml_text)
-    except ET.ParseError as exc:
-        raise RuntimeError(f"Failed to parse ontology RDF/XML: {exc}") from exc
+    root = _rdfxml_root(xml_text)
 
     about_attr = f"{{{_RDF_NS}}}about"
     ontology_tag = f"{{{_OWL_NS}}}Ontology"
@@ -1042,11 +1100,16 @@ def _smn_term_index(refresh: bool = False) -> pd.DataFrame:
             return index
 
         # The modules are Turtle-first on W3ID; the root is the RDF/XML
-        # fallback for when they are unavailable or parse to nothing.
+        # fallback for when they are unavailable or parse to nothing. It is the
+        # same merged graph as a release, so the reader of a release reads it and
+        # each term gets the role hints that the modules give it.
+        # ``_parse_salmon_rdfxml()`` gave 18 of the 151 terms those hints, and
+        # the release reader gives 148 (hub item B-528; smn at df2ff25).
         xml_text = _fetch_ontology_text(
             _SMN_ROOT_URL, _RDFXML_ACCEPT, fallback_urls=_SMN_ROOT_FALLBACK_URLS
         )
-        index = _parse_salmon_rdfxml(xml_text, iri_pattern=_SMN_IRI_PATTERN)
+        _require_vocabulary_document(_rdfxml_root(xml_text), "smn")
+        index = _smn_release_index(xml_text)
         if index.empty:
             raise RuntimeError(
                 "Salmon Domain Ontology (smn) fetch succeeded but parsed to an empty "
@@ -1069,13 +1132,8 @@ def _gcdfo_term_index(refresh: bool = False) -> pd.DataFrame:
         xml_text = _fetch_ontology_text(
             _GCDFO_URL, _RDFXML_ACCEPT, fallback_urls=_GCDFO_FALLBACK_URLS
         )
-        index = _parse_salmon_rdfxml(xml_text, iri_pattern=_GCDFO_IRI_PATTERN)
-        if index.empty:
-            raise RuntimeError(
-                "DFO Salmon Ontology (gcdfo) fetch succeeded but parsed to an empty "
-                "term index; refusing to return a silently empty index."
-            )
-        return index
+        _require_vocabulary_document(_rdfxml_root(xml_text), "gcdfo")
+        return _parse_salmon_rdfxml(xml_text, iri_pattern=_GCDFO_IRI_PATTERN)
 
     return _cached_term_index(_gcdfo_index_cache, refresh, resolve)
 
