@@ -6,6 +6,7 @@ file (hub items B-539, B-541, B-544, B-547 and B-650).
 """
 
 import copy
+import csv
 import datetime as dt
 import gzip
 import json
@@ -759,13 +760,56 @@ def test_empty_cells_with_no_column_are_left_out(tmp_path, rows):
     ("A,5\nB,6,,y", "Row 2 below the header has 4 cells, the header has 2, and the value 'y'"),
     # An empty line is no row, and a line break in quotes begins none.
     ('"A\nB",5\n\nC,7,y\n', "Row 2 below the header has 3 cells, the header has 2, and the value 'y'"),
+    # A long value is cut to its first 80 characters.
+    (f"A,5,{'y' * 200}\n", f"the header has 2, and the value '{'y' * 80}'"),
 ])
 def test_a_value_with_no_column_stops_the_read_and_is_named(tmp_path, rows, place):
     path = tmp_path / "x.csv"
-    path.write_text("site,count\n" + rows, encoding="utf-8", newline="")
+    path.write_bytes(b"site,count\n" + rows.encode())
     said = too_long(read_sdp_csv, path)
     assert said.startswith(f"{path} has a row with more cells than the header")
     assert f"{place} has no column." in said
+
+
+def test_a_value_with_no_column_that_is_not_utf8_is_shown_with_its_code(tmp_path):
+    # A message with a surrogate escape cannot be printed.
+    path = tmp_path / "x.csv"
+    path.write_bytes("site,count\nA,5\nB,6, Québec\n".encode("windows-1252"))
+    error, _ = call(read_sdp_csv, path, ())
+    assert isinstance(error, ValueError) and "'Qu<e9>bec'" in str(error)
+    assert str(error).encode("utf-8")
+
+
+def test_the_second_read_of_a_file_that_is_not_utf8_moves_no_value(tmp_path):
+    path = tmp_path / "x.csv"
+    path.write_bytes("a,label,b\n1,Rivière,x,\n2,B,y,\n".encode("windows-1252"))
+    frame, said = call(read_sdp_csv, path, ("a", "b"))
+    assert said == []
+    assert frame.values.tolist() == [["1", "Rivi\ufffdre", "x"], ["2", "B", "y"]]
+
+
+def test_a_row_that_is_too_long_is_found_where_pandas_begins_a_new_part(tmp_path):
+    # pandas before 3 reads three columns in parts of 262,144 rows, and does not see that
+    # the first row of a part is too long.
+    path = tmp_path / "x.csv"
+    path.write_text("a,b,c\n" + "1,2,3\n" * 262144 + "4,5,6,y\n" + "1,2,3\n" * 9, encoding="utf-8")
+    assert "Row 262145 below the header has 4 cells" in too_long(read_sdp_csv, path)
+
+
+def test_the_cells_of_a_file_with_a_very_long_value_are_looked_at(tmp_path):
+    # The csv module stops at 131,072 characters by itself.
+    path, polygon, limit = tmp_path / "x.csv", "1" * 131073, csv.field_size_limit()
+    path.write_text(f"a,b\n1,{polygon},\n", encoding="utf-8")
+    assert read_sdp_csv(path).values.tolist() == [["1", polygon]]
+    path.write_text(f"a,b\n1,{polygon},y\n", encoding="utf-8")
+    assert "Row 1 below the header has 3 cells" in too_long(read_sdp_csv, path)
+    assert csv.field_size_limit() == limit
+
+
+def test_the_columns_that_a_caller_asks_for_are_read_from_a_long_row(tmp_path):
+    path = tmp_path / "x.csv"
+    path.write_text("a,b\n1,2,\n", encoding="utf-8")
+    assert read_sdp_csv(path, usecols=["a"]).to_dict("list") == {"a": ["1"]}
 
 
 def test_a_packed_file_with_a_row_that_is_too_long_stops_the_read(tmp_path):
@@ -776,7 +820,9 @@ def test_a_packed_file_with_a_row_that_is_too_long_stops_the_read(tmp_path):
         if fits:
             assert read_sdp_csv(path).values.tolist() == [["A", "5"], ["B", "6"]]
         else:
-            assert too_long(read_sdp_csv, path).startswith(f"{path} has a row with more cells")
+            said = too_long(read_sdp_csv, path)
+            assert said.startswith(f"{path} has a row with more cells")
+            assert "The row is not known" in said and "comma at the end of a row" in said
 
 
 def test_another_fault_of_a_file_keeps_its_message(tmp_path):

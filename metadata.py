@@ -190,8 +190,12 @@ _PACKED_SUFFIXES = {".gz", ".bz2", ".zip", ".xz", ".zst", ".tar"}
 
 
 def _shown_bytes(text: str) -> str:
-    """``text`` with ``<e8>`` for a byte that is not UTF-8, cut to a part that has one."""
-    start = max(0, re.search("[\udc80-\udcff]", text).start() - 40)
+    """80 characters of ``text``, with ``<e8>`` for a byte that is not UTF-8.
+
+    Where there is such a byte, the part that is shown has the first one.
+    """
+    byte = re.search("[\udc80-\udcff]", text)
+    start = max(0, byte.start() - 40) if byte else 0
     return re.sub("[\udc80-\udcff]", lambda byte: f"<{ord(byte[0]) - 0xDC00:02x}>",
                   text[start:start + 80])
 
@@ -209,6 +213,8 @@ def _csv_rows(path) -> list[list[str]]:
     text = Path(path).read_bytes().decode("utf-8-sig", errors="surrogateescape")
     lines = list(io.StringIO(text.replace("\0", ""), newline=""))
     reader, rows, start = csv.reader(lines, skipinitialspace=True), [], 0
+    # The csv module stops at a cell of 131,072 characters, and a polygon can be longer.
+    limit = csv.field_size_limit(2**31 - 1)
     try:
         for row in reader:
             blank = not "".join(lines[start:reader.line_num]).strip(" \t\r\n")
@@ -217,6 +223,8 @@ def _csv_rows(path) -> list[list[str]]:
                 rows.append(row)
     except csv.Error:
         return []
+    finally:
+        csv.field_size_limit(limit)
     return rows
 
 
@@ -253,23 +261,26 @@ def _refuse_values_with_no_column(path) -> None:
     A caller knows that a row is too long. So where the cells cannot be told apart, or
     no row is too long here, this stops as well.
     """
-    rows, seen = _csv_rows(path), False
+    rows, place = _csv_rows(path), None
     width = len(rows[0]) if rows else 0
-    place = ""
     for number, row in enumerate(rows):
-        seen = seen or len(row) > width
         value = next((cell for cell in row[width:] if _trim_cell(cell)), None)
         if value is not None:
             place = (
-                f" Row {number} below the header has {len(row)} cells, the header has "
-                f"{width}, and the value {_quoted_cell(value[:80])} has no column."
+                f"Row {number} below the header has {len(row)} cells, the header has "
+                f"{width}, and the value {_quoted_cell(_shown_bytes(value))} has no column."
             )
             break
-    if seen and not place:
-        return
+    if place is None:
+        if any(len(row) > width for row in rows):
+            return
+        place = (
+            "The row is not known, because the cells of this file could not be told apart. "
+            "A comma at the end of a row is enough, and the repair is then to remove it."
+        )
     raise pd.errors.ParserError(
         f"{path} has a row with more cells than the header, so it cannot be read: its "
-        f"values could be in the wrong columns.{place} Put a value that has a comma in "
+        f"values could be in the wrong columns. {place} Put a value that has a comma in "
         "double quotes, or give each value a column in the header, then try again."
     )
 
@@ -287,14 +298,16 @@ def _read_cells(path, **options) -> pd.DataFrame:
     if "index_col" in options:
         return pd.read_csv(path, **options)
     try:
-        frame = pd.read_csv(path, **options)
+        # Where pandas before 3 reads a file in parts, it does not see that the first row
+        # of a part is too long. Retires when: this package needs pandas 3.
+        frame = pd.read_csv(path, **{"low_memory": False, **options})
         if frame.empty or isinstance(frame.index, pd.RangeIndex):
             return frame
     except pd.errors.ParserError as error:
         if "fields in line" not in str(error):
             raise
     _refuse_values_with_no_column(path)
-    return pd.read_csv(path, **EXTRA_CELLS_LEFT_OUT, **options)
+    return pd.read_csv(path, **{**EXTRA_CELLS_LEFT_OUT, **options})
 
 
 def decode_utf8(data: bytes, path) -> str:
