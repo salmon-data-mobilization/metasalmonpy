@@ -27,7 +27,7 @@ from typing import Optional
 
 import pandas as pd
 
-from .metadata import _review_iri_text, read_sdp_csv
+from .metadata import _review_iri_text, decode_utf8, read_sdp_csv
 from .review_console import (
     SemanticReview,
     WRITABLE_FILES,
@@ -254,8 +254,7 @@ def apply_sdp_semantics(
 def _read_descriptor(descriptor_path: Path) -> dict:
     try:
         # A byte-order mark is read past, as validation reads past it: Notepad adds one.
-        with descriptor_path.open("r", encoding="utf-8-sig") as stream:
-            return json.load(stream)
+        return json.loads(decode_utf8(descriptor_path.read_bytes(), descriptor_path))
     except json.JSONDecodeError as error:
         # The parser's message quotes the file's own bytes, so it is external
         # text: redacted at capture, per ``text_safety``'s placement rule.
