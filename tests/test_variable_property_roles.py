@@ -16,7 +16,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from metasalmonpy import find_terms, term_search
+from metasalmonpy import find_terms, suggest_semantics, term_search
 from metasalmonpy.llm_review import _role_type_message
 from metasalmonpy.term_search_smn import _smn_release_index, parse_smn_ttl_modules
 
@@ -183,6 +183,67 @@ def test_a_mortality_is_the_variable_only_of_a_query_that_names_one(search, gcdf
     assert search("ocean survival", "variable") == []
     # smn's own rates are found as they were before.
     assert "smn:ObservedRateOrAbundance" in search("observed abundance", "variable")
+
+
+def test_a_label_that_is_the_query_leads_one_that_holds_a_word_of_it(search, gcdfo_index, smn_index):
+    # Hub item B-605. The published labels and the start of the definitions.
+    _replace_term(
+        gcdfo_index,
+        f"{GCDFO}RelativeSpawnerAbundanceTrend",
+        f"{GCDFO}OceanMortalityRate",
+        "Ocean mortality rate",
+        "The proportion of fish that die during the ocean (marine) life-history phase.",
+    )
+    _replace_term(
+        smn_index,
+        f"{SMN}ObservedRateOrAbundance",
+        f"{SMN}ExploitationRate",
+        "Exploitation rate",
+        "Proportion of a population removed by fishing, beside the ocean mortality rate.",
+    )
+    for query in ("Ocean mortality rate", " ocean mortality rate "):
+        assert search(query, "variable") == ["gcdfo:OceanMortalityRate", "smn:ExploitationRate"]
+    # The label of an smn term counts the same.
+    assert search("exploitation rate", "variable")[0] == "smn:ExploitationRate"
+    found = find_terms("Ocean mortality rate", role="variable", sources=BOTH)
+    assert found["match_type"].tolist() == ["label_exact", "label"]
+
+    dictionary = pd.DataFrame(
+        [
+            {
+                "dataset_id": "d1",
+                "table_id": "t1",
+                "column_name": "rate",
+                "column_label": "rate",
+                "column_description": "Ocean mortality rate",
+                "column_role": "measurement",
+                "value_type": "number",
+                "term_iri": pd.NA,
+            }
+        ]
+    )
+    suggestions = suggest_semantics(None, dictionary, sources=BOTH).attrs["semantic_suggestions"]
+    variables = suggestions[suggestions["dictionary_role"] == "variable"]
+    # The name alone finds the exploitation rate, and the definition is exact.
+    assert variables["iri"].tolist() == [f"{GCDFO}OceanMortalityRate", f"{SMN}ExploitationRate"]
+
+
+def test_the_first_word_of_an_entity_query_is_not_the_query(search, smn_index):
+    # Hub item B-605. An entity search for "Stock Management Unit" looks for "Stock"
+    # too, and create_sdp() writes the first term as the unit of a table.
+    names = {
+        "Stock": "A group of fish that is managed together.",
+        "Reporting or management stratum": "A stratum such as a Stock Management Unit.",
+    }
+    for old_iri, (label, definition) in zip(smn_index["iri"].tolist(), names.items()):
+        iri = SMN + label.title().replace(" ", "")
+        _replace_term(smn_index, old_iri, iri, label, definition)
+        smn_index.loc[smn_index["iri"] == iri, "is_entity"] = True
+    assert search("Stock Management Unit", "entity")[0] == "smn:ReportingOrManagementStratum"
+    found = find_terms("Stock Management Unit", role="entity", sources=BOTH)
+    assert f"{SMN}Stock" in found["iri"].tolist() and set(found["match_type"]) == {"label"}
+    # The word alone is the label of the term.
+    assert search("Stock", "entity")[0] == "smn:Stock"
 
 
 def test_a_spawner_rate_is_not_a_count(search):
