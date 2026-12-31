@@ -401,11 +401,12 @@ def _read_extension_csv(
 
     R reads these with ``trim_ws = FALSE`` (unlike every other SDP CSV), so
     leading and trailing whitespace inside a field is data. ``read_sdp_csv``
-    trims, so the raw ``csv`` module is used here instead.
+    trims, so the raw ``csv`` module is used here instead. A byte-order mark,
+    which Excel's "CSV UTF-8" adds, is not part of the first column's name.
     """
     path = _assert_safe_file(root, relative_path)
     try:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError) as error:
         raise SdpExtensionError(
             f"Could not parse {relative_path}: {error}"
@@ -890,7 +891,7 @@ def _measurement_universe(root: Path) -> List[tuple]:
     descriptor_path = root / "datapackage.json"
     if descriptor_path.exists() and not _is_symlink(descriptor_path):
         try:
-            with descriptor_path.open("r", encoding="utf-8") as stream:
+            with descriptor_path.open("r", encoding="utf-8-sig") as stream:
                 descriptor = json.load(stream)
         except (OSError, ValueError, UnicodeDecodeError):
             descriptor = None
@@ -953,7 +954,7 @@ def _method_column_bindings(root: Path) -> pd.DataFrame:
         )
     if descriptor_path.exists():
         try:
-            with descriptor_path.open("r", encoding="utf-8") as stream:
+            with descriptor_path.open("r", encoding="utf-8-sig") as stream:
                 descriptor = json.load(stream)
         except (OSError, ValueError, UnicodeDecodeError) as error:
             raise SdpExtensionError(
@@ -1365,7 +1366,7 @@ def migrate_sdp_methods(path: Union[str, Path], dry_run: bool = False) -> dict:
     descriptor_path = root / "datapackage.json"
     if descriptor_path.exists():
         try:
-            with descriptor_path.open("r", encoding="utf-8") as stream:
+            with descriptor_path.open("r", encoding="utf-8-sig") as stream:
                 descriptor = json.load(stream)
         except (OSError, ValueError, UnicodeDecodeError) as error:
             raise SdpExtensionError(
