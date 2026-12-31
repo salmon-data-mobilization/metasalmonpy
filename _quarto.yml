@@ -35,6 +35,12 @@ website:
             href: guides/package-lifecycle.qmd
           - text: "Semantic review"
             href: guides/semantic-review.qmd
+          - text: "Tidy data"
+            href: guides/tidy-data.qmd
+          - text: "Publishing to EML and KNB"
+            href: guides/publishing-eml-knb.qmd
+          - text: "Migrating to SDP 0.3.0"
+            href: guides/migrating-to-sdp-0-3-0.qmd
           - text: "Public catalogue discovery"
             href: guides/catalogue-discovery.qmd
           - text: "Term requests"
@@ -97,6 +103,9 @@ quartodoc:
           - guides/configuration.qmd
           - guides/package-lifecycle.qmd
           - guides/semantic-review.qmd
+          - guides/tidy-data.qmd
+          - guides/publishing-eml-knb.qmd
+          - guides/migrating-to-sdp-0-3-0.qmd
           - guides/catalogue-discovery.qmd
           - guides/term-requests.qmd
           - guides/edh-validation.qmd
@@ -148,6 +157,8 @@ quartodoc:
         - set_sdp_code
         - semantic_suggestions
         - semantic_llm_assessments
+        - SemanticReview
+        - MetadataReview
     - title: "Harness review (packet and ingest)"
       desc: >-
         Model judgement runs outside the package: write a review packet, have
@@ -186,6 +197,7 @@ quartodoc:
       contents:
         - nuseds_enumeration_method_crosswalk
         - nuseds_estimate_method_crosswalk
+        - nuseds_estimate_classification_crosswalk
     - title: "Darwin Core"
       desc: "Suggest and assemble Darwin Core Data Package exports."
       contents:
@@ -197,6 +209,40 @@ quartodoc:
         - edh_build_hnap_xml
         - edh_build_iso19139_xml
         - write_edh_xml_from_sdp
+    - title: "Semantic review supplements"
+      desc: "Read, write and validate SSSOM concept alignments and ordered measurement decompositions."
+      contents:
+        - read_sssom_mapping_set
+        - write_sdp_sssom
+        - validate_sdp_sssom
+        - SssomMappingSet
+        - read_sdp_measurement_decompositions
+        - write_sdp_measurement_decompositions
+        - validate_sdp_measurement_decompositions
+    - title: "Extended SDP structure and reproducibility"
+      desc: "Move methods out of an older package, describe observation structures, and record how a package was made."
+      contents:
+        - migrate_sdp_methods
+        - read_sdp_methods
+        - validate_sdp_methods
+        - write_sdp_methods
+        - read_sdp_observation_structures
+        - write_sdp_observation_structures
+        - validate_sdp_observation_structures
+        - extract_sdp_observations
+        - read_sdp_reproducibility_manifest
+        - write_sdp_reproducibility_manifest
+        - validate_sdp_reproducibility_manifest
+    - title: "Public catalogue metadata"
+      desc: "Capture public catalogue queries with a provenance receipt."
+      contents:
+        - capture_catalogue_query
+    - title: "EML and KNB"
+      desc: "Assemble the reviewed closure, write EML 2.2.0, and plan and make a KNB deposit."
+      contents:
+        - write_sdp_semantic_closure
+        - write_eml_from_sdp
+        - publish_sdp_to_knb
     - title: "GitHub access"
       desc: "Read CSV resources from public and private GitHub repositories."
       contents:

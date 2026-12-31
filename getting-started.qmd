@@ -18,6 +18,16 @@ changes even while reporting the released version. The tagged archive pins the
 package source and does not require a wheel release asset or local Git. Lock
 dependencies separately when reproducing a complete environment.
 
+This documentation describes the `main` branch, which can be ahead of the
+release. The [changelog](https://github.com/salmon-data-mobilization/metasalmonpy/blob/main/CHANGELOG.md)
+lists what is on `main` only, under *Unreleased*. To use it before the next
+release, install `main` instead:
+
+```bash
+python -m pip install \
+  "metasalmonpy @ https://github.com/salmon-data-mobilization/metasalmonpy/archive/refs/heads/main.tar.gz"
+```
+
 For development, clone the repository and install the test dependencies:
 
 ```bash
