@@ -2,12 +2,12 @@
 
 ## Unreleased
 
-* **`write_sdp_sssom()` no longer writes a list of names as the text of a Python list** (hub item B-662, the metasalmonpy half of metasalmon's B-661). With `creator_label=["Ann", "Bob"]` in the `metadata` of a mapping set, releases up to 0.6.3 wrote `['Ann', 'Bob']` as one name. `None` was written as the name `None`, and `nan` as `nan`. A field that SSSOM does not have was left out with no message.
+* **`write_sdp_sssom()` no longer writes a list of names as the text of a Python list** (hub item B-662, the metasalmonpy half of metasalmon's B-661). With `creator_label=["Ann", "Bob"]` in the `metadata` of a mapping set, releases up to 0.6.3 wrote `['Ann', 'Bob']` as one name. A list in a cell of the mappings was written the same way. `None` was written as the name `None`, and `nan` as `nan`. A field that SSSOM does not have was left out with no message.
   - A field that SSSOM gives several values, such as `creator_label`, can now hold a list, a tuple, an array or a Series. `["Ann", "Bob"]` gives the same bytes as `"Ann|Bob"`, which always was right. `None` and `nan` in a list are left out.
   - These stop the call, and the message names the field: a second value in a field that takes one, a field with no value, a field that is not in SSSOM, a list of several values in a cell of the mappings, and an object that is not text, a number or a date. SSSOM has no field for a time of day, so a `datetime` that is not midnight stops too.
-  - A number or a date is written as metasalmon writes it, so `100000.0` is `100000`. The bytes for a mapping set that comes from a file do not change.
+  - A number or a date is written as metasalmon writes it, so `100000.0` is `100000`. The bytes for a mapping set that comes from a file do not change, with one exception. A no-break space at the start or the end of a header value was lost, and now it stays, as in metasalmon.
   - The function checks the new files before it changes the package. Before, it replaced the files and then read them back, so a call that stopped could leave a mapping file that no reader accepts in the place of a good one.
-  - Check each mapping set that you built in Python and wrote with an earlier release: look for `['`, `None` and `nan` in its header.
+  - Check each mapping set that you built in Python and wrote with an earlier release: look in its header and in its table for `['`, `('`, `[]`, `None`, `nan`, `<NA>`, `dtype:` and ` 00:00:00`. Write a set that has one of them again from its source.
 
 * **`validate_salmon_datapackage()` checks the short names of an SSSOM mapping set** (hub item B-555, the metasalmonpy half of metasalmon's B-554). It compared only a full address in a mapping set with the list of `smn` and `gcdfo` terms, so `smn:NoSuchTerm` passed where `https://w3id.org/smn/NoSuchTerm` was refused. A short name (CURIE) is now read as the address that the `curie_map` of its set, or a built-in prefix of SSSOM, gives it. The message shows both. A package that passed before can now be refused under `require_iris=True`.
 

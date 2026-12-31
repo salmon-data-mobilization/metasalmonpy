@@ -2305,13 +2305,27 @@ def _header(data, name):
     ["Ann", "Bob"], ("Ann", "Bob"), ["Ann", ["Bob"]], {"a": "Ann", "b": "Bob"},
     np.array(["Ann", "Bob"]), pd.Series(["Ann", "Bob"]), pd.Index(["Ann", "Bob"]),
     pd.array(["Ann", "Bob"], dtype="string"), pd.Categorical(["Ann", "Bob"]),
-    ["Ann", None, "Bob", float("nan"), pd.NA, pd.NaT],
+    ["Ann", None, "Bob", float("nan"), pd.NA, pd.NaT], [np.array("Ann"), "Bob"],
 ], ids=lambda value: type(value).__name__)
 def test_a_field_with_several_values_is_written_with_each_of_them(tmp_path, value):
     # Release 0.6.3 wrote ``creator_label: "['Ann', 'Bob']"``.
     data = _written(tmp_path, _changed({"creator_label": value}))
     assert _header(data, "creator_label") == ["#creator_label:", "#  - Ann", "#  - Bob"]
     assert data == _written(tmp_path, _changed({"creator_label": "Ann|Bob"}))
+
+
+@pytest.mark.parametrize(("value", "lines"), [
+    ("\u00a0Ann\u00a0", ["#  - \u00a0Ann\u00a0"]), (["Bob", "Ann\u00a0"], ["#  - Bob", "#  - Ann\u00a0"]),
+    (" \tAnn\r\n", ["#  - Ann"]),
+])
+def test_a_no_break_space_at_the_end_of_a_value_stays(tmp_path, value, lines):
+    # As in metasalmon, whose trimws() takes off spaces, tabs and line ends only.
+    data = _written(tmp_path, _changed({"creator_label": value}))
+    assert _header(data, "creator_label") == ["#creator_label:", *lines]
+    # A file with that value is read and written with the same bytes.
+    path = tmp_path / "again.sssom.tsv"
+    path.write_bytes(data)
+    assert _written(tmp_path, read_sssom_mapping_set(path)) == data
 
 
 @pytest.mark.parametrize(("value", "text"), [
@@ -2355,6 +2369,7 @@ def test_the_rounding_of_a_number_reads_its_plain_text(tmp_path):
     ({"creator_label": "Rivi\udce8re"}, {}, "creator_label holds text that is not valid UTF-8"),
     ({"curie_map": "psc"}, {}, "curie_map must be a prefix mapping"),
     ({"curie_map": {"psc": ["https://a.org/", "https://b.org/"]}}, {}, "does not for psc"),
+    ({"curie_map": {"psc": "a.org"}}, {}, "expansion must be an absolute URI"),
     ({}, {"author_label": ["Ann", "Bob"]}, "author_label of"),
     ({}, {"author_label": "Rivi\udce8re"}, "author_label holds text that is not valid UTF-8"),
     ({}, {"author": "Ann"}, "unsupported columns: author"),
@@ -2387,10 +2402,44 @@ def test_a_fault_that_only_the_new_files_show_names_the_package_and_changes_noth
     root.mkdir()
     with pytest.raises(ValueError) as stopped:
         write_sdp_sssom(root, [_changed({"creator_label": ["", ""]})])
-    said = str(stopped.value)
-    assert said.startswith("The SSSOM mapping sets cannot be written, and no file was changed.")
-    assert "sssom-stage-" not in said
+    assert str(stopped.value).startswith(
+        "The SSSOM mapping sets cannot be written, and no file was changed."
+    )
     assert list(root.iterdir()) == []
+    # The message does not name the temporary folder in which the files are checked.
+    with pytest.raises(ValueError) as stopped:
+        write_sdp_sssom(root, [_changed(mappings={"author_label": "a\0b"})])
+    assert str(root / "metadata" / "semantic") in str(stopped.value)
+    assert "sssom-stage-" not in str(stopped.value)
+    assert list(root.iterdir()) == []
+
+
+def test_a_file_that_cannot_be_written_again_stops_and_changes_nothing(tmp_path):
+    # Two empty names are read, and the file that they give is not. Release 0.6.3
+    # replaced the good file of the package before it found that.
+    good = _written(tmp_path, _changed({"creator_label": "Ann"}))
+    path = tmp_path / "given.sssom.tsv"
+    path.write_bytes(good.replace(b"#  - Ann\n", b'#  - ""\n#  - ""\n'))
+    folder = tmp_path / "sdp/metadata/semantic"
+    before = {file.name: file.read_bytes() for file in folder.iterdir()}
+    with pytest.raises(ValueError, match="creator_label must contain one non-empty value"):
+        write_sdp_sssom(tmp_path / "sdp", str(path), overwrite=True)
+    assert {file.name: file.read_bytes() for file in folder.iterdir()} == before
+
+
+def test_an_object_that_is_no_mapping_set_is_named(tmp_path):
+    given = _changed()
+    table = given.mappings
+    for metadata, mappings, said in (
+        ("Ann", table, "must be a dict of its fields"),
+        (given.metadata, pd.concat([table, table[["comment"]]], axis=1), "blank or duplicate column names"),
+        ({k: v for k, v in given.metadata.items() if k != "curie_map"}, table, "psc"),
+    ):
+        with pytest.raises(ValueError, match=said):
+            write_sdp_sssom(tmp_path, [{"metadata": metadata, "mappings": mappings}])
+    given.metadata["mapping_set_title"] = ["One", "Two"]
+    with pytest.raises(ValueError, match=re.escape(f"in memory, read from {given.path}>")):
+        write_sdp_sssom(tmp_path, [given])
 
 
 def test_a_prefix_with_no_expansion_is_a_prefix_that_is_not_there(tmp_path):

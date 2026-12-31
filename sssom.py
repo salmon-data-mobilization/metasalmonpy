@@ -373,13 +373,18 @@ def _split_multivalued(value: str) -> List[str]:
     return pieces
 
 
+# What R's ``trimws()`` takes off the ends of a value, and YAML's white space. Python's
+# ``strip()`` takes off a no-break space too, which is part of a value.
+_TRIMWS = " \t\r\n"
+
+
 def _scalar_metadata(value: object, name: str) -> str:
     """Mirror ``.ms_sssom_scalar``: one non-empty, trimmed string."""
     if value is None:
         raise ValueError(
             f"SSSOM metadata field {name} must contain one non-empty value."
         )
-    text = str(value).strip()
+    text = str(value).strip(_TRIMWS)
     if not text:
         raise ValueError(
             f"SSSOM metadata field {name} must contain one non-empty value."
@@ -479,7 +484,7 @@ def _strip_yaml_comment(text: str) -> str:
     quoted = list(_yaml_quoted_nodes(text))
     for comment in re.finditer(r"\s+#", text):
         if not any(start <= comment.end() - 1 < end for start, end in quoted):
-            return text[:comment.start()].strip()
+            return text[:comment.start()].strip(_TRIMWS)
     return text
 
 
@@ -527,7 +532,7 @@ def _parse_scalar(text: str, fail) -> str:
     The canonical writer emits JSON-encoded scalars (a YAML subset), and
     hand-authored headers use plain scalars; both round-trip here.
     """
-    text = text.strip()
+    text = text.strip(_TRIMWS)
     if text.startswith('"'):
         try:
             value = json.loads(text)
@@ -563,7 +568,7 @@ def _split_key_line(line: str, fail):
         fail(f"missing space after ':' in {line!r}")
     if key.startswith(('"', "'")):
         key = _parse_scalar(key, fail)
-    return key, rest.strip()
+    return key, rest.strip(_TRIMWS)
 
 
 def _parse_yaml_subset(lines: Sequence[str], path: object) -> Dict[str, object]:
@@ -585,7 +590,7 @@ def _parse_yaml_subset(lines: Sequence[str], path: object) -> Dict[str, object]:
     total = len(lines)
     while index < total:
         line = lines[index]
-        if not line.strip():
+        if not line.strip(_TRIMWS):
             index += 1
             continue
         if line.startswith((" ", "\t")):
@@ -603,9 +608,9 @@ def _parse_yaml_subset(lines: Sequence[str], path: object) -> Dict[str, object]:
         # Empty value: collect the indented block that follows, if any.
         block: List[str] = []
         while index < total and (
-            not lines[index].strip() or lines[index].startswith(" ")
+            not lines[index].strip(_TRIMWS) or lines[index].startswith(" ")
         ):
-            if lines[index].strip():
+            if lines[index].strip(_TRIMWS):
                 block.append(lines[index])
             index += 1
         if not block:
@@ -616,7 +621,7 @@ def _parse_yaml_subset(lines: Sequence[str], path: object) -> Dict[str, object]:
         for entry in block:
             if len(entry) - len(entry.lstrip(" ")) != indent:
                 fail(f"inconsistent indentation under {key!r}")
-            stripped.append(entry.strip())
+            stripped.append(entry.strip(_TRIMWS))
         if all(entry.startswith("- ") or entry == "-" for entry in stripped):
             result[key] = [
                 _parse_scalar(entry[1:], fail) for entry in stripped
@@ -696,7 +701,7 @@ def _checked_curie_map(curie_map: object) -> Dict[str, str]:
                 "SSSOM metadata curie_map contains an invalid prefix name."
             )
     expansions = {
-        str(prefix): str(value).strip() for prefix, value in curie_map.items()
+        str(prefix): str(value).strip(_TRIMWS) for prefix, value in curie_map.items()
     }
     if any(
         _ABSOLUTE_URI_RE.match(value) is None for value in expansions.values()
@@ -875,7 +880,7 @@ def _validate_builtin_prefixes(curie_map: object, path: object) -> None:
         expected = _BUILTIN_PREFIXES.get(prefix)
         if expected is None:
             continue
-        expansion = value.strip(" \t\r\n") if isinstance(value, str) else value
+        expansion = value.strip(_TRIMWS) if isinstance(value, str) else value
         if isinstance(expansion, str) and expansion == expected:
             continue
         raise ValueError(
@@ -938,7 +943,7 @@ def _validate_mappings(
 
     for field_name in _REQUIRED_COLUMNS:
         if any(
-            value is None or not value.strip() for value in columns[field_name]
+            value is None or not value.strip(_TRIMWS) for value in columns[field_name]
         ):
             raise ValueError(
                 f"SSSOM required column {field_name} contains a blank value "
@@ -1267,6 +1272,8 @@ def _in_memory_values(value: object, kind: str, name: str) -> List[str]:
     """
     if isinstance(value, Mapping):
         value = list(value.values())
+    if isinstance(value, np.ndarray) and value.ndim == 0:
+        value = value[()]
     if isinstance(value, _SEVERAL):
         return [text for item in value for text in _in_memory_values(item, kind, name)]
     if _is_missing(value):
