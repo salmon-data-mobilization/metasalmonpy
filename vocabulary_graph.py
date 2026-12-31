@@ -9,11 +9,16 @@ reading, and ``docs/adr/0002-sosa-procedure-reachability.md`` in the
 specification's repository for its reasons.
 
 **Where the vocabulary is read from:** the published smn and gcdfo, fetched once
-per session. No list of terms is bundled. So a verdict is about the vocabulary
-as published on the day, and a run without a network cannot reach one, which it
-reports. *The "unresolved" outcome retires when* pinned smn and gcdfo snapshots
-ship under ``data/`` (hub item B-461): every namespace is then either readable
-or outside the specification's knowledge.
+per session. So a verdict is about the vocabulary as published on the day, and a
+run without a network cannot reach one, which it reports.
+
+The list of terms that ships under ``data/`` (hub item B-462,
+``shared_vocabulary_terms.py``) does not answer these rules. It says that a term
+exists and has neither its ``rdf:type`` nor its ``skos:broader``, and a rule here
+needs both. *The "unresolved" outcome retires when* a pinned snapshot of smn and
+gcdfo that carries each term's types and its ``skos:broader`` ships under
+``data/``: every namespace is then either readable or outside the specification's
+knowledge. The term list is not that snapshot, and no hub item asks for one yet.
 
 The RDF/XML is read with the standard library, because validation is on the core
 path and lxml is in the ``[eml]`` extra.
@@ -38,6 +43,7 @@ from .ontology_fetch import fetch_salmon_ontology
 from .package_io import _collect_placement_iri_issues, _validation_row_context
 from .sdp_methods import _is_absolute_iri, _is_blank
 from .sdp_rule_checks import _rule_finding
+from .shared_vocabulary_terms import _iri_cell_text, _shared_term_note
 from .term_search import (
     _GCDFO_FALLBACK_URLS,
     _GCDFO_IRI_PATTERN,
@@ -318,26 +324,35 @@ def _vocabulary_findings(
     target: str,
     reader: _VocabularyReader,
     unresolved: Callable[[str], str] = _strict,
+    rows: Optional[Sequence[bool]] = None,
 ) -> List[dict]:
     """One finding for each cell of ``frame[field]`` whose IRI falls short.
 
     Cells another check reports are left to it: a blank one, a REVIEW marker, and
     text that is not an absolute IRI (for a modifier, that check runs only under
     ``require_iris=True``). ``unresolved`` gives the level of an IRI that could
-    not be decided.
+    not be decided. ``rows`` says for each row of ``frame`` whether to check it. It
+    is not done by passing a part of the frame, because a finding names a row by
+    its number in the file.
+
+    An IRI that its vocabulary does not declare is refused in every mode, and the
+    vocabulary cannot say more than that. The shipped term list can: which version
+    it was built from, that a term is retired, or which IRI to write (hub item
+    B-462). So an ``absent`` message ends with what the list says.
     """
     findings = []
     for position, value in enumerate(frame[field] if field in frame.columns else ()):
-        if not _is_absolute_iri(value):
+        if not _is_absolute_iri(value) or (rows is not None and not rows[position]):
             continue
         iri = str(value)
         outcome, detail = _vocabulary_reach(iri, target, reader)
         if outcome == "reached":
             continue
-        context = _validation_row_context(frame, position, id_fields)
+        place = f"{source} {_validation_row_context(frame, position, id_fields)}"
+        listed = _shared_term_note(iri) if outcome == "absent" else ""
         findings.append(
             _rule_finding(
-                f"{source} {context} field {field}: {iri} {detail}",
+                f"{_iri_cell_text(place, field, iri)} {detail}{listed}",
                 unresolved(iri) if outcome == "unresolved" else "error",
                 outcome,
             )
@@ -414,7 +429,6 @@ def _check_procedure_code_terms(context: dict) -> List[dict]:
         return []
     components = read_sdp_observation_structures(root, validate=False)["components"]
     bound = set(_column_keys(components.loc[_uses_procedure(components)]))
-    codes = codes.loc[[key in bound for key in _column_keys(codes)]]
     return _vocabulary_findings(
         codes,
         "term_iri",
@@ -422,6 +436,7 @@ def _check_procedure_code_terms(context: dict) -> List[dict]:
         ("table_id", "column_name", "code_value"),
         SOSA_PROCEDURE,
         context["reader"],
+        rows=[key in bound for key in _column_keys(codes)],
     )
 
 

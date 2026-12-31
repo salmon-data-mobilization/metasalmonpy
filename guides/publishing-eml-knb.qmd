@@ -1,0 +1,263 @@
+---
+title: "Publishing to EML and KNB"
+description: "Write reviewed EML from a finished package, preview a KNB deposit, and make it."
+---
+
+This guide takes a finished Salmon Data Package to the
+[Knowledge Network for Biocomplexity (KNB)](https://knb.ecoinformatics.org/), a
+data repository in the DataONE network. metasalmonpy writes the package's
+metadata as EML, the metadata standard that KNB reads, and plans the deposit so
+that you can check it before anything leaves your computer.
+
+1. Pass strict validation.
+2. Fill in the EML sidecar, a file of facts that the package does not hold.
+3. Assemble the reviewed closure, the record of the terms you accepted.
+4. Write the EML and read it.
+5. Preview the deposit with dry runs.
+6. Make the live deposit, private first.
+7. Publish a corrected version later, if you need one.
+
+Steps 1 to 5 need no account and no credential. Step 3 needs a network
+connection, because it searches the vocabularies. The dry runs make no network
+request, unless a table names a method: validation then reads the published
+vocabularies to check it.
+
+Reading the sidecar and writing EML need two more libraries, so install the
+`knb` extra (`eml` is enough if you only want the EML):
+
+```bash
+python -m pip install \
+  "metasalmonpy[knb] @ https://github.com/salmon-data-mobilization/metasalmonpy/archive/refs/tags/v0.6.3.tar.gz"
+```
+
+## 1. Start from a package that passes strict validation
+
+Finish [Semantic review](semantic-review.qmd) first, so that this passes:
+
+```python
+from metasalmonpy import validate_salmon_datapackage
+
+package_path = "fraser-coho-2023-2024-sdp"
+validate_salmon_datapackage(package_path, require_iris=True)
+```
+
+## 2. Fill in the EML sidecar {#fill-in-the-eml-sidecar}
+
+KNB publication needs facts that a package does not guess: structured parties,
+rights, methods, measurement scales, the meaning of missing values, and who may
+see the deposit. Record them in `metadata/eml-mapping.yml`. The template is kept
+in metasalmon, and both packages read the same file:
+
+```python
+from pathlib import Path
+import requests
+
+template = requests.get(
+    "https://raw.githubusercontent.com/salmon-data-mobilization/metasalmon/"
+    "main/inst/extdata/eml-mapping-template.yml",
+    timeout=60,
+)
+template.raise_for_status()
+
+sidecar = Path(package_path) / "metadata" / "eml-mapping.yml"
+if not sidecar.exists():
+    sidecar.write_bytes(template.content)
+```
+
+Replace every example value in it with a reviewed fact. These parts need the most
+care:
+
+- **`semantic_review.path`.** The template names
+  `reproducibility/reviewed_semantic_selections.csv`, which KNB publication
+  accepts only in a package with a `reproducibility/manifest.json`. If you have
+  not made one with `write_sdp_reproducibility_manifest()`, change the path to
+  `reviewed_semantic_selections.csv`.
+- **`tables`.** Each table needs one entry for each of its columns. Each column
+  needs a `measurement_scale`: `nominal`, `ordinal`, `interval`, `ratio` or
+  `dateTime`. An `interval` or `ratio` column also needs an `eml_unit` and a
+  `number_type`, and a `dateTime` column needs a `format_string`.
+- **`source_provenance`.** `source_citation` and `provenance_note` must match
+  `dataset.csv` exactly, so copy them.
+- **`publication.public`** must equal the `public` argument in steps 5 and 6.
+- **The two `sha256` values** of the vocabulary and the review ledger. Leave the
+  zeros: step 3 replaces them. The `sha256` of the supporting document is yours.
+- **`rights_authorization`.** Set its `status` to `confirmed` when you have the
+  authority to redistribute the data, and say on what basis in `evidence`.
+- **`status`.** Set it to `final` when you have reviewed the whole file. EML
+  export refuses any other value.
+
+For the Fraser coho example, part of `tables` looks like this:
+
+```yaml
+tables:
+  escapement:
+    attributes:
+      POP_ID:
+        measurement_scale: nominal
+      NATURAL_ADULT_SPAWNERS:
+        measurement_scale: ratio
+        eml_unit: number
+        number_type: real
+        minimum: 0
+      START_DTT:
+        measurement_scale: dateTime
+        format_string: YYYY-MM-DD
+```
+
+A live deposit also needs **exactly one** metadata-provider `orcid`, and it must
+be the ORCID behind the token you use in step 6. A dry run accepts any valid
+ORCID, so the example value passes a rehearsal and is refused by the live call.
+
+## 3. Assemble the reviewed closure
+
+**A package that passes strict validation can still be refused here.** EML export
+also needs a record of which terms you accepted and why.
+`write_sdp_semantic_closure()` writes it and updates the two checksums in the
+sidecar. [Assemble the reviewed closure](semantic-review.qmd#assemble-the-reviewed-closure)
+shows the call and explains what goes in `evidence`.
+
+Fill in the sidecar **before** you run it, so that both checksums are written in
+the same pass. If you made the closure first, run it again.
+
+## 4. Write the EML and read it
+
+```python
+from metasalmonpy import write_eml_from_sdp
+
+eml = write_eml_from_sdp(package_path)
+```
+
+This writes `metadata/eml.xml`. Open it and check that it says what you mean.
+
+## 5. Preview the deposit
+
+A dry run lists the exact objects, identifiers, checksums and access rules. It
+reads no credential and contacts neither KNB nor DataONE:
+
+```python
+from metasalmonpy import publish_sdp_to_knb
+
+plan = publish_sdp_to_knb(
+    package_path,
+    public=False,
+    dry_run=True,
+    representation="expanded",
+)
+```
+
+`representation="expanded"` deposits each file of the package as its own object.
+The default, `"archive"`, deposits the package as one ZIP file.
+
+A dry run targets the **KNB Test Node** unless you say otherwise, and writes its
+files under `publication/test/`. Work in this order:
+
+1. a **test dry run** (the call above);
+2. an optional **test deposit**, with a test-node token;
+3. a **production dry run**, which names the environment;
+4. a private **production deposit**; and
+5. KNB's own **Publish** action, for public release and a DOI.
+
+Test objects are never promoted to production: a production deposit gets its own
+plan, credential and identifiers.
+
+Step 4 wrote `metadata/eml.xml`, and the production dry run writes it again with
+the package's own files described in it. Pass `overwrite=True` to allow that. It
+replaces only files that were never deposited:
+
+```python
+plan = publish_sdp_to_knb(
+    package_path,
+    public=False,
+    dry_run=True,
+    representation="expanded",
+    knb_environment="production",
+    overwrite=True,
+)
+```
+
+Read `publication/knb-manifest.json` before you go on. The sidecar itself stays
+on your computer, and so does everything under `publication/`.
+
+## 6. Make the live deposit
+
+A live call needs all of these:
+
+- the manifest of a dry run with exactly the same package and arguments;
+- `dry_run=False` and `confirm=True`, which mean that you approve that manifest
+  and have the authority to redistribute the package;
+- `knb_environment`, because a live call never infers it; and
+- a short-lived DataONE token for that environment.
+
+Keep the token out of scripts, files and shell history. Enter it into the running
+process, and clear it straight after the call:
+
+```python
+from getpass import getpass
+from metasalmonpy.knb_publication import set_dataone_token
+
+set_dataone_token(getpass("Short-lived DataONE token: "))
+try:
+    result = publish_sdp_to_knb(
+        package_path,
+        public=False,
+        dry_run=False,
+        confirm=True,
+        representation="expanded",
+        knb_environment="production",
+    )
+finally:
+    set_dataone_token(None)
+```
+
+The test node reads a separate token, set with `set_dataone_test_token()`.
+
+`public=False` is the recommended first step, but it is not a draft: it creates
+permanent production objects that only you can see. After the upload,
+metasalmonpy reads every object back, compares it byte for byte, and checks that
+an anonymous visitor is refused. `public=True` is a separate decision that needs
+the authority to publish the data.
+
+If a live call is interrupted, run the same call again with the same package. It
+continues from the manifest and does not create duplicates. A result of
+`published_pending_catalog` means that the upload finished and the catalogue has
+not caught up yet; run the same call again later.
+
+`publish_sdp_to_knb()` does not mint a DOI. KNB assigns one when you use its
+Publish action, and that creates a new version of the metadata that metasalmonpy
+does not know about. Make the next change in KNB's editor, not from the older
+manifest.
+
+## 7. Publish a corrected version
+
+A deposited version never changes; a correction is a new version. Build it in a
+**new** package directory, keep the same `series_key` in the sidecar, and add a
+`revision_key`:
+
+```yaml
+publication:
+  public: false
+  revision_key: corrected-expanded-sdp-2026-08-04
+```
+
+Then plan it against the manifest of the version it replaces:
+
+```python
+plan = publish_sdp_to_knb(
+    revised_package_path,
+    public=False,
+    dry_run=True,
+    representation="expanded",
+    knb_environment="production",
+    revision_manifest=previous_manifest_path,
+)
+```
+
+Read the new manifest, then make the live call as in step 6 with the same
+`revision_manifest`. A revision stays in the environment where it started.
+
+## Related pages
+
+- [Semantic review](semantic-review.qmd): accept terms and assemble the closure.
+- [EDH and validation](edh-validation.qmd): strict validation, and metadata for
+  DFO's Enterprise Data Hub.
+- [API reference](../reference/index.qmd): every argument of the functions above.

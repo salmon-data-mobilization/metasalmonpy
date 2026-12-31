@@ -1,0 +1,1076 @@
+iri,label,kind,retired
+https://w3id.org/gcdfo/salmon#AbsoluteAbundanceDataType,Absolute abundance data type,concept,FALSE
+https://w3id.org/gcdfo/salmon#AbsoluteAbundanceMetricStatus,Absolute abundance metric status,concept,FALSE
+https://w3id.org/gcdfo/salmon#AbundanceDataType,Abundance data type,concept,FALSE
+https://w3id.org/gcdfo/salmon#AbundancePercentileMetric,Abundance percentile metric,concept,FALSE
+https://w3id.org/gcdfo/salmon#AbundancePercentileMetricStatus,Abundance percentile metric status,concept,FALSE
+https://w3id.org/gcdfo/salmon#AerialSurveyCount,Aerial Survey Count,concept,FALSE
+https://w3id.org/gcdfo/salmon#Age1YearClass,Age 1 year class,concept,FALSE
+https://w3id.org/gcdfo/salmon#Age2YearClass,Age 2 year class,concept,FALSE
+https://w3id.org/gcdfo/salmon#Age3YearClass,Age 3 year class,concept,FALSE
+https://w3id.org/gcdfo/salmon#Age4YearClass,Age 4 year class,concept,FALSE
+https://w3id.org/gcdfo/salmon#Age5YearClass,Age 5 year class,concept,FALSE
+https://w3id.org/gcdfo/salmon#Age6YearClass,Age 6 year class,concept,FALSE
+https://w3id.org/gcdfo/salmon#Age7YearClass,Age 7 year class,concept,FALSE
+https://w3id.org/gcdfo/salmon#AgeAtMaturityBasis,Age at maturity basis,concept,FALSE
+https://w3id.org/gcdfo/salmon#AgeAtReturnBasis,Age at return basis,concept,FALSE
+https://w3id.org/gcdfo/salmon#AgeAtSamplingBasis,Age at sampling basis,concept,FALSE
+https://w3id.org/gcdfo/salmon#AgeBasis,Age basis,concept,FALSE
+https://w3id.org/gcdfo/salmon#AgeBasisScheme,Age basis scheme,concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#AgeClassValue,Age class value,concept,FALSE
+https://w3id.org/gcdfo/salmon#AgeClassValueScheme,Age class value scheme,concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#AgeDimension,Age dimension,concept,FALSE
+https://w3id.org/gcdfo/salmon#AgeDimensionScheme,Age dimension scheme,concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#AgeNotation,Age notation,concept,FALSE
+https://w3id.org/gcdfo/salmon#AgeNotationScheme,Age notation scheme,concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#AlgorithmThreshold,WSP Algorithm threshold,class,TRUE
+https://w3id.org/gcdfo/salmon#AmberZone,Amber zone,concept,FALSE
+https://w3id.org/gcdfo/salmon#AreaUnderTheCurve,Area Under the Curve,concept,FALSE
+https://w3id.org/gcdfo/salmon#BenchmarkLevelScheme,Benchmark Level Scheme,concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#BenchmarkRatioMetric,Benchmark ratio metric,concept,FALSE
+https://w3id.org/gcdfo/salmon#BiologicalBenchmarkAndIndicatorScheme,Biological Benchmark and Indicator Scheme,concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#BreachBypass,Bypass/Breach Risk,concept,FALSE
+https://w3id.org/gcdfo/salmon#BroodYear,Brood year,concept,FALSE
+https://w3id.org/gcdfo/salmon#COSEWICStatusScheme,COSEWIC Status Scheme,concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#CWTMarineSurvivalRate,CWT marine survival rate,class,FALSE
+https://w3id.org/gcdfo/salmon#CalibratedTimeSeries,Calibrated Time Series,concept,FALSE
+https://w3id.org/gcdfo/salmon#CatchContext,Catch context,concept,TRUE
+https://w3id.org/gcdfo/salmon#CatchYear,Catch year,concept,FALSE
+https://w3id.org/gcdfo/salmon#CensusByManualCountAtFixedSite,Census by Manual Count at Fixed Site,concept,TRUE
+https://w3id.org/gcdfo/salmon#Classification,Classification,concept,FALSE
+https://w3id.org/gcdfo/salmon#ConfidenceCategory,Confidence category,class,FALSE
+https://w3id.org/gcdfo/salmon#ConservationUnit,Conservation Unit,class,FALSE
+https://w3id.org/gcdfo/salmon#ConservationUnitName,Conservation Unit name,concept,FALSE
+https://w3id.org/gcdfo/salmon#CrossSectionCoverage,Cross-section Coverage,concept,FALSE
+https://w3id.org/gcdfo/salmon#DataModelProvenanceTheme,"Data, Models, and Provenance",concept,FALSE
+https://w3id.org/gcdfo/salmon#DataQualityRatingContext,Data quality rating context,concept,FALSE
+https://w3id.org/gcdfo/salmon#Deme,Deme,class,TRUE
+https://w3id.org/gcdfo/salmon#Detectability,Detectability,concept,FALSE
+https://w3id.org/gcdfo/salmon#DeviceConfiguration,Device Configuration,concept,FALSE
+https://w3id.org/gcdfo/salmon#Documentation,Documentation,concept,FALSE
+https://w3id.org/gcdfo/salmon#DowngradeCriteria,Downgrade Criteria,concept,FALSE
+https://w3id.org/gcdfo/salmon#DowngradeCriteriaScheme,Downgrade Criteria Scheme,concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#EffortStandardization,Effort Standardization,concept,FALSE
+https://w3id.org/gcdfo/salmon#ElectrofishingCount,Electrofishing Count,concept,FALSE
+https://w3id.org/gcdfo/salmon#EnhancedPopulation,Enhanced population,concept,FALSE
+https://w3id.org/gcdfo/salmon#EnumerationMethod,Enumeration Method,concept,FALSE
+https://w3id.org/gcdfo/salmon#EnumerationMethodScheme,Escapement Enumeration Method Scheme,concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#EnvironmentalConditions,Environmental Conditions,concept,FALSE
+https://w3id.org/gcdfo/salmon#Escapement,Escapement,class,TRUE
+https://w3id.org/gcdfo/salmon#EscapementMeasurement,Escapement measurement,class,TRUE
+https://w3id.org/gcdfo/salmon#EscapementSurveyEvent,Escapement Survey Event,class,TRUE
+https://w3id.org/gcdfo/salmon#EstimateMethod,Estimate Method,concept,FALSE
+https://w3id.org/gcdfo/salmon#EstimateMethodScheme,Escapement Estimate Method Scheme,concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#EstimateType,Estimate Type,concept,FALSE
+https://w3id.org/gcdfo/salmon#EstimateTypeScheme,Escapement Estimate Type Scheme,concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#EuropeanAgeNotation,European age notation,concept,FALSE
+https://w3id.org/gcdfo/salmon#ExpansionFactor,Expansion factor,concept,FALSE
+https://w3id.org/gcdfo/salmon#ExpansionMathematicalOperations,Expansion/Mathematical Operations,concept,FALSE
+https://w3id.org/gcdfo/salmon#ExploitationRate,Exploitation rate,class,TRUE
+https://w3id.org/gcdfo/salmon#FishStockProvisions,Fish Stocks Provisions,concept,FALSE
+https://w3id.org/gcdfo/salmon#FisheriesManagementTheme,Fisheries Management,concept,FALSE
+https://w3id.org/gcdfo/salmon#FisheriesReferencePointLower,Fisheries Reference Point - Lower,class,FALSE
+https://w3id.org/gcdfo/salmon#FixedSiteCensusElectronic,Fixed Site Census (Electronic),concept,FALSE
+https://w3id.org/gcdfo/salmon#FixedSiteCensusManual,Fixed Site Census (Manual),concept,FALSE
+https://w3id.org/gcdfo/salmon#FixedStationTally,Fixed‑Station Tally,concept,FALSE
+https://w3id.org/gcdfo/salmon#FreshwaterAgeDimension,Freshwater age dimension,concept,FALSE
+https://w3id.org/gcdfo/salmon#GenerationalAverageAbundance,Generational average abundance,concept,FALSE
+https://w3id.org/gcdfo/salmon#GeneticsStockCompositionTheme,Genetics and Stock Composition,concept,FALSE
+https://w3id.org/gcdfo/salmon#GilbertRichAgeNotation,Gilbert-Rich age notation,concept,FALSE
+https://w3id.org/gcdfo/salmon#GreenZone,Green zone,concept,FALSE
+https://w3id.org/gcdfo/salmon#HabitatEcosystemClimateTheme,"Habitat, Ecosystem, and Climate Pressures",concept,FALSE
+https://w3id.org/gcdfo/salmon#HatcheryOrigin,Hatchery-origin,concept,TRUE
+https://w3id.org/gcdfo/salmon#HydroacousticModelling,Hydroacoustic Modelling,concept,FALSE
+https://w3id.org/gcdfo/salmon#HydroacousticSonarCount,Hydroacoustic Sonar Count,concept,FALSE
+https://w3id.org/gcdfo/salmon#InRiverMortalityRate,In-river mortality rate,class,FALSE
+https://w3id.org/gcdfo/salmon#InRiverPhase,In-river phase,concept,TRUE
+https://w3id.org/gcdfo/salmon#IndicatorRiver,Indicator river,class,TRUE
+https://w3id.org/gcdfo/salmon#InfillMethod,Infill Method,concept,FALSE
+https://w3id.org/gcdfo/salmon#IntegratedStatusAmberGreen,Amber/Green integrated status,concept,FALSE
+https://w3id.org/gcdfo/salmon#IntegratedStatusBinary,Integrated status (binary red/not-red),concept,TRUE
+https://w3id.org/gcdfo/salmon#IntegratedStatusCollapsedCode,Collapsed integrated status code,concept,FALSE
+https://w3id.org/gcdfo/salmon#IntegratedStatusDataDeficient,Data deficient integrated status,concept,FALSE
+https://w3id.org/gcdfo/salmon#IntegratedStatusFiveCategoryAlias,Integrated status (5-category legacy alias),concept,TRUE
+https://w3id.org/gcdfo/salmon#IntegratedStatusNotRed,Not-red integrated status,concept,FALSE
+https://w3id.org/gcdfo/salmon#IntegratedStatusOutcome,Integrated status outcome,class,FALSE
+https://w3id.org/gcdfo/salmon#IntegratedStatusOutcomeScheme,Integrated status outcome scheme,concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#IntegratedStatusRaw,Integrated status (raw),concept,FALSE
+https://w3id.org/gcdfo/salmon#IntegratedStatusRawCode,Raw integrated status code,concept,FALSE
+https://w3id.org/gcdfo/salmon#IntegratedStatusRedAmber,Red/Amber integrated status,concept,FALSE
+https://w3id.org/gcdfo/salmon#IntegratedStatusThreeCategory,Integrated status (3-category collapsed),concept,TRUE
+https://w3id.org/gcdfo/salmon#IntegratedStatusUndetermined,Undetermined integrated status,concept,FALSE
+https://w3id.org/gcdfo/salmon#LifePhase,Life phase,concept,TRUE
+https://w3id.org/gcdfo/salmon#LifePhaseScheme,Life phase scheme,concept_scheme,TRUE
+https://w3id.org/gcdfo/salmon#LimitReferencePoint,Limit reference point,class,TRUE
+https://w3id.org/gcdfo/salmon#LongTermTrendMetric,Long-term trend metric,concept,FALSE
+https://w3id.org/gcdfo/salmon#LongTermTrendMetricStatus,Long-term trend metric status,concept,FALSE
+https://w3id.org/gcdfo/salmon#LowerBenchmark,Lower benchmark,concept,FALSE
+https://w3id.org/gcdfo/salmon#LowerBiologicalBenchmark,Lower biological benchmark,class,FALSE
+https://w3id.org/gcdfo/salmon#MainstemMortalityRate,Mainstem mortality rate,class,FALSE
+https://w3id.org/gcdfo/salmon#MainstemPhase,Mainstem phase,concept,TRUE
+https://w3id.org/gcdfo/salmon#ManagementReferenceContext,Management reference context,concept,FALSE
+https://w3id.org/gcdfo/salmon#MarineSurvivalIndex,Marine survival index,class,FALSE
+https://w3id.org/gcdfo/salmon#MarkRecaptureAnalysis,Mark-Recapture Analysis,concept,FALSE
+https://w3id.org/gcdfo/salmon#MarkRecaptureAssumptions,Mark-Recapture Assumptions,concept,FALSE
+https://w3id.org/gcdfo/salmon#MarkRecaptureFieldProgram,Mark-Recapture Field Program,concept,FALSE
+https://w3id.org/gcdfo/salmon#MeasurementContext,Measurement context,concept,TRUE
+https://w3id.org/gcdfo/salmon#MeasurementContextScheme,Measurement context scheme,concept_scheme,TRUE
+https://w3id.org/gcdfo/salmon#MethodUnknown,Method Unknown/Inconsistent,concept,FALSE
+https://w3id.org/gcdfo/salmon#MetricBenchmark,Metric benchmark,class,TRUE
+https://w3id.org/gcdfo/salmon#MonitoringFieldWorkTheme,Monitoring and Field Work,concept,FALSE
+https://w3id.org/gcdfo/salmon#NaturalOrigin,Natural-origin,concept,TRUE
+https://w3id.org/gcdfo/salmon#NonEnhancedPopulation,Non-enhanced population,concept,FALSE
+https://w3id.org/gcdfo/salmon#NumberOfVisits,Number of Visits,concept,FALSE
+https://w3id.org/gcdfo/salmon#ObservedExploitationRate,Observed exploitation rate,class,FALSE
+https://w3id.org/gcdfo/salmon#ObservedRateOrAbundance,Observed rate or abundance,class,TRUE
+https://w3id.org/gcdfo/salmon#OceanAgeDimension,Ocean age dimension,concept,FALSE
+https://w3id.org/gcdfo/salmon#OceanMortalityRate,Ocean mortality rate,class,FALSE
+https://w3id.org/gcdfo/salmon#OceanPhase,Ocean phase,concept,TRUE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea,Pacific fishery management area,class,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea1,Pacific fishery management area 1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea10,Pacific fishery management area 10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea101,Pacific fishery management area 101,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea102,Pacific fishery management area 102,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea103,Pacific fishery management area 103,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea104,Pacific fishery management area 104,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea105,Pacific fishery management area 105,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea106,Pacific fishery management area 106,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea107,Pacific fishery management area 107,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea108,Pacific fishery management area 108,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea109,Pacific fishery management area 109,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea11,Pacific fishery management area 11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea110,Pacific fishery management area 110,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea111,Pacific fishery management area 111,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea12,Pacific fishery management area 12,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea121,Pacific fishery management area 121,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea123,Pacific fishery management area 123,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea124,Pacific fishery management area 124,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea125,Pacific fishery management area 125,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea126,Pacific fishery management area 126,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea127,Pacific fishery management area 127,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea13,Pacific fishery management area 13,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea130,Pacific fishery management area 130,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea14,Pacific fishery management area 14,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea142,Pacific fishery management area 142,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea15,Pacific fishery management area 15,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea16,Pacific fishery management area 16,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea17,Pacific fishery management area 17,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea18,Pacific fishery management area 18,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea19,Pacific fishery management area 19,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea2,Pacific fishery management area 2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea20,Pacific fishery management area 20,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea21,Pacific fishery management area 21,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea22,Pacific fishery management area 22,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea23,Pacific fishery management area 23,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea24,Pacific fishery management area 24,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea25,Pacific fishery management area 25,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea26,Pacific fishery management area 26,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea27,Pacific fishery management area 27,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea28,Pacific fishery management area 28,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea29,Pacific fishery management area 29,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea3,Pacific fishery management area 3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea4,Pacific fishery management area 4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea5,Pacific fishery management area 5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea6,Pacific fishery management area 6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea7,Pacific fishery management area 7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea8,Pacific fishery management area 8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementArea9,Pacific fishery management area 9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementAreaScheme,Pacific Fishery Management Area Scheme,concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea,Pacific fishery management subarea,class,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea1-1,Pacific fishery management subarea 1-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea1-2,Pacific fishery management subarea 1-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea1-3,Pacific fishery management subarea 1-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea1-4,Pacific fishery management subarea 1-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea1-5,Pacific fishery management subarea 1-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea1-6,Pacific fishery management subarea 1-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea1-7,Pacific fishery management subarea 1-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea10-1,Pacific fishery management subarea 10-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea10-10,Pacific fishery management subarea 10-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea10-11,Pacific fishery management subarea 10-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea10-12,Pacific fishery management subarea 10-12,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea10-2,Pacific fishery management subarea 10-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea10-3,Pacific fishery management subarea 10-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea10-4,Pacific fishery management subarea 10-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea10-5,Pacific fishery management subarea 10-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea10-6,Pacific fishery management subarea 10-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea10-7,Pacific fishery management subarea 10-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea10-8,Pacific fishery management subarea 10-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea10-9,Pacific fishery management subarea 10-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea101-1,Pacific fishery management subarea 101-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea101-10,Pacific fishery management subarea 101-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea101-2,Pacific fishery management subarea 101-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea101-3,Pacific fishery management subarea 101-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea101-4,Pacific fishery management subarea 101-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea101-5,Pacific fishery management subarea 101-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea101-6,Pacific fishery management subarea 101-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea101-7,Pacific fishery management subarea 101-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea101-8,Pacific fishery management subarea 101-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea101-9,Pacific fishery management subarea 101-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea102-1,Pacific fishery management subarea 102-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea102-2,Pacific fishery management subarea 102-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea102-3,Pacific fishery management subarea 102-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea104-1,Pacific fishery management subarea 104-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea104-2,Pacific fishery management subarea 104-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea104-3,Pacific fishery management subarea 104-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea104-4,Pacific fishery management subarea 104-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea104-5,Pacific fishery management subarea 104-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea105-1,Pacific fishery management subarea 105-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea105-2,Pacific fishery management subarea 105-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea106-1,Pacific fishery management subarea 106-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea106-2,Pacific fishery management subarea 106-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea107-1,Pacific fishery management subarea 107-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea107-2,Pacific fishery management subarea 107-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea107-3,Pacific fishery management subarea 107-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea108-1,Pacific fishery management subarea 108-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea108-2,Pacific fishery management subarea 108-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea11-1,Pacific fishery management subarea 11-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea11-10,Pacific fishery management subarea 11-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea11-2,Pacific fishery management subarea 11-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea11-3,Pacific fishery management subarea 11-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea11-4,Pacific fishery management subarea 11-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea11-5,Pacific fishery management subarea 11-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea11-6,Pacific fishery management subarea 11-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea11-7,Pacific fishery management subarea 11-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea11-8,Pacific fishery management subarea 11-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea11-9,Pacific fishery management subarea 11-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-1,Pacific fishery management subarea 12-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-10,Pacific fishery management subarea 12-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-11,Pacific fishery management subarea 12-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-12,Pacific fishery management subarea 12-12,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-13,Pacific fishery management subarea 12-13,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-14,Pacific fishery management subarea 12-14,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-15,Pacific fishery management subarea 12-15,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-16,Pacific fishery management subarea 12-16,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-17,Pacific fishery management subarea 12-17,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-18,Pacific fishery management subarea 12-18,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-19,Pacific fishery management subarea 12-19,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-2,Pacific fishery management subarea 12-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-20,Pacific fishery management subarea 12-20,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-21,Pacific fishery management subarea 12-21,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-22,Pacific fishery management subarea 12-22,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-23,Pacific fishery management subarea 12-23,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-24,Pacific fishery management subarea 12-24,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-25,Pacific fishery management subarea 12-25,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-26,Pacific fishery management subarea 12-26,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-27,Pacific fishery management subarea 12-27,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-28,Pacific fishery management subarea 12-28,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-29,Pacific fishery management subarea 12-29,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-3,Pacific fishery management subarea 12-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-30,Pacific fishery management subarea 12-30,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-31,Pacific fishery management subarea 12-31,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-32,Pacific fishery management subarea 12-32,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-33,Pacific fishery management subarea 12-33,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-34,Pacific fishery management subarea 12-34,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-35,Pacific fishery management subarea 12-35,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-36,Pacific fishery management subarea 12-36,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-37,Pacific fishery management subarea 12-37,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-38,Pacific fishery management subarea 12-38,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-39,Pacific fishery management subarea 12-39,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-4,Pacific fishery management subarea 12-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-40,Pacific fishery management subarea 12-40,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-41,Pacific fishery management subarea 12-41,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-42,Pacific fishery management subarea 12-42,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-43,Pacific fishery management subarea 12-43,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-44,Pacific fishery management subarea 12-44,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-45,Pacific fishery management subarea 12-45,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-46,Pacific fishery management subarea 12-46,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-47,Pacific fishery management subarea 12-47,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-48,Pacific fishery management subarea 12-48,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-5,Pacific fishery management subarea 12-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-6,Pacific fishery management subarea 12-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-7,Pacific fishery management subarea 12-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-8,Pacific fishery management subarea 12-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea12-9,Pacific fishery management subarea 12-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea121-1,Pacific fishery management subarea 121-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea121-2,Pacific fishery management subarea 121-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea121-3,Pacific fishery management subarea 121-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea123-1,Pacific fishery management subarea 123-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea123-2,Pacific fishery management subarea 123-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea123-3,Pacific fishery management subarea 123-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea123-4,Pacific fishery management subarea 123-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea123-5,Pacific fishery management subarea 123-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea123-6,Pacific fishery management subarea 123-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea123-7,Pacific fishery management subarea 123-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea123-8,Pacific fishery management subarea 123-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea123-9,Pacific fishery management subarea 123-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea124-1,Pacific fishery management subarea 124-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea124-2,Pacific fishery management subarea 124-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea124-3,Pacific fishery management subarea 124-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea124-4,Pacific fishery management subarea 124-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea125-1,Pacific fishery management subarea 125-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea125-2,Pacific fishery management subarea 125-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea125-3,Pacific fishery management subarea 125-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea125-4,Pacific fishery management subarea 125-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea125-5,Pacific fishery management subarea 125-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea125-6,Pacific fishery management subarea 125-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea126-1,Pacific fishery management subarea 126-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea126-2,Pacific fishery management subarea 126-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea126-3,Pacific fishery management subarea 126-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea126-4,Pacific fishery management subarea 126-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea127-1,Pacific fishery management subarea 127-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea127-2,Pacific fishery management subarea 127-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea127-3,Pacific fishery management subarea 127-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea127-4,Pacific fishery management subarea 127-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-1,Pacific fishery management subarea 13-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-10,Pacific fishery management subarea 13-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-11,Pacific fishery management subarea 13-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-12,Pacific fishery management subarea 13-12,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-13,Pacific fishery management subarea 13-13,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-14,Pacific fishery management subarea 13-14,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-15,Pacific fishery management subarea 13-15,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-16,Pacific fishery management subarea 13-16,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-17,Pacific fishery management subarea 13-17,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-18,Pacific fishery management subarea 13-18,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-19,Pacific fishery management subarea 13-19,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-2,Pacific fishery management subarea 13-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-20,Pacific fishery management subarea 13-20,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-21,Pacific fishery management subarea 13-21,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-22,Pacific fishery management subarea 13-22,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-23,Pacific fishery management subarea 13-23,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-24,Pacific fishery management subarea 13-24,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-25,Pacific fishery management subarea 13-25,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-26,Pacific fishery management subarea 13-26,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-27,Pacific fishery management subarea 13-27,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-28,Pacific fishery management subarea 13-28,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-29,Pacific fishery management subarea 13-29,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-3,Pacific fishery management subarea 13-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-30,Pacific fishery management subarea 13-30,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-31,Pacific fishery management subarea 13-31,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-32,Pacific fishery management subarea 13-32,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-33,Pacific fishery management subarea 13-33,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-34,Pacific fishery management subarea 13-34,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-35,Pacific fishery management subarea 13-35,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-36,Pacific fishery management subarea 13-36,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-37,Pacific fishery management subarea 13-37,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-38,Pacific fishery management subarea 13-38,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-39,Pacific fishery management subarea 13-39,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-4,Pacific fishery management subarea 13-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-40,Pacific fishery management subarea 13-40,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-41,Pacific fishery management subarea 13-41,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-42,Pacific fishery management subarea 13-42,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-43,Pacific fishery management subarea 13-43,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-5,Pacific fishery management subarea 13-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-6,Pacific fishery management subarea 13-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-7,Pacific fishery management subarea 13-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-8,Pacific fishery management subarea 13-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea13-9,Pacific fishery management subarea 13-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea130-1,Pacific fishery management subarea 130-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea130-2,Pacific fishery management subarea 130-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea130-3,Pacific fishery management subarea 130-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea14-1,Pacific fishery management subarea 14-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea14-10,Pacific fishery management subarea 14-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea14-11,Pacific fishery management subarea 14-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea14-12,Pacific fishery management subarea 14-12,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea14-13,Pacific fishery management subarea 14-13,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea14-14,Pacific fishery management subarea 14-14,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea14-15,Pacific fishery management subarea 14-15,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea14-2,Pacific fishery management subarea 14-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea14-3,Pacific fishery management subarea 14-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea14-4,Pacific fishery management subarea 14-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea14-5,Pacific fishery management subarea 14-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea14-6,Pacific fishery management subarea 14-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea14-7,Pacific fishery management subarea 14-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea14-8,Pacific fishery management subarea 14-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea14-9,Pacific fishery management subarea 14-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea142-1,Pacific fishery management subarea 142-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea142-2,Pacific fishery management subarea 142-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea15-1,Pacific fishery management subarea 15-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea15-2,Pacific fishery management subarea 15-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea15-3,Pacific fishery management subarea 15-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea15-4,Pacific fishery management subarea 15-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea15-5,Pacific fishery management subarea 15-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea15-6,Pacific fishery management subarea 15-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea16-1,Pacific fishery management subarea 16-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea16-10,Pacific fishery management subarea 16-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea16-11,Pacific fishery management subarea 16-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea16-12,Pacific fishery management subarea 16-12,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea16-13,Pacific fishery management subarea 16-13,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea16-14,Pacific fishery management subarea 16-14,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea16-15,Pacific fishery management subarea 16-15,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea16-16,Pacific fishery management subarea 16-16,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea16-17,Pacific fishery management subarea 16-17,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea16-18,Pacific fishery management subarea 16-18,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea16-19,Pacific fishery management subarea 16-19,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea16-2,Pacific fishery management subarea 16-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea16-20,Pacific fishery management subarea 16-20,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea16-21,Pacific fishery management subarea 16-21,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea16-22,Pacific fishery management subarea 16-22,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea16-3,Pacific fishery management subarea 16-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea16-4,Pacific fishery management subarea 16-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea16-5,Pacific fishery management subarea 16-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea16-6,Pacific fishery management subarea 16-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea16-7,Pacific fishery management subarea 16-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea16-8,Pacific fishery management subarea 16-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea16-9,Pacific fishery management subarea 16-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea17-1,Pacific fishery management subarea 17-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea17-10,Pacific fishery management subarea 17-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea17-11,Pacific fishery management subarea 17-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea17-12,Pacific fishery management subarea 17-12,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea17-13,Pacific fishery management subarea 17-13,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea17-14,Pacific fishery management subarea 17-14,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea17-15,Pacific fishery management subarea 17-15,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea17-16,Pacific fishery management subarea 17-16,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea17-17,Pacific fishery management subarea 17-17,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea17-18,Pacific fishery management subarea 17-18,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea17-19,Pacific fishery management subarea 17-19,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea17-2,Pacific fishery management subarea 17-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea17-20,Pacific fishery management subarea 17-20,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea17-21,Pacific fishery management subarea 17-21,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea17-3,Pacific fishery management subarea 17-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea17-4,Pacific fishery management subarea 17-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea17-5,Pacific fishery management subarea 17-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea17-6,Pacific fishery management subarea 17-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea17-7,Pacific fishery management subarea 17-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea17-8,Pacific fishery management subarea 17-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea17-9,Pacific fishery management subarea 17-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea18-1,Pacific fishery management subarea 18-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea18-10,Pacific fishery management subarea 18-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea18-11,Pacific fishery management subarea 18-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea18-2,Pacific fishery management subarea 18-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea18-3,Pacific fishery management subarea 18-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea18-4,Pacific fishery management subarea 18-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea18-5,Pacific fishery management subarea 18-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea18-6,Pacific fishery management subarea 18-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea18-7,Pacific fishery management subarea 18-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea18-8,Pacific fishery management subarea 18-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea18-9,Pacific fishery management subarea 18-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea19-1,Pacific fishery management subarea 19-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea19-10,Pacific fishery management subarea 19-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea19-11,Pacific fishery management subarea 19-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea19-12,Pacific fishery management subarea 19-12,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea19-2,Pacific fishery management subarea 19-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea19-3,Pacific fishery management subarea 19-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea19-4,Pacific fishery management subarea 19-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea19-5,Pacific fishery management subarea 19-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea19-6,Pacific fishery management subarea 19-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea19-7,Pacific fishery management subarea 19-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea19-8,Pacific fishery management subarea 19-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea19-9,Pacific fishery management subarea 19-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-1,Pacific fishery management subarea 2-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-10,Pacific fishery management subarea 2-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-100,Pacific fishery management subarea 2-100,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-11,Pacific fishery management subarea 2-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-12,Pacific fishery management subarea 2-12,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-13,Pacific fishery management subarea 2-13,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-14,Pacific fishery management subarea 2-14,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-15,Pacific fishery management subarea 2-15,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-16,Pacific fishery management subarea 2-16,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-17,Pacific fishery management subarea 2-17,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-18,Pacific fishery management subarea 2-18,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-19,Pacific fishery management subarea 2-19,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-2,Pacific fishery management subarea 2-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-3,Pacific fishery management subarea 2-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-31,Pacific fishery management subarea 2-31,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-32,Pacific fishery management subarea 2-32,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-33,Pacific fishery management subarea 2-33,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-34,Pacific fishery management subarea 2-34,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-35,Pacific fishery management subarea 2-35,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-36,Pacific fishery management subarea 2-36,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-37,Pacific fishery management subarea 2-37,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-38,Pacific fishery management subarea 2-38,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-39,Pacific fishery management subarea 2-39,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-4,Pacific fishery management subarea 2-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-40,Pacific fishery management subarea 2-40,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-41,Pacific fishery management subarea 2-41,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-42,Pacific fishery management subarea 2-42,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-43,Pacific fishery management subarea 2-43,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-44,Pacific fishery management subarea 2-44,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-45,Pacific fishery management subarea 2-45,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-46,Pacific fishery management subarea 2-46,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-47,Pacific fishery management subarea 2-47,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-48,Pacific fishery management subarea 2-48,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-49,Pacific fishery management subarea 2-49,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-5,Pacific fishery management subarea 2-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-50,Pacific fishery management subarea 2-50,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-51,Pacific fishery management subarea 2-51,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-52,Pacific fishery management subarea 2-52,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-53,Pacific fishery management subarea 2-53,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-54,Pacific fishery management subarea 2-54,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-55,Pacific fishery management subarea 2-55,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-56,Pacific fishery management subarea 2-56,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-57,Pacific fishery management subarea 2-57,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-58,Pacific fishery management subarea 2-58,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-59,Pacific fishery management subarea 2-59,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-6,Pacific fishery management subarea 2-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-60,Pacific fishery management subarea 2-60,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-61,Pacific fishery management subarea 2-61,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-62,Pacific fishery management subarea 2-62,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-63,Pacific fishery management subarea 2-63,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-64,Pacific fishery management subarea 2-64,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-65,Pacific fishery management subarea 2-65,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-66,Pacific fishery management subarea 2-66,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-67,Pacific fishery management subarea 2-67,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-68,Pacific fishery management subarea 2-68,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-69,Pacific fishery management subarea 2-69,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-7,Pacific fishery management subarea 2-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-70,Pacific fishery management subarea 2-70,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-71,Pacific fishery management subarea 2-71,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-72,Pacific fishery management subarea 2-72,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-73,Pacific fishery management subarea 2-73,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-74,Pacific fishery management subarea 2-74,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-75,Pacific fishery management subarea 2-75,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-76,Pacific fishery management subarea 2-76,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-77,Pacific fishery management subarea 2-77,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-78,Pacific fishery management subarea 2-78,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-79,Pacific fishery management subarea 2-79,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-8,Pacific fishery management subarea 2-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-80,Pacific fishery management subarea 2-80,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-81,Pacific fishery management subarea 2-81,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-82,Pacific fishery management subarea 2-82,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-83,Pacific fishery management subarea 2-83,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-84,Pacific fishery management subarea 2-84,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-85,Pacific fishery management subarea 2-85,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-86,Pacific fishery management subarea 2-86,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-87,Pacific fishery management subarea 2-87,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-88,Pacific fishery management subarea 2-88,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-89,Pacific fishery management subarea 2-89,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-9,Pacific fishery management subarea 2-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-90,Pacific fishery management subarea 2-90,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-91,Pacific fishery management subarea 2-91,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-92,Pacific fishery management subarea 2-92,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-93,Pacific fishery management subarea 2-93,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-94,Pacific fishery management subarea 2-94,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-95,Pacific fishery management subarea 2-95,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-96,Pacific fishery management subarea 2-96,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-97,Pacific fishery management subarea 2-97,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-98,Pacific fishery management subarea 2-98,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea2-99,Pacific fishery management subarea 2-99,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea20-1,Pacific fishery management subarea 20-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea20-2,Pacific fishery management subarea 20-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea20-3,Pacific fishery management subarea 20-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea20-4,Pacific fishery management subarea 20-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea20-5,Pacific fishery management subarea 20-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea20-6,Pacific fishery management subarea 20-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea20-7,Pacific fishery management subarea 20-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea23-1,Pacific fishery management subarea 23-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea23-10,Pacific fishery management subarea 23-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea23-11,Pacific fishery management subarea 23-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea23-2,Pacific fishery management subarea 23-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea23-3,Pacific fishery management subarea 23-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea23-4,Pacific fishery management subarea 23-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea23-5,Pacific fishery management subarea 23-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea23-6,Pacific fishery management subarea 23-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea23-7,Pacific fishery management subarea 23-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea23-8,Pacific fishery management subarea 23-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea23-9,Pacific fishery management subarea 23-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea24-1,Pacific fishery management subarea 24-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea24-10,Pacific fishery management subarea 24-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea24-11,Pacific fishery management subarea 24-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea24-12,Pacific fishery management subarea 24-12,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea24-13,Pacific fishery management subarea 24-13,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea24-14,Pacific fishery management subarea 24-14,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea24-2,Pacific fishery management subarea 24-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea24-3,Pacific fishery management subarea 24-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea24-4,Pacific fishery management subarea 24-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea24-5,Pacific fishery management subarea 24-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea24-6,Pacific fishery management subarea 24-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea24-7,Pacific fishery management subarea 24-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea24-8,Pacific fishery management subarea 24-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea24-9,Pacific fishery management subarea 24-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea25-1,Pacific fishery management subarea 25-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea25-10,Pacific fishery management subarea 25-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea25-11,Pacific fishery management subarea 25-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea25-12,Pacific fishery management subarea 25-12,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea25-13,Pacific fishery management subarea 25-13,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea25-14,Pacific fishery management subarea 25-14,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea25-15,Pacific fishery management subarea 25-15,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea25-16,Pacific fishery management subarea 25-16,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea25-2,Pacific fishery management subarea 25-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea25-3,Pacific fishery management subarea 25-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea25-4,Pacific fishery management subarea 25-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea25-5,Pacific fishery management subarea 25-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea25-6,Pacific fishery management subarea 25-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea25-7,Pacific fishery management subarea 25-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea25-8,Pacific fishery management subarea 25-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea25-9,Pacific fishery management subarea 25-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea26-1,Pacific fishery management subarea 26-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea26-10,Pacific fishery management subarea 26-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea26-11,Pacific fishery management subarea 26-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea26-2,Pacific fishery management subarea 26-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea26-3,Pacific fishery management subarea 26-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea26-4,Pacific fishery management subarea 26-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea26-5,Pacific fishery management subarea 26-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea26-6,Pacific fishery management subarea 26-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea26-7,Pacific fishery management subarea 26-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea26-8,Pacific fishery management subarea 26-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea26-9,Pacific fishery management subarea 26-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea27-1,Pacific fishery management subarea 27-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea27-10,Pacific fishery management subarea 27-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea27-11,Pacific fishery management subarea 27-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea27-2,Pacific fishery management subarea 27-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea27-3,Pacific fishery management subarea 27-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea27-4,Pacific fishery management subarea 27-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea27-5,Pacific fishery management subarea 27-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea27-6,Pacific fishery management subarea 27-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea27-7,Pacific fishery management subarea 27-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea27-8,Pacific fishery management subarea 27-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea27-9,Pacific fishery management subarea 27-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea28-1,Pacific fishery management subarea 28-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea28-10,Pacific fishery management subarea 28-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea28-11,Pacific fishery management subarea 28-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea28-12,Pacific fishery management subarea 28-12,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea28-13,Pacific fishery management subarea 28-13,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea28-14,Pacific fishery management subarea 28-14,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea28-2,Pacific fishery management subarea 28-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea28-3,Pacific fishery management subarea 28-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea28-4,Pacific fishery management subarea 28-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea28-5,Pacific fishery management subarea 28-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea28-6,Pacific fishery management subarea 28-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea28-7,Pacific fishery management subarea 28-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea28-8,Pacific fishery management subarea 28-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea28-9,Pacific fishery management subarea 28-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea29-1,Pacific fishery management subarea 29-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea29-10,Pacific fishery management subarea 29-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea29-11,Pacific fishery management subarea 29-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea29-12,Pacific fishery management subarea 29-12,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea29-13,Pacific fishery management subarea 29-13,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea29-14,Pacific fishery management subarea 29-14,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea29-15,Pacific fishery management subarea 29-15,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea29-16,Pacific fishery management subarea 29-16,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea29-17,Pacific fishery management subarea 29-17,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea29-2,Pacific fishery management subarea 29-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea29-3,Pacific fishery management subarea 29-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea29-4,Pacific fishery management subarea 29-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea29-5,Pacific fishery management subarea 29-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea29-6,Pacific fishery management subarea 29-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea29-7,Pacific fishery management subarea 29-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea29-8,Pacific fishery management subarea 29-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea29-9,Pacific fishery management subarea 29-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea3-1,Pacific fishery management subarea 3-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea3-10,Pacific fishery management subarea 3-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea3-11,Pacific fishery management subarea 3-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea3-12,Pacific fishery management subarea 3-12,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea3-13,Pacific fishery management subarea 3-13,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea3-14,Pacific fishery management subarea 3-14,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea3-15,Pacific fishery management subarea 3-15,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea3-16,Pacific fishery management subarea 3-16,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea3-17,Pacific fishery management subarea 3-17,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea3-18,Pacific fishery management subarea 3-18,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea3-2,Pacific fishery management subarea 3-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea3-3,Pacific fishery management subarea 3-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea3-4,Pacific fishery management subarea 3-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea3-5,Pacific fishery management subarea 3-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea3-6,Pacific fishery management subarea 3-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea3-7,Pacific fishery management subarea 3-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea3-8,Pacific fishery management subarea 3-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea3-9,Pacific fishery management subarea 3-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea4-1,Pacific fishery management subarea 4-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea4-10,Pacific fishery management subarea 4-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea4-11,Pacific fishery management subarea 4-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea4-12,Pacific fishery management subarea 4-12,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea4-13,Pacific fishery management subarea 4-13,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea4-14,Pacific fishery management subarea 4-14,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea4-15,Pacific fishery management subarea 4-15,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea4-2,Pacific fishery management subarea 4-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea4-3,Pacific fishery management subarea 4-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea4-4,Pacific fishery management subarea 4-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea4-5,Pacific fishery management subarea 4-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea4-6,Pacific fishery management subarea 4-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea4-7,Pacific fishery management subarea 4-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea4-8,Pacific fishery management subarea 4-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea4-9,Pacific fishery management subarea 4-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-1,Pacific fishery management subarea 5-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-10,Pacific fishery management subarea 5-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-11,Pacific fishery management subarea 5-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-12,Pacific fishery management subarea 5-12,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-13,Pacific fishery management subarea 5-13,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-14,Pacific fishery management subarea 5-14,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-15,Pacific fishery management subarea 5-15,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-16,Pacific fishery management subarea 5-16,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-17,Pacific fishery management subarea 5-17,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-18,Pacific fishery management subarea 5-18,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-19,Pacific fishery management subarea 5-19,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-2,Pacific fishery management subarea 5-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-20,Pacific fishery management subarea 5-20,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-21,Pacific fishery management subarea 5-21,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-22,Pacific fishery management subarea 5-22,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-23,Pacific fishery management subarea 5-23,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-24,Pacific fishery management subarea 5-24,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-3,Pacific fishery management subarea 5-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-4,Pacific fishery management subarea 5-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-5,Pacific fishery management subarea 5-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-6,Pacific fishery management subarea 5-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-7,Pacific fishery management subarea 5-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-8,Pacific fishery management subarea 5-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea5-9,Pacific fishery management subarea 5-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-1,Pacific fishery management subarea 6-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-10,Pacific fishery management subarea 6-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-11,Pacific fishery management subarea 6-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-12,Pacific fishery management subarea 6-12,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-13,Pacific fishery management subarea 6-13,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-14,Pacific fishery management subarea 6-14,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-15,Pacific fishery management subarea 6-15,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-16,Pacific fishery management subarea 6-16,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-17,Pacific fishery management subarea 6-17,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-18,Pacific fishery management subarea 6-18,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-19,Pacific fishery management subarea 6-19,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-2,Pacific fishery management subarea 6-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-20,Pacific fishery management subarea 6-20,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-21,Pacific fishery management subarea 6-21,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-22,Pacific fishery management subarea 6-22,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-23,Pacific fishery management subarea 6-23,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-24,Pacific fishery management subarea 6-24,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-25,Pacific fishery management subarea 6-25,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-26,Pacific fishery management subarea 6-26,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-27,Pacific fishery management subarea 6-27,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-28,Pacific fishery management subarea 6-28,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-3,Pacific fishery management subarea 6-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-4,Pacific fishery management subarea 6-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-5,Pacific fishery management subarea 6-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-6,Pacific fishery management subarea 6-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-7,Pacific fishery management subarea 6-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-8,Pacific fishery management subarea 6-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea6-9,Pacific fishery management subarea 6-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-1,Pacific fishery management subarea 7-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-10,Pacific fishery management subarea 7-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-11,Pacific fishery management subarea 7-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-12,Pacific fishery management subarea 7-12,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-13,Pacific fishery management subarea 7-13,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-14,Pacific fishery management subarea 7-14,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-15,Pacific fishery management subarea 7-15,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-16,Pacific fishery management subarea 7-16,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-17,Pacific fishery management subarea 7-17,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-18,Pacific fishery management subarea 7-18,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-19,Pacific fishery management subarea 7-19,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-2,Pacific fishery management subarea 7-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-20,Pacific fishery management subarea 7-20,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-21,Pacific fishery management subarea 7-21,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-22,Pacific fishery management subarea 7-22,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-23,Pacific fishery management subarea 7-23,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-24,Pacific fishery management subarea 7-24,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-25,Pacific fishery management subarea 7-25,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-26,Pacific fishery management subarea 7-26,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-27,Pacific fishery management subarea 7-27,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-28,Pacific fishery management subarea 7-28,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-29,Pacific fishery management subarea 7-29,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-3,Pacific fishery management subarea 7-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-30,Pacific fishery management subarea 7-30,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-31,Pacific fishery management subarea 7-31,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-32,Pacific fishery management subarea 7-32,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-4,Pacific fishery management subarea 7-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-5,Pacific fishery management subarea 7-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-6,Pacific fishery management subarea 7-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-7,Pacific fishery management subarea 7-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-8,Pacific fishery management subarea 7-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea7-9,Pacific fishery management subarea 7-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea8-1,Pacific fishery management subarea 8-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea8-10,Pacific fishery management subarea 8-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea8-11,Pacific fishery management subarea 8-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea8-12,Pacific fishery management subarea 8-12,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea8-13,Pacific fishery management subarea 8-13,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea8-14,Pacific fishery management subarea 8-14,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea8-15,Pacific fishery management subarea 8-15,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea8-16,Pacific fishery management subarea 8-16,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea8-2,Pacific fishery management subarea 8-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea8-3,Pacific fishery management subarea 8-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea8-4,Pacific fishery management subarea 8-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea8-5,Pacific fishery management subarea 8-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea8-6,Pacific fishery management subarea 8-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea8-7,Pacific fishery management subarea 8-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea8-8,Pacific fishery management subarea 8-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea8-9,Pacific fishery management subarea 8-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea9-1,Pacific fishery management subarea 9-1,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea9-10,Pacific fishery management subarea 9-10,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea9-11,Pacific fishery management subarea 9-11,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea9-12,Pacific fishery management subarea 9-12,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea9-2,Pacific fishery management subarea 9-2,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea9-3,Pacific fishery management subarea 9-3,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea9-4,Pacific fishery management subarea 9-4,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea9-5,Pacific fishery management subarea 9-5,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea9-6,Pacific fishery management subarea 9-6,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea9-7,Pacific fishery management subarea 9-7,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea9-8,Pacific fishery management subarea 9-8,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubarea9-9,Pacific fishery management subarea 9-9,concept,FALSE
+https://w3id.org/gcdfo/salmon#PacificFisheryManagementSubareaScheme,Pacific Fishery Management Subarea Scheme,concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#PeakCountAnalysis,Peak Count Analysis,concept,FALSE
+https://w3id.org/gcdfo/salmon#PercentChangeMetric,Percent change metric,concept,FALSE
+https://w3id.org/gcdfo/salmon#PercentChangeMetricStatus,Percent change metric status,concept,FALSE
+https://w3id.org/gcdfo/salmon#PolicyFramework,Policy framework,concept,FALSE
+https://w3id.org/gcdfo/salmon#PolicyFrameworkScheme,Policy framework scheme,concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#PolicyGovernanceTheme,"Policy, Governance, and Organizational Structure",concept,FALSE
+https://w3id.org/gcdfo/salmon#Population,Population,class,TRUE
+https://w3id.org/gcdfo/salmon#PopulationEnhancementStatus,Population enhancement status,concept,FALSE
+https://w3id.org/gcdfo/salmon#PopulationEnhancementStatusScheme,Population enhancement status scheme,concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#PrecautionaryApproach,Precautionary Approach,concept,FALSE
+https://w3id.org/gcdfo/salmon#PrecisionAccuracy,Precision/Accuracy,concept,FALSE
+https://w3id.org/gcdfo/salmon#ProbabilityDeclineBelowLowerBenchmarkMetric,Probability of decline below lower benchmark metric,concept,FALSE
+https://w3id.org/gcdfo/salmon#ProbabilityDeclineBelowLowerBenchmarkMetricStatus,Probability-of-decline-below-lower-benchmark metric status,concept,FALSE
+https://w3id.org/gcdfo/salmon#ProportionHatcheryOriginSpawners,Proportion of hatchery-origin spawners,class,FALSE
+https://w3id.org/gcdfo/salmon#RapidStatusConfidenceHigh,High confidence,concept,FALSE
+https://w3id.org/gcdfo/salmon#RapidStatusConfidenceLow,Low confidence,concept,FALSE
+https://w3id.org/gcdfo/salmon#RapidStatusConfidenceMedium,Medium confidence,concept,FALSE
+https://w3id.org/gcdfo/salmon#RapidStatusConfidenceScheme,Rapid status confidence scheme,concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#RapidStatusMetric,Rapid status metric,concept,FALSE
+https://w3id.org/gcdfo/salmon#RapidStatusMetricScheme,Rapid status metric scheme,concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#RapidStatusScoreMetric,Rapid status score metric,concept,FALSE
+https://w3id.org/gcdfo/salmon#ReachCoverage,Reach Coverage,concept,FALSE
+https://w3id.org/gcdfo/salmon#RecruitStageContext,Recruit stage context,concept,FALSE
+https://w3id.org/gcdfo/salmon#RedZone,Red zone,concept,FALSE
+https://w3id.org/gcdfo/salmon#ReddCount,Redd Count,concept,FALSE
+https://w3id.org/gcdfo/salmon#ReddExpansionAnalysis,Redd Expansion Analysis,concept,FALSE
+https://w3id.org/gcdfo/salmon#ReferencePoint,Reference point,class,TRUE
+https://w3id.org/gcdfo/salmon#RelativeAbundanceMetricStatus,Relative abundance metric status,concept,FALSE
+https://w3id.org/gcdfo/salmon#RelativeHatcherySpawnerAbundance,Relative hatchery spawner abundance,class,FALSE
+https://w3id.org/gcdfo/salmon#RelativeHatcherySpawnerAbundanceChange,Relative hatchery spawner abundance change,class,FALSE
+https://w3id.org/gcdfo/salmon#RelativeHatcherySpawnerAbundancePercentile,Relative hatchery spawner abundance percentile,class,FALSE
+https://w3id.org/gcdfo/salmon#RelativeHatcherySpawnerAbundanceTrend,Relative hatchery spawner abundance trend,class,FALSE
+https://w3id.org/gcdfo/salmon#RelativeIndexDataType,Relative index data type,concept,FALSE
+https://w3id.org/gcdfo/salmon#RelativeSpawnerAbundance,Relative spawner abundance,class,FALSE
+https://w3id.org/gcdfo/salmon#RelativeSpawnerAbundanceChange,Relative spawner abundance change,class,FALSE
+https://w3id.org/gcdfo/salmon#RelativeSpawnerAbundancePercentile,Relative spawner abundance percentile,class,FALSE
+https://w3id.org/gcdfo/salmon#RelativeSpawnerAbundanceTrend,Relative spawner abundance trend,class,FALSE
+https://w3id.org/gcdfo/salmon#RelativeWildSpawnerAbundance,Relative wild spawner abundance,class,FALSE
+https://w3id.org/gcdfo/salmon#RelativeWildSpawnerAbundanceChange,Relative wild spawner abundance change,class,FALSE
+https://w3id.org/gcdfo/salmon#RelativeWildSpawnerAbundancePercentile,Relative wild spawner abundance percentile,class,FALSE
+https://w3id.org/gcdfo/salmon#RelativeWildSpawnerAbundanceTrend,Relative wild spawner abundance trend,class,FALSE
+https://w3id.org/gcdfo/salmon#RemovalReference,Removal reference,class,FALSE
+https://w3id.org/gcdfo/salmon#ReportingOrManagementStratum,Reporting or management stratum,class,TRUE
+https://w3id.org/gcdfo/salmon#ReturnYear,Return year,concept,FALSE
+https://w3id.org/gcdfo/salmon#ReviewQA,Review/QA,concept,FALSE
+https://w3id.org/gcdfo/salmon#RunContext,Run context,concept,TRUE
+https://w3id.org/gcdfo/salmon#RunCoverage,Run Coverage,concept,FALSE
+https://w3id.org/gcdfo/salmon#SalmonDataVariable,Salmon data variable,class,TRUE
+https://w3id.org/gcdfo/salmon#SalmonEnhancementHatcheriesTheme,Salmon Enhancement and Hatcheries,concept,FALSE
+https://w3id.org/gcdfo/salmon#SalmonOrigin,Salmon origin,concept,TRUE
+https://w3id.org/gcdfo/salmon#SalmonOriginScheme,Salmon Origin Scheme,concept_scheme,TRUE
+https://w3id.org/gcdfo/salmon#SpawnerAbundance,Spawner abundance,class,FALSE
+https://w3id.org/gcdfo/salmon#SpawnerAbundanceChange,Spawner abundance change,class,FALSE
+https://w3id.org/gcdfo/salmon#SpawnerAbundancePercentile,Spawner abundance percentile,class,FALSE
+https://w3id.org/gcdfo/salmon#SpawnerAbundanceTrend,Spawner abundance trend,class,FALSE
+https://w3id.org/gcdfo/salmon#SpawnerStageContext,Spawner stage context,concept,TRUE
+https://w3id.org/gcdfo/salmon#Species,Species,concept,FALSE
+https://w3id.org/gcdfo/salmon#SpeciesAtRiskRecoveryTheme,Species at Risk and Recovery,concept,FALSE
+https://w3id.org/gcdfo/salmon#Stock,Stock,class,TRUE
+https://w3id.org/gcdfo/salmon#StockAssessment,Stock assessment,class,TRUE
+https://w3id.org/gcdfo/salmon#StockAssessmentTheme,Stock Assessment,concept,FALSE
+https://w3id.org/gcdfo/salmon#StockManagementUnit,Stock Management Unit,class,FALSE
+https://w3id.org/gcdfo/salmon#StockStatusZoneScheme,Stock Status Zone Scheme (legacy alias),concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#SurveyEvent,Survey event,class,TRUE
+https://w3id.org/gcdfo/salmon#SurvivalOrMortalityContext,Survival or mortality context,concept,TRUE
+https://w3id.org/gcdfo/salmon#TargetOrLimitExploitationRate,Target or limit exploitation rate,class,FALSE
+https://w3id.org/gcdfo/salmon#TargetOrLimitRateOrAbundance,Target or limit rate or abundance,class,TRUE
+https://w3id.org/gcdfo/salmon#TerminalMortalityRate,Terminal mortality rate,class,FALSE
+https://w3id.org/gcdfo/salmon#TerminalPhase,Terminal phase,concept,TRUE
+https://w3id.org/gcdfo/salmon#ThemeScheme,Theme Scheme,concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#Timing,Timing,concept,FALSE
+https://w3id.org/gcdfo/salmon#TotalAgeDimension,Total age dimension,concept,FALSE
+https://w3id.org/gcdfo/salmon#TotalExploitationRate,Total exploitation rate,class,TRUE
+https://w3id.org/gcdfo/salmon#TotalMortalityRate,Total mortality rate,class,FALSE
+https://w3id.org/gcdfo/salmon#TrapCount,Trap Count,concept,FALSE
+https://w3id.org/gcdfo/salmon#TrapEfficiency,Trap Efficiency,concept,FALSE
+https://w3id.org/gcdfo/salmon#TrapModelAnalysis,Trap Model Analysis,concept,FALSE
+https://w3id.org/gcdfo/salmon#Type1,"Type-1, True Abundance, high resolution",concept,FALSE
+https://w3id.org/gcdfo/salmon#Type2,"Type-2, True Abundance, medium resolution",concept,FALSE
+https://w3id.org/gcdfo/salmon#Type3,"Type-3, Relative Abundance, high resolution",concept,FALSE
+https://w3id.org/gcdfo/salmon#Type4,"Type-4, Relative Abundance, medium resolution",concept,FALSE
+https://w3id.org/gcdfo/salmon#Type5,"Type-5, Relative Abundance, low resolution",concept,FALSE
+https://w3id.org/gcdfo/salmon#Type6,"Type-6, Presence or Absence",concept,FALSE
+https://w3id.org/gcdfo/salmon#UnrankedIndexQuality,Unranked index quality,concept,FALSE
+https://w3id.org/gcdfo/salmon#UpperBenchmark,Upper benchmark,concept,FALSE
+https://w3id.org/gcdfo/salmon#UpperBiologicalBenchmark,Upper biological benchmark,class,FALSE
+https://w3id.org/gcdfo/salmon#UpperStockReferencePoint,Upper stock reference,class,FALSE
+https://w3id.org/gcdfo/salmon#Uptime,Uptime,concept,FALSE
+https://w3id.org/gcdfo/salmon#Visibility,Visibility,concept,FALSE
+https://w3id.org/gcdfo/salmon#VisualGroundCount,Visual Ground Count,concept,FALSE
+https://w3id.org/gcdfo/salmon#VisualSnorkelCount,Visual Snorkel Count,concept,FALSE
+https://w3id.org/gcdfo/salmon#WSPBiologicalStatusZone,Wild Salmon Policy biological status zone,class,FALSE
+https://w3id.org/gcdfo/salmon#WSPBiologicalStatusZoneScheme,Wild Salmon Policy Status Zone,concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#WSPMetricScheme,Wild Salmon Policy metric scheme,concept_scheme,TRUE
+https://w3id.org/gcdfo/salmon#WSPOutputVariable,WSP output variable,concept,FALSE
+https://w3id.org/gcdfo/salmon#WSPOutputVariableScheme,WSP output variable scheme,concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#WSPRapidStatus,WSP rapid status,class,FALSE
+https://w3id.org/gcdfo/salmon#WSPRapidStatusAlgorithmThreshold,Rapid-status algorithm threshold,class,FALSE
+https://w3id.org/gcdfo/salmon#WSPRapidStatusAssessmentMethod,WSP rapid-status assessment method,concept,FALSE
+https://w3id.org/gcdfo/salmon#WildSalmonPolicy,Wild Salmon Policy,concept,FALSE
+https://w3id.org/gcdfo/salmon#WildSalmonPolicyTheme,Wild Salmon Policy Assessment,concept,FALSE
+https://w3id.org/gcdfo/salmon#YearBasis,Year basis,concept,FALSE
+https://w3id.org/gcdfo/salmon#YearBasisScheme,Year basis scheme,concept_scheme,FALSE
+https://w3id.org/gcdfo/salmon#conservationUnitOf,Conservation Unit of,object_property,FALSE
+https://w3id.org/gcdfo/salmon#demeOf,deme of,object_property,TRUE
+https://w3id.org/gcdfo/salmon#hasAssessmentReferencePoint,has assessment reference point,object_property,FALSE
+https://w3id.org/gcdfo/salmon#hasAssessmentSubject,has assessment subject,object_property,FALSE
+https://w3id.org/gcdfo/salmon#hasConservationUnit,has Conservation Unit,object_property,FALSE
+https://w3id.org/gcdfo/salmon#hasDeme,has deme,object_property,TRUE
+https://w3id.org/gcdfo/salmon#hasFeatureOfInterest,has feature of interest,object_property,TRUE
+https://w3id.org/gcdfo/salmon#hasObservationResult,has observation result,object_property,TRUE
+https://w3id.org/gcdfo/salmon#hasObservedVariable,has observed variable,object_property,FALSE
+https://w3id.org/gcdfo/salmon#hasPopulation,has population,object_property,TRUE
+https://w3id.org/gcdfo/salmon#hasTargetOrLimitExploitationRate,has target or limit exploitation rate,object_property,FALSE
+https://w3id.org/gcdfo/salmon#hasYearBasis,has year basis,object_property,FALSE
+https://w3id.org/gcdfo/salmon#iadoptConstraint,I-ADOPT constraint,annotation_property,FALSE
+https://w3id.org/gcdfo/salmon#iadoptEntity,I-ADOPT entity,annotation_property,FALSE
+https://w3id.org/gcdfo/salmon#iadoptProperty,I-ADOPT property,annotation_property,FALSE
+https://w3id.org/gcdfo/salmon#isAssessmentReferencePointFor,is assessment reference point for,object_property,FALSE
+https://w3id.org/gcdfo/salmon#isAssessmentSubjectOf,is assessment subject of,object_property,FALSE
+https://w3id.org/gcdfo/salmon#isDatumUsedInAssessment,is datum used in assessment,object_property,FALSE
+https://w3id.org/gcdfo/salmon#isSampleOfStratum,is sample of stratum,object_property,TRUE
+https://w3id.org/gcdfo/salmon#isTargetOrLimitForObservedExploitationRate,is target or limit for observed exploitation rate,object_property,FALSE
+https://w3id.org/gcdfo/salmon#populationOf,population of,object_property,TRUE
+https://w3id.org/gcdfo/salmon#theme,theme,annotation_property,FALSE
+https://w3id.org/gcdfo/salmon#usedProcedure,used procedure,object_property,FALSE
+https://w3id.org/gcdfo/salmon#usesAssessmentDatum,uses assessment datum,object_property,FALSE
+https://w3id.org/gcdfo/salmon#usesObservationProcedure,uses observation procedure,object_property,TRUE
+https://w3id.org/gcdfo/salmon#variableHasConstraint,variable has constraint,object_property,TRUE
+https://w3id.org/gcdfo/salmon#variableHasContextObject,variable has context object,object_property,TRUE
+https://w3id.org/gcdfo/salmon#variableHasMatrix,variable has matrix,object_property,TRUE
+https://w3id.org/gcdfo/salmon#variableHasObjectOfInterest,variable has object of interest,object_property,TRUE
+https://w3id.org/gcdfo/salmon#variableHasProperty,variable has property,object_property,TRUE
+https://w3id.org/gcdfo/salmon#variableHasStatisticalModifier,variable has statistical modifier,object_property,TRUE
+https://w3id.org/smn/Abundance,Abundance,class,FALSE
+https://w3id.org/smn/AgeAtMaturityBasis,Age-at-maturity basis,concept,FALSE
+https://w3id.org/smn/AgeAtReturnBasis,Age-at-return basis,concept,FALSE
+https://w3id.org/smn/AgeAtSamplingBasis,Age-at-sampling basis,concept,FALSE
+https://w3id.org/smn/AgeBasis,Age basis,concept,FALSE
+https://w3id.org/smn/AgeBasisScheme,Age basis scheme,concept_scheme,FALSE
+https://w3id.org/smn/AgeClassValue,Age-class value,concept,FALSE
+https://w3id.org/smn/AgeClassValue1,Age-class value 1 year,concept,FALSE
+https://w3id.org/smn/AgeClassValue2,Age-class value 2 years,concept,FALSE
+https://w3id.org/smn/AgeClassValue3,Age-class value 3 years,concept,FALSE
+https://w3id.org/smn/AgeClassValue4,Age-class value 4 years,concept,FALSE
+https://w3id.org/smn/AgeClassValue5,Age-class value 5 years,concept,FALSE
+https://w3id.org/smn/AgeClassValue6,Age-class value 6 years,concept,FALSE
+https://w3id.org/smn/AgeClassValue7,Age-class value 7 years,concept,FALSE
+https://w3id.org/smn/AgeClassValueScheme,Age-class value scheme,concept_scheme,FALSE
+https://w3id.org/smn/AgeDimension,Age dimension,concept,FALSE
+https://w3id.org/smn/AgeDimensionScheme,Age dimension scheme,concept_scheme,FALSE
+https://w3id.org/smn/AgeNotation,Age notation,concept,FALSE
+https://w3id.org/smn/AgeNotationScheme,Age notation scheme,concept_scheme,FALSE
+https://w3id.org/smn/AggregatedMeasurement,Aggregated measurement,class,FALSE
+https://w3id.org/smn/BodyShape,Body shape,class,FALSE
+https://w3id.org/smn/BroodYearBasis,Brood-year basis,concept,FALSE
+https://w3id.org/smn/CatchAbundance,Catch abundance,class,FALSE
+https://w3id.org/smn/CatchContext,Catch context,concept,FALSE
+https://w3id.org/smn/CatchYearBasis,Catch-year basis,concept,FALSE
+https://w3id.org/smn/Characteristic,Characteristic,class,FALSE
+https://w3id.org/smn/CountStatisticalModifier,Count,concept,FALSE
+https://w3id.org/smn/CycleLine,Cycle line,concept,FALSE
+https://w3id.org/smn/CycleLineScheme,Cycle line scheme,concept_scheme,FALSE
+https://w3id.org/smn/DataQualityAssessment,Data quality assessment,class,FALSE
+https://w3id.org/smn/Deme,Deme,class,FALSE
+https://w3id.org/smn/Entity,Entity,class,FALSE
+https://w3id.org/smn/EnumerationMethod,Enumeration method,concept,FALSE
+https://w3id.org/smn/Escapement,Escapement,class,FALSE
+https://w3id.org/smn/EscapementEstimate,Escapement estimate,class,FALSE
+https://w3id.org/smn/EscapementMeasurement,Escapement measurement,class,TRUE
+https://w3id.org/smn/EscapementSurveyEvent,Escapement survey event,class,FALSE
+https://w3id.org/smn/EuropeanAgeNotation,European age notation,concept,FALSE
+https://w3id.org/smn/EvenYearCycleLine,Even-year cycle line,concept,FALSE
+https://w3id.org/smn/EventType,Event type,class,FALSE
+https://w3id.org/smn/ExploitationRate,Exploitation rate,class,FALSE
+https://w3id.org/smn/FishForkLengthMeasurementMethod,Fish fork-length measurement method,concept,FALSE
+https://w3id.org/smn/FishLength,Fish length,class,FALSE
+https://w3id.org/smn/FishLengthMeasurementMethod,Fish length measurement method,concept,FALSE
+https://w3id.org/smn/FishLengthMeasurementType,Fish length measurement type,class,FALSE
+https://w3id.org/smn/FishWeight,Fish weight,class,FALSE
+https://w3id.org/smn/FishingType,Fishing type,class,FALSE
+https://w3id.org/smn/ForkLengthMeasurement,Fork-length measurement,class,FALSE
+https://w3id.org/smn/ForkLengthMeasurementFieldMethod,Fork-length field method,concept,FALSE
+https://w3id.org/smn/ForkLengthMeasurementLabMethod,Fork-length lab method,concept,FALSE
+https://w3id.org/smn/ForkLengthMeasurementMethod,Fork-length measurement method,concept,FALSE
+https://w3id.org/smn/FreshwaterAgeDimension,Freshwater-age dimension,concept,FALSE
+https://w3id.org/smn/GeographicFeature,Geographic feature,class,FALSE
+https://w3id.org/smn/GilbertRichAgeNotation,Gilbert-Rich age notation,concept,FALSE
+https://w3id.org/smn/HabitatUnit,Habitat unit,class,FALSE
+https://w3id.org/smn/HatcheryOrigin,Hatchery-origin,concept,FALSE
+https://w3id.org/smn/InRiverPhase,In-river phase,concept,FALSE
+https://w3id.org/smn/IndicatorRiver,Indicator river,class,FALSE
+https://w3id.org/smn/IndividualMeasurement,Individual measurement,class,FALSE
+https://w3id.org/smn/JuvenileFreshwaterResidenceDuration,Juvenile freshwater residence duration,concept,FALSE
+https://w3id.org/smn/JuvenileFreshwaterResidenceDurationScheme,Juvenile freshwater residence duration scheme,concept_scheme,FALSE
+https://w3id.org/smn/JuvenileRearingHabitat,Juvenile rearing habitat,concept,FALSE
+https://w3id.org/smn/JuvenileRearingHabitatScheme,Juvenile rearing habitat scheme,concept_scheme,FALSE
+https://w3id.org/smn/LakeRearingHabitat,Lake rearing habitat,concept,FALSE
+https://w3id.org/smn/Life-HistoryCharacteristic,Life-history characteristic,class,FALSE
+https://w3id.org/smn/LifeHistoryType,Life-history type,concept,FALSE
+https://w3id.org/smn/LifeHistoryTypeScheme,Life-history type scheme,concept_scheme,FALSE
+https://w3id.org/smn/LifePhase,Life phase,concept,FALSE
+https://w3id.org/smn/LifePhaseScheme,Life phase scheme,concept_scheme,FALSE
+https://w3id.org/smn/LimitReferencePoint,Limit reference point,class,FALSE
+https://w3id.org/smn/LowerBiologicalBenchmark,Lower biological benchmark,class,TRUE
+https://w3id.org/smn/MainstemPhase,Mainstem phase,concept,FALSE
+https://w3id.org/smn/MaximumStatisticalModifier,Maximum,concept,FALSE
+https://w3id.org/smn/MeanStatisticalModifier,Mean,concept,FALSE
+https://w3id.org/smn/Measurement,Measurement,class,FALSE
+https://w3id.org/smn/MeasurementContext,Measurement context,concept,FALSE
+https://w3id.org/smn/MeasurementContextScheme,Measurement context scheme,concept_scheme,FALSE
+https://w3id.org/smn/MedianStatisticalModifier,Median,concept,FALSE
+https://w3id.org/smn/MethodDocumentation,Method documentation,class,FALSE
+https://w3id.org/smn/MethodScheme,Method scheme,concept_scheme,FALSE
+https://w3id.org/smn/MetricBenchmark,Metric benchmark,class,FALSE
+https://w3id.org/smn/MinimumStatisticalModifier,Minimum,concept,FALSE
+https://w3id.org/smn/ModelMeasurement,Model measurement,class,FALSE
+https://w3id.org/smn/MorphologicalCharacteristic,Morphological characteristic,class,FALSE
+https://w3id.org/smn/NCBITaxon_8018,Oncorhynchus keta proxy class,class,FALSE
+https://w3id.org/smn/NaturalOrigin,Natural-origin,concept,FALSE
+https://w3id.org/smn/NonLakeRearingHabitat,Non-lake rearing habitat,concept,FALSE
+https://w3id.org/smn/Observation,Observation,class,FALSE
+https://w3id.org/smn/ObservedRateOrAbundance,Observed rate or abundance,class,FALSE
+https://w3id.org/smn/OceanAgeDimension,Ocean-age dimension,concept,FALSE
+https://w3id.org/smn/OceanPhase,Ocean phase,concept,FALSE
+https://w3id.org/smn/OddYearCycleLine,Odd-year cycle line,concept,FALSE
+https://w3id.org/smn/PeakStatisticalModifier,Peak,concept,FALSE
+https://w3id.org/smn/Population,Population,class,FALSE
+https://w3id.org/smn/RecruitAbundance,Recruit abundance,class,FALSE
+https://w3id.org/smn/ReferencePoint,Reference point,class,FALSE
+https://w3id.org/smn/ReportingOrManagementStratum,Reporting or management stratum,class,FALSE
+https://w3id.org/smn/ReturnYearBasis,Return-year basis,concept,FALSE
+https://w3id.org/smn/Run,Run,class,FALSE
+https://w3id.org/smn/RunContext,Run context,concept,FALSE
+https://w3id.org/smn/SalmonGroup,Salmon group,class,FALSE
+https://w3id.org/smn/SalmonIndividual,Salmon individual,class,FALSE
+https://w3id.org/smn/SalmonLifeStage,Salmon life stage,class,FALSE
+https://w3id.org/smn/SalmonOrigin,Salmon origin,concept,FALSE
+https://w3id.org/smn/SalmonOriginScheme,Salmon origin scheme,concept_scheme,FALSE
+https://w3id.org/smn/SalmonPopulationGroup,Salmon population group,class,FALSE
+https://w3id.org/smn/SalmonStockUnit,Salmon stock unit,class,FALSE
+https://w3id.org/smn/SamplingEvent,Sampling event,class,FALSE
+https://w3id.org/smn/SockeyeLakeTypeLifeHistory,Lake-type Sockeye life history,concept,FALSE
+https://w3id.org/smn/SockeyeRiverTypeLifeHistory,River-type Sockeye life history,concept,FALSE
+https://w3id.org/smn/SockeyeSeaRiverTypeLifeHistory,Sea/river-type Sockeye life history,concept,FALSE
+https://w3id.org/smn/SockeyeSeaTypeLifeHistory,Sea-type Sockeye life history,concept,FALSE
+https://w3id.org/smn/SpawnerStageContext,Spawner stage context,concept,FALSE
+https://w3id.org/smn/StandardLengthMeasurement,Standard length measurement,class,FALSE
+https://w3id.org/smn/StatisticalModifierScheme,Statistical modifier scheme,concept_scheme,FALSE
+https://w3id.org/smn/Stock,Stock,class,FALSE
+https://w3id.org/smn/StockAssessment,Stock assessment,class,FALSE
+https://w3id.org/smn/SubyearlingFreshwaterResidence,Subyearling freshwater residence,concept,FALSE
+https://w3id.org/smn/SurveyEvent,Survey event,class,FALSE
+https://w3id.org/smn/SurvivalOrMortalityContext,Survival or mortality context,concept,FALSE
+https://w3id.org/smn/TargetOrLimitRateOrAbundance,Target or limit rate or abundance,class,FALSE
+https://w3id.org/smn/TerminalPhase,Terminal phase,concept,FALSE
+https://w3id.org/smn/TotalAgeDimension,Total-age dimension,concept,FALSE
+https://w3id.org/smn/TotalExploitationRate,Total exploitation rate,class,FALSE
+https://w3id.org/smn/TotalLengthMeasurement,Total length measurement,class,FALSE
+https://w3id.org/smn/TotalStatisticalModifier,Total,concept,FALSE
+https://w3id.org/smn/UpperBiologicalBenchmark,Upper biological benchmark,class,TRUE
+https://w3id.org/smn/YearBasis,Year basis,concept,FALSE
+https://w3id.org/smn/YearBasisScheme,Year basis scheme,concept_scheme,FALSE
+https://w3id.org/smn/YearlingFreshwaterResidence,Yearling or older freshwater residence,concept,FALSE
+https://w3id.org/smn/alevin,Alevin,class,FALSE
+https://w3id.org/smn/basedOn,based on,object_property,FALSE
+https://w3id.org/smn/broodYear,brood year,datatype_property,FALSE
+https://w3id.org/smn/catchYear,catch year,datatype_property,FALSE
+https://w3id.org/smn/characteristicFor,characteristic for,object_property,FALSE
+https://w3id.org/smn/demeOf,deme of,object_property,FALSE
+https://w3id.org/smn/forkLength,Fork length,class,FALSE
+https://w3id.org/smn/fusiform,Fusiform,class,FALSE
+https://w3id.org/smn/hasCycleLine,has cycle line,object_property,FALSE
+https://w3id.org/smn/hasDeme,has deme,object_property,FALSE
+https://w3id.org/smn/hasEventType,has event type,object_property,FALSE
+https://w3id.org/smn/hasFeatureOfInterest,has feature of interest,object_property,FALSE
+https://w3id.org/smn/hasJuvenileFreshwaterResidenceDuration,has juvenile freshwater residence duration,object_property,FALSE
+https://w3id.org/smn/hasJuvenileRearingHabitat,has juvenile rearing habitat,object_property,FALSE
+https://w3id.org/smn/hasLifeHistory,has life history,object_property,FALSE
+https://w3id.org/smn/hasMeasurement,has measurement,object_property,FALSE
+https://w3id.org/smn/hasObservationResult,has observation result,object_property,FALSE
+https://w3id.org/smn/hasPopulation,has population,object_property,FALSE
+https://w3id.org/smn/isSampleOfStratum,is sample of stratum,object_property,FALSE
+https://w3id.org/smn/observedTaxonFamily,observed taxon family,object_property,FALSE
+https://w3id.org/smn/observedTaxonSpecies,observed taxon species,object_property,FALSE
+https://w3id.org/smn/orbitalLength,Orbital length,class,FALSE
+https://w3id.org/smn/populationOf,population of,object_property,FALSE
+https://w3id.org/smn/returnYear,return year,datatype_property,FALSE
+https://w3id.org/smn/seiningEvent,Seining event,class,FALSE
+https://w3id.org/smn/standardLength,Standard length,class,FALSE
+https://w3id.org/smn/totalLength,Total length,class,FALSE
+https://w3id.org/smn/usesObservationProcedure,uses observation procedure,object_property,FALSE

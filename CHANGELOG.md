@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+* **`suggest_semantics()` searches for the term of a measurement column by its definition and by its name** (hub item B-602). It used only the definition where there was one, so `exploitation_rate` with the definition "Proportion of the run that was caught" did not find the exploitation rate. It now searches for the label too, or for the name where there is no label, and keeps the best matches of both within `max_per_role`. This is for `term_iri`; the other fields are searched as before.
+
+  - The `retrieval_query` of a suggestion says which search found it. `search_query` is still the query that the definition gives, and the `target_query_basis` of such a column is `definition_and_name`.
+  - `write_semantic_review_packet()` does the same.
+  - This sends one more search for each such column, so twice as many for `term_iri`. There is no second search where the name gives the same query as the definition.
+  - A match for the name counts only when its label has a word of the name, singular or plural. So `esc` does not bring in "Escapement", and a short name such as `fl` changes nothing.
+  - On two sets of test columns, with smn and gcdfo only, the right term came first for 21 of 37, where it came first for 8, and for 19 of 28, where it came first for 7. The columns were written for the test, so this is a guide.
+  - A name that is one common word can still displace the right term. `rate`, with the definition "Ocean mortality rate", now gives "Exploitation rate" first (hub item B-605).
+
+  metasalmon makes the same change under B-601.
+
+* **`suggest_semantics()` searches a controlled column for what the column is, as metasalmon does** (hub item B-598). This covers categorical columns and the attribute columns that name a species, a stock, a place, a life stage and the like. Each was searched with its whole description, always as a `variable`. So on a new package, `create_sdp()` searched for the text "MISSING DESCRIPTION: define what 'sex' means in table ...", and a species column could only find variables.
+
+  - A placeholder text (`MISSING DESCRIPTION`, `MISSING METADATA` or `REVIEW REQUIRED`) is never the query. The label or the column name is.
+  - A column that names a species, a stock, a place, a life stage, an origin, a run, a gear or a method is searched with short words for that, and in the role that fits: `entity`, `constraint` or `method`. `species_code` searches for the entity "species". The `target_sdp_field` is still `term_iri`.
+  - `lifeStage`, `LIFE_STAGE` and `life_stage` give the same query. A `WATERBODY` column is searched as a place.
+  - An attribute column that names a place, such as `site_name`, now has suggestions. It had none.
+
+  The suggestions for such columns change. To get them for a package that you already have, run `suggest_semantics()` on its dictionary, because `create_sdp(overwrite=True)` starts the descriptions afresh. metasalmonpy still searches a categorical column that has no code list, and metasalmon does not (hub item B-600). The query of a measurement column is unchanged.
+
+* The semantic review guide shows how to load definitions from a table of terms and definitions, and the help of `apply_salmon_dictionary()` says that it needs an SDP dictionary and never changes a package.
+
 * **A whole measured quantity is no longer offered as its own property** (hub item B-464, the metasalmonpy half of metasalmon's B-119, metasalmon pull request #311). For "spawner abundance", `find_terms(role="property")` returned `gcdfo:SpawnerAbundance` and `find_terms(role="variable")` did not. The term is the whole quantity, and the property is only the characteristic measured (hub question Q9, ruled 2026-12-23). The variable search now returns `gcdfo:SpawnerAbundance` first, for "spawner abundance" and "spawner count", and the property search returns `smn:Abundance` first. A drafted spawner count gets the same two terms.
 
   - **A gcdfo term that descends from IAO's "measurement datum" is a variable.** The variable search gains 26 terms and loses none, so "survival" and "mortality rate" now find gcdfo's survival and mortality terms. gcdfo's mortality, exploitation and survival terms are found only when the query names one and no count or abundance, so "total catch" and "catch count" do not find a mortality rate whose definition mentions a catch. smn's terms keep the roles that the words in their names, types and parents give them. Its length measurements, such as `smn:TotalLengthMeasurement`, are still found as both a variable and a property.
@@ -15,6 +37,33 @@
   **Choose the property of a catch, an escapement, recruits, a long-term trend or a rate yourself.** In smn and gcdfo, `find_terms(role="property")` finds nothing for "catch", "escapement", "recruits", "long-term trend", "exploitation rate", "mortality rate" or "survival", nor for a rate of spawners. For the first two it used to return `smn:catchYear` and `gcdfo:SpawnerAbundance`, which are not their properties. For a catch, an escapement or recruits the right property is `smn:Abundance`, and for a long-term trend it is `gcdfo:SpawnerAbundanceTrend`. metasalmon leads those searches with an unrelated term instead (hub items B-467 and B-468). For "number of spawners", "number of fish" and "fish count" the first result is an unrelated term, so search "spawner count" or choose `smn:Abundance` yourself. Choose the term of a catch total yourself too: `find_terms(role="variable")` finds nothing in smn and gcdfo for "total catch", for which metasalmon leads with `smn:CatchAbundance`.
 
   PARITY.md row 32 has the differences from metasalmon. One changes a common search: with the default sources metasalmon leads the property search for "spawner count" with ZOOMA's "foam row count", and metasalmonpy leads it with `smn:Abundance`.
+
+* **`metasalmonpy.scripts.add_exec_summary` is no longer installed.** It was a script from another project: it edited a file that this repository does not have, so importing it raised `FileNotFoundError`. Six internal helpers that nothing called went with it, and no function of the package behaves differently.
+
+* **`create_sdp()` no longer reads a number or a time of day as a date of the temporal coverage** (hub item B-606, found by a fuzz of both packages on 2026-12-30). The columns for `temporal_start` and `temporal_end` are chosen by name, and every one was read as text with `pd.to_datetime()`. The coverage now reads a date or datetime column, and a text column whose values are spelled `2001-05-06`, `05/06/2001` (month first), `2001/05/06`, `06-May-2001` or `06-May-01`, with or without a time after the date. The docstring of `create_sdp()` says so.
+
+  - A number column gives no date, whatever its name. `survey_count` with 1200 and 1500 gave the years 1200 to 1500.
+  - A negative number in such a column stopped `create_sdp()` with "year -110 is out of range". So did text with two UTC offsets, with "Mixed timezones detected".
+  - A time of day such as "12:30" gave the day on which the package was built. It gives nothing.
+  - A day-first date such as "25/12/2001" gives no coverage, because `03/04/2001` could not be told from a month-first date. Other spellings that pandas can read, such as "May 6, 2001", give none either.
+  - **A table whose only time column is a year number gets 1 January of its earliest year to 31 December of its latest** (hub item B-622, ruled by Brett on 2026-12-30). It got 1 January of both years. A year column has a name that says year (`year`, `brood_year`, `RETURN_YR`, `broodyear`), values that are all whole numbers from 1800 to 2500, and the role `temporal`. `yearly_catch`, `year_id` and `process_year` give nothing. A table that has a date keeps the coverage of its dates, where a year column beside the dates used to widen it.
+
+  metasalmon makes the same changes under B-607 and B-615, where a date held as text and a year column gave no coverage at all.
+
+* **`create_sdp()` writes a nullable float column that holds a missing value** (hub item B-608). A `Float64` or `Float32` column with `pd.NA`, which `DataFrame.convert_dtypes()` makes, stopped it with "boolean value of NA is ambiguous".
+
+* **`apply_salmon_dictionary()` reads a boolean column and no longer tests whether a value is truthy** (hub item B-609). For a column declared `boolean`:
+
+  - The text "FALSE" was `True`, as was every text that is not empty. Text is now read with the spellings the package reader accepts: `TRUE`, `true`, `True`, `T`, `t` and `1`, and the same for false.
+  - A missing value was `False` in a column of objects and `True` in a column of floats. It stays missing, and the column is then pandas' nullable `boolean`. With nothing missing it is `bool`, as before.
+  - A nullable `boolean` column with `pd.NA` stopped with "cannot convert float NaN to bool". It is kept.
+  - A present value that is no boolean, such as "yes", is named in the error. Under `strict=False` the column is kept as text.
+
+  metasalmon: B-610.
+
+* **`suggest_semantics()` names the column that a `search_fn` left out** (hub item B-611). An answer with no `source`, `ontology`, `label` or `iri` column raised `KeyError`. metasalmon: B-612.
+
+* **`find_terms()` refuses a query that is not one text value, by name** (hub item B-613). A number is searched as its text, a missing value is no search, and a list, a tuple or bytes raise `ValueError`. They raised `AttributeError` or `TypeError`, or searched for nothing. metasalmon: B-614.
 
 * **`validate_salmon_datapackage()` checks every rule the specification declares** (hub item B-463, the metasalmonpy half of metasalmon's B-48, metasalmon pull request #312). It now runs one check for each rule id in the bundled `sdp.rules.yaml`, read without PyYAML. An error from a rule carries the rule's id in its `sdp_rule_ids` attribute. Each such error is still a `ValueError`. A package that passed before can now be refused:
 
@@ -35,6 +84,16 @@
 
   No shape of `datapackage.json` now stops validation with an `AttributeError` or a `TypeError`. metasalmon still stops on a few that this package reports as a warning (PARITY.md row 67).
 
+* **`validate_salmon_datapackage()` knows which `smn` and `gcdfo` terms exist** (hub item B-462, the metasalmonpy half of metasalmon's B-461, metasalmon pull request #321). `https://w3id.org/smn/<name>` and `https://w3id.org/gcdfo/salmon#<name>` answer HTTP 200 for any name, so `verify_sdp_semantic_iris()` cannot tell a term from an invented one. The semantic review guide of this package showed `https://w3id.org/smn/SpawnerAbundance`, which does not exist. Validation now compares every selected semantic IRI with a list of the two vocabularies' terms that ships with the package, and makes no request to do it. The list is metasalmon's, byte for byte. It is built from smn 0.0.5, and from gcdfo 0.0.9 with its main branch at commit `8dbc76e`. A package that passed before can now be refused:
+
+  - An IRI in either vocabulary that names no term in the list is a warning, and an error under `require_iris=True`. The message names the cell, the IRI and the version that the list was built from. `write_eml_from_sdp()` and `publish_sdp_to_knb()` run strict validation, so they refuse it too.
+  - Another spelling of a real term is treated the same: `http://` for `https://`, another letter case, `smn#Stock`, `gcdfo#ConservationUnit` for `gcdfo/salmon#ConservationUnit`, a trailing slash, a percent-encoded letter or the CURIE `smn:Stock`. The message gives the exact IRI to write. Where the term is retired, the message says so, and says where the term is now if the other vocabulary has it.
+  - A term that its vocabulary has deprecated or removed is a warning in both modes.
+  - Four fields are the exception to the three points above, because validation also holds them to the published vocabulary where it can be read (hub item B-463): a table's `method_iri`, a `protocol_iri` or a `statistical_modifier_iri` in either vocabulary, and the `term_iri` of a code in a `sosa:usedProcedure` column. An IRI there that the vocabulary does not declare is an error in both modes, as it was before this change, whether the term is invented or retired. The message now ends with what the list says: the version of the list, that the term is retired, or the exact IRI to write. For a code it now gives the row's number in `codes.csv`; it gave the row's number among the codes of the procedure columns.
+  - `review_metadata()` lists the first two in the `*_iri` fields that a `set_sdp_*()` call writes, with what validation says about each.
+
+  The list is a snapshot. A term that a vocabulary gains after the list was built is refused until metasalmonpy ships a new list, and the message says so. The address of an ontology, of a version of it or of a path below its namespace, such as `https://w3id.org/smn/modules/01-entity-systematics`, is not compared, and neither is a CURIE in an SSSOM mapping set. A reviewed-selections ledger or a `metadata/semantic_vocabulary.csv` that cannot be read is not compared, and a warning says so. A ledger also cannot be read where the package has an EML mapping sidecar and PyYAML is not installed, so install `metasalmonpy[eml]` to check it. In these two files, a row with more fields than the header is compared, and a warning names its line, and a byte that is not UTF-8 matters only in the `iri` column. PARITY.md row 69 has the differences from metasalmon. The rules that ask whether a method or a statistical modifier is of the right type still read the published vocabulary from w3id.org, so validation as a whole still needs a network for a package that names one. `verify_sdp_semantic_iris()` still asks only whether an address answers. It reads the same cells as validation, so it changes in three ways. It reads those two kinds of row, where it missed the IRI or stopped. It no longer trims a no-break space, a form feed or a vertical tab from around an IRI, and neither does metasalmon. Without PyYAML, it no longer stops on an EML mapping sidecar in a package that has no ledger. The guide now shows `https://w3id.org/gcdfo/salmon#SpawnerAbundance`, a real term, where it showed one that does not exist.
+
 * `write_salmon_datapackage(overwrite=True)` keeps the declaration of the observation structures in `datapackage.json` (hub item B-463, the metasalmonpy half of metasalmon's B-48). It kept the files under `metadata/structure/` and dropped their declaration, so `validate_salmon_datapackage()` then refused the package. A rewrite also repairs a package that lost the declaration this way. The rewrite now keeps the top-level keys that you added to `datapackage.json`, such as `sources`, unless `dataset.csv` has a value in a column of that name or the old file describes another dataset, which gives a warning. A top-level `creator` or `license` is not kept, because both come from `dataset.csv`. A `resources` entry that is not a table is still left out, now with a warning, because the SDP profile accepts only tables there. If the old `datapackage.json` cannot be read, a warning says that your additions are lost. `prune=True` still removes everything.
 
 * **`write_salmon_datapackage()` stops when two tables with different data would be written to one file** (hub item B-463). It puts a `file_name` outside `data/` into `data/` without its folder, so `2019/sites.csv` and `2020/sites.csv` both became `data/sites.csv`: the second table replaced the first, and both original files were deleted. The writer now stops before it writes anything and names the two tables. Give each table its own `file_name` under `data/`, such as `data/2019/sites.csv`, in the `table_meta` that you pass, or move the files and change `tables.csv`. Two tables can still share a file where both would write the same bytes to it. A `file_name` that starts with `./data/` now keeps its folder, as in metasalmon.
@@ -54,6 +113,10 @@
   - A new table has no data and no file, and the call would delete the file of a table that you no longer list. That can be one table with a new id.
 
   To remove a table, take its rows out of `tables`, the dictionary and `codes`. Where `tables.csv` on disk already lists two tables at one file, a call with the data of one of them still replaces it, and validation still warns about the other. `prune=True` still deletes the file.
+
+* **`write_salmon_datapackage(prune=True)` deletes the old files only when the new package is in place** (hub item B-496, the metasalmonpy half of metasalmon's B-494). It deleted them first. A full disk, or a path that the disk cannot hold, such as `data/b.csv/a.csv` beside `data/b.csv`, then left nothing. Now a failed write leaves the package as it was. The disk needs room for the old and the new package at the same time. A folder that you cannot change now stops the write. So does a disk that cannot rename a folder, which can happen where the package is a part of a Docker image. Write the package to a new folder there.
+
+* **`tables.csv` gives a folder the name that it has on disk, on macOS and Windows** (hub item B-496, the metasalmonpy half of metasalmon's B-495). Those systems take `data/Sub` and `data/sub` for one folder. A move from one to the other left the old name on disk and put the new one in `tables.csv`, so a copy of the package could not be read on Linux. The writer now keeps the name on disk of a folder under `data/`, and a message says so. With `prune=True` no old folder stays, so the first table in `resources` with the folder gives its name.
 
 * A table whose `table_id` has a slash and that has no `file_name` keeps the folder of its id, as in metasalmon (hub item B-489). `raw/x` was written to `data/x.csv`, and now goes to `data/raw/x.csv`. Two ids that differ only in the folder, such as `2019/sites` and `2020/sites`, no longer get one path.
 

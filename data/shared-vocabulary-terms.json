@@ -1,0 +1,140 @@
+{
+  "note": "The smn and gcdfo terms that validation knows without a network. scripts/build-shared-vocabulary-terms.py writes this file and the terms file from the sources below, each at its commit and with its SHA-256; do not edit either by hand. R/shared-vocabulary-terms.R refuses a terms file whose SHA-256 is not terms_sha256.",
+  "terms_file": "shared-vocabulary-terms.csv",
+  "terms_sha256": "d6ad3582fcb8479d3f4080e6f6b282aaf02e4859b31a36db1d083fbb78b7be43",
+  "vocabularies": {
+    "smn": {
+      "version": "0.0.5",
+      "namespace": "https://w3id.org/smn/",
+      "terms": 158,
+      "retired": 3,
+      "ontology_iris": [
+        "https://w3id.org/smn/rda-case-study",
+        "https://w3id.org/smn/research"
+      ],
+      "repository": "https://github.com/salmon-data-mobilization/salmon-domain-ontology",
+      "sources": [
+        {
+          "role": "current",
+          "commit": "d2bf2f153212184744a36429e3778121fe561d9e",
+          "path": "docs/releases/0.0.5/smn.ttl",
+          "sha256": "8380c7a818ba82672d6ce5dbe16840299912fc557360734e00f3fb5a5194c087"
+        },
+        {
+          "role": "module",
+          "commit": "d2bf2f153212184744a36429e3778121fe561d9e",
+          "path": "ontology/modules/alignment-research.ttl",
+          "sha256": "3109a0b4363f5acc7334c8a70b953e1b8818970dd725a05b5e272e38dabbd05b"
+        },
+        {
+          "role": "ontology",
+          "commit": "d2bf2f153212184744a36429e3778121fe561d9e",
+          "path": "ontology/salmon-domain-ontology-research.ttl",
+          "sha256": "bdf8f475948c2d8ce6520d68629bf516ccdcae6aedc41f91d38448b060887f5f"
+        },
+        {
+          "role": "ontology",
+          "commit": "d2bf2f153212184744a36429e3778121fe561d9e",
+          "path": "ontology/salmon-domain-ontology-rda-case-study.ttl",
+          "sha256": "de6772dff3a4dd2a4b68dfce524fd2abad50d0433793f3bde92fc9f7de84463f"
+        },
+        {
+          "role": "earlier",
+          "commit": "d2bf2f153212184744a36429e3778121fe561d9e",
+          "path": "docs/releases/0.0.4/smn.ttl",
+          "sha256": "e6e41458b284ad2b73f13c9791615d594dc7a38305c70c67712aa0d2d3c687af"
+        },
+        {
+          "role": "earlier",
+          "commit": "d2bf2f153212184744a36429e3778121fe561d9e",
+          "path": "docs/releases/0.0.3/smn.ttl",
+          "sha256": "b8dfc3e9049560f7e303880389b7cd6d725d4052ac79a684928c3254ff0f5d03"
+        },
+        {
+          "role": "earlier",
+          "commit": "d2bf2f153212184744a36429e3778121fe561d9e",
+          "path": "docs/releases/0.0.2/smn.ttl",
+          "sha256": "27cc7ea73a8a7a662d4dff91045db7ed7feb23b4068aa0a7694d7a4a55b3605b"
+        },
+        {
+          "role": "earlier",
+          "commit": "d2bf2f153212184744a36429e3778121fe561d9e",
+          "path": "docs/releases/0.0.1/smn.ttl",
+          "sha256": "ddbc7bcc65886ca2b3b84ce7f0a34aacbc9656f9a1940c82525325df4fe8c53c"
+        },
+        {
+          "role": "earlier",
+          "commit": "f07453d8612df7b7fde9c6bcb6ec5a0544f9c480",
+          "path": "docs/smn.ttl",
+          "sha256": "3b9bc08090ae6fa2a5f81878f34892ed64c921d1b681a0007c354cc879ebde4c"
+        }
+      ]
+    },
+    "gcdfo": {
+      "version": "0.0.9+main.8dbc76e",
+      "namespace": "https://w3id.org/gcdfo/salmon#",
+      "terms": 917,
+      "retired": 54,
+      "ontology_iris": [
+        "https://w3id.org/gcdfo/salmon/shapes"
+      ],
+      "repository": "https://github.com/dfo-pacific-science/dfo-salmon-ontology",
+      "sources": [
+        {
+          "role": "current",
+          "commit": "8dbc76e2ae3888bdc71598aff0697cd0e8895f66",
+          "path": "docs/gcdfo.ttl",
+          "sha256": "ff7e4f7180ebff3784c85faae7587c8d53f9b0ef5e46d45b3964354bf43f74d8"
+        },
+        {
+          "role": "module",
+          "commit": "8dbc76e2ae3888bdc71598aff0697cd0e8895f66",
+          "path": "ontology/modules/vocabulary-pfma-subareas.ttl",
+          "sha256": "4a7b17c6a42ffb0b915af42af1c64bb5c827029de8e5d0df11fc5de7a3dd7e75"
+        },
+        {
+          "role": "ontology",
+          "commit": "8dbc76e2ae3888bdc71598aff0697cd0e8895f66",
+          "path": "ontology/shapes/dfo-salmon-shapes.ttl",
+          "sha256": "1bc450001f9ecfa9852c5f2939ed6ece91c134afc083206b741851484ae79477"
+        },
+        {
+          "role": "earlier",
+          "commit": "8dbc76e2ae3888bdc71598aff0697cd0e8895f66",
+          "path": "docs/releases/0.0.9/gcdfo.ttl",
+          "sha256": "7f7549f218c105423376e4e3d1ddfb52d6e1835e4bc2751fb04e812466b83540"
+        },
+        {
+          "role": "earlier",
+          "commit": "8dbc76e2ae3888bdc71598aff0697cd0e8895f66",
+          "path": "docs/releases/0.0.8/gcdfo.ttl",
+          "sha256": "f25f4580c7a697727f86b2f2e1cf537803f39368e6f55eae601b91f7348a6a26"
+        },
+        {
+          "role": "earlier",
+          "commit": "687ec877871539dfe40b8d17c8d0d5ead2ec1d0a",
+          "path": "docs/gcdfo.ttl",
+          "sha256": "1b662255103f9b807a9be7fb2c0208cfee00979cc565259bb23802b349cc2802"
+        },
+        {
+          "role": "earlier",
+          "commit": "8dbc76e2ae3888bdc71598aff0697cd0e8895f66",
+          "path": "docs/releases/0.0.2/gcdfo.ttl",
+          "sha256": "892ce19349bab7bc0bc35555f5420a13d835790e0ec27b5aa610ca2e82d3942b"
+        },
+        {
+          "role": "earlier",
+          "commit": "8dbc76e2ae3888bdc71598aff0697cd0e8895f66",
+          "path": "docs/releases/0.0.999/gcdfo.ttl",
+          "sha256": "fff410f8c4068e19fdca218eaaf097a811381ebc9d04f7942884616f7d104fdd"
+        },
+        {
+          "role": "earlier",
+          "commit": "5377461e1de4b3ef4b63e197341d94a3eda33978",
+          "path": "docs/gcdfo.ttl",
+          "sha256": "5393dfcfc9a457fd27629d6223b431c8475fe54dbd5ed1c2a62d9e40ccd8d0a2"
+        }
+      ]
+    }
+  }
+}

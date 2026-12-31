@@ -1,16 +1,18 @@
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
 import shutil
+import stat
 import datetime as _dt
 import re
 import tempfile
 import unicodedata
 import urllib.parse
 import warnings
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Dict, Mapping, Optional, Sequence, Union
 
 try:
@@ -30,6 +32,7 @@ from .metadata import (
     infer_dataset_metadata_from_resources,
     infer_table_metadata_from_resources,
     is_review_placeholder,
+    is_text_like_field_name,
     normalize_codes,
     normalize_dataset_meta,
     normalize_dictionary,
@@ -57,7 +60,12 @@ from .resource_types import (
     typed_series,
     value_type_mismatch_record,
 )
-from .sdp_methods import _atomic_write_set, _descriptor_objects, _parse_descriptor
+from .sdp_methods import (
+    SdpExtensionError,
+    _atomic_write_set,
+    _descriptor_objects,
+    _parse_descriptor,
+)
 from .semantic_review_deprecation import deprecated_llm_entry_point
 from .sdp_schema import (
     SDP_PROFILE_URL as _SDP_PROFILE_URL,
@@ -179,11 +187,6 @@ def _meta_scalar_present(value) -> bool:
     if rendered is None:
         return False
     return bool(str(rendered).strip())
-
-
-def _csv_value(value):
-    cleaned = _clean(value)
-    return "" if cleaned is None else cleaned
 
 
 def _metadata_csv_bytes(df: pd.DataFrame) -> bytes:
@@ -695,7 +698,7 @@ def _check_package_write_dir(
 def _warn_pruning_recorded_decisions(target: Path, writes) -> None:
     """Say what ``prune=True`` is about to destroy, when it is a review record.
 
-    ``prune=True`` wipes the directory before installing the new bytes, and
+    ``prune=True`` deletes everything that this call does not write, and
     ``semantic_suggestions.csv`` is not among the files a rewrite produces
     unless semantics were seeded again. When it holds recorded review decisions,
     that wipe destroys the audit trail this package exists to keep -- silently,
@@ -779,69 +782,193 @@ def _commit_package_write(
     PARITY.md row 24) and the backup-detach rollback fix. A second transactional
     writer would be a second thing to keep hardened, and the two would drift.
 
-    **``prune=True`` is honestly weaker, and says so.** Prune wipes files this
-    writer does not own, which is exactly what makes the rollback guarantee
-    unavailable there: the wiped sidecars are not in the write set, so nothing
-    exists to restore them from. The wipe therefore runs as late as possible —
-    after every input-dependent computation and the full byte rendering have
-    succeeded — and the residual window is pure filesystem failure (disk full,
-    permissions revoked) between the wipe and the install. That difference is
-    deliberate: ``prune=True`` is an explicit request to delete everything this
-    call does not write.
+    Prune: ``_replace_dir_entries()``, which has the same guarantee.
     """
     managed_paths = list(managed_paths or [])
     # Containment before anything destructive: refuse to delete or replace
-    # through a symbolic link. The same guard the pre-#96 unlink ran, now also
-    # covering the prune wipe, which previously relied on the writer's earlier
-    # metadata-subset check alone.
+    # through a symbolic link.
     _assert_managed_paths_contained(target, managed_paths)
 
     if prune:
         _warn_pruning_recorded_decisions(target, writes)
-        for child in list(target.iterdir()):
-            if child.is_dir() and not child.is_symlink():
-                shutil.rmtree(child)
-            else:
-                child.unlink()
+        return _replace_dir_entries(target, writes)
 
+    _install(target, writes)
+    left = []
+    for candidate in managed_paths:
+        if candidate in writes:
+            continue
+        # A table that was at ``data/a.csv`` and is now written to
+        # ``data/A.csv`` is not stale where the file system takes the two
+        # for one file.
+        if candidate.exists() and any(
+            _same_file(target, path, candidate) for path in [*writes, *keep]
+        ):
+            continue
+        # No recursive removal: if a managed path ever resolves to a
+        # directory this is a no-op rather than a recursive wipe.
+        if candidate.is_symlink() or (candidate.exists() and candidate.is_file()):
+            try:
+                candidate.unlink()
+            except OSError:
+                left.append(candidate.relative_to(target).as_posix())
+    if left:
+        warnings.warn(
+            f"The package is written, but {'this old file' if len(left) == 1 else 'these old files'} "
+            f"could not be removed: {', '.join(left)}.",
+            UserWarning,
+            stacklevel=3,
+        )
+
+    return target
+
+
+def _install(root: Path, writes: "Mapping[Path, bytes]") -> None:
     # ``metadata/`` and ``data/`` unconditionally, matching what the writer
     # body created before this step existed: a package with every resource
     # skipped still gets an empty ``data/``.
-    for directory in [target / "metadata", target / "data"] + [
+    for directory in [root / "metadata", root / "data"] + [
         path.parent for path in writes
     ]:
         directory.mkdir(parents=True, exist_ok=True)
 
     _atomic_write_set({str(path): payload for path, payload in writes.items()})
 
-    if not prune:
-        left = []
-        for candidate in managed_paths:
-            if candidate in writes:
-                continue
-            # A table that was at ``data/a.csv`` and is now written to
-            # ``data/A.csv`` is not stale where the file system takes the two
-            # for one file.
-            if candidate.exists() and any(
-                _same_file(target, path, candidate) for path in [*writes, *keep]
-            ):
-                continue
-            # No recursive removal: if a managed path ever resolves to a
-            # directory this is a no-op rather than a recursive wipe.
-            if candidate.is_symlink() or (candidate.exists() and candidate.is_file()):
-                try:
-                    candidate.unlink()
-                except OSError:
-                    left.append(candidate.relative_to(target).as_posix())
-        if left:
-            warnings.warn(
-                f"The package is written, but {'this old file' if len(left) == 1 else 'these old files'} "
-                f"could not be removed: {', '.join(left)}.",
-                UserWarning,
-                stacklevel=3,
-            )
 
+def _replace_dir_entries(target: Path, writes: "Mapping[Path, bytes]") -> Path:
+    """Put ``writes`` in the place of everything in the folder ``target``.
+
+    Mirrors ``.ms_replace_dir_entries()`` (hub item B-496). The new package is first
+    written to a folder of its own, where a full disk, or a path that this disk
+    cannot hold, changes nothing. Then each old entry moves out, and each new one
+    moves in. Those are renames, and a failure moves them all back. Nothing is
+    deleted before the new package is in place.
+    """
+
+    def move(entry: str, source: Path, to: Path) -> None:
+        try:
+            _move_entry(entry, source, to)
+        except OSError as error:
+            # An old entry that another program has deleted since is no failure.
+            if source != target or entry in os.listdir(source):
+                raise SdpExtensionError(
+                    f"Could not move {entry}, so prune=True deleted nothing: {error}. Close "
+                    "the programs that use it and make sure that you can change it, or write "
+                    "the package to a new folder."
+                ) from error
+
+    @contextlib.contextmanager
+    def staging():
+        try:
+            yield
+        except (OSError, SdpExtensionError) as error:
+            raise SdpExtensionError(
+                f"The new files could not be written, so prune=True deleted nothing: {error}"
+            ) from error
+
+    names = {path.relative_to(target): data for path, data in writes.items()}
+    # The working folder of Python can be in the package, and then it moves too.
+    target = target.resolve()
+    before = os.listdir(target)
+    with staging():
+        work = Path(tempfile.mkdtemp(prefix=".sdp-prune-", dir=target))
+    new, old = work / "new", work / "old"
+    staged: list[str] = []
+    done = False
+    try:
+        with staging():
+            new.mkdir()
+            old.mkdir()
+            _install(new, {new / name: data for name, data in names.items()})
+        staged = os.listdir(new)
+        for entry in before:
+            move(entry, target, old)
+        for entry in staged:
+            move(entry, new, target)
+        done = True
+    finally:
+        if not done and old.is_dir():
+            # The new entries first, because the old ones have the same names.
+            for entry in set(staged) - set(os.listdir(new)):
+                with contextlib.suppress(OSError):
+                    _move_entry(entry, target, new)
+            for entry in os.listdir(old):
+                with contextlib.suppress(OSError):
+                    _move_entry(entry, old, target)
+        if done or not old.is_dir() or not os.listdir(old):
+            _delete_folder(work)
+            if work.exists():
+                warnings.warn(
+                    f"Could not delete the folder {work}. The package does not need it.",
+                    UserWarning,
+                    stacklevel=4,
+                )
+        else:
+            warnings.warn(
+                "Not every file of the old package could be moved back. The others are in "
+                f"{old}.",
+                UserWarning,
+                stacklevel=4,
+            )
     return target
+
+
+def _move_entry(entry: str, source: Path, to: Path) -> None:
+    os.replace(source / entry, to / entry)
+
+
+def _delete_folder(folder: Path) -> None:
+    """Delete ``folder`` with everything in it, read-only folders too.
+
+    Mirrors ``.ms_delete_folder()``. What a link points to can be outside the
+    package, so its mode stays.
+    """
+    shutil.rmtree(folder, ignore_errors=True)
+    if not folder.exists():
+        return
+    for parent, folders, files in os.walk(folder):
+        # A file that is read-only stops the deletion on Windows only. Elsewhere its
+        # mode can belong to a hard link outside the package.
+        for name in folders + (files if os.name == "nt" else []):
+            path = os.path.join(parent, name)
+            if not os.path.islink(path):
+                with contextlib.suppress(OSError):
+                    os.chmod(path, stat.S_IRWXU)
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+def _spell_folders(target: Path, file_names, on_disk: bool = True) -> list[str]:
+    """``file_names`` with the name that each folder has on disk.
+
+    Mirrors ``.ms_spell_folders()`` (hub item B-496). A folder that is not there yet
+    gets the name it has in an earlier one of ``file_names``. This matters only where
+    the file system takes the two names for one folder: with another name in
+    ``tables.csv``, a copy of the package cannot be read on Linux. ``data`` stays,
+    because the writer and the readers use that name.
+    """
+    seen: list[str] = []
+    spelled = []
+    for file_name in file_names:
+        parts = file_name.split("/")
+        for end, part in enumerate(parts[:-1]):
+            folder = "/".join(parts[: end + 1])
+            if part in ("", ".") or PurePosixPath(folder).as_posix() == "data":
+                continue
+            parent = target.joinpath(*parts[:end])
+            there = os.listdir(parent) if on_disk and parent.is_dir() else []
+            if part in there:
+                continue
+            known = ["/".join([*parts[:end], name]) for name in there] + seen
+            match = next(
+                (name for name in known if _same_file(target, target / name, target / folder)),
+                None,
+            )
+            if match is None:
+                seen.append(folder)
+            else:
+                parts[end] = match.split("/")[-1]
+        spelled.append("/".join(parts))
+    return spelled
 
 
 def _same_file(target: Path, first: Path, second: Path) -> bool:
@@ -905,12 +1032,7 @@ def _is_semantic_code_candidate(column_name: str, series: pd.Series) -> bool:
         or isinstance(series.dtype, pd.CategoricalDtype)
     ):
         return False
-    if re.search(
-        r"comment|note|remark|description|details?|memo|narrative|summary|"
-        r"reason|explanation|text",
-        str(column_name),
-        flags=re.I,
-    ):
+    if is_text_like_field_name(column_name):
         return False
     values = series.dropna().astype(str).str.strip()
     values = values[values != ""]
@@ -1490,7 +1612,7 @@ def write_salmon_datapackage(
     holding the ``.sdp-package`` ownership sentinel, which metasalmon writes
     too, or its SDP metadata. An older ``.metasalmonpy-package`` sentinel on
     its own is not recognised, and a rewrite leaves one where it is unless
-    ``prune=True`` empties the directory.
+    ``prune=True`` deletes it.
 
     The new ``datapackage.json`` still declares the observation structures under
     ``metadata/structure/``, and keeps the top-level keys you added to the old one
@@ -1499,8 +1621,14 @@ def write_salmon_datapackage(
     warning. So is a ``resources`` entry you added that is not a table, because
     the SDP profile accepts only tables there.
 
-    ``prune=True`` restores the previous behaviour, deleting every entry in the
-    directory first. It requires ``overwrite=True``.
+    ``prune=True`` deletes every entry in the directory that this call does not
+    write, after the new package is in place. It requires ``overwrite=True``.
+
+    macOS and Windows take ``data/Sub`` and ``data/sub`` for one folder. There a
+    folder under ``data/`` keeps the name that it has on disk, and ``tables.csv``
+    gets that name, with a message, so that the package can also be read on Linux.
+    With ``prune=True`` no old folder stays, so the first table in ``resources``
+    with the folder gives its name.
 
     **``overwrite`` is about destroying something, so an empty directory does
     not need it.** An existing directory with nothing in it is written into
@@ -1521,15 +1649,11 @@ def write_salmon_datapackage(
     exception in between destroyed the package (hub backlog #96's ordering
     half; metasalmon PR #77).
 
-    ``prune=True`` is the one honest exception, and it is narrower rather than
-    absent. The wipe removes files this writer does not own, so those sidecars
-    are not in the write set and nothing can restore them. The wipe now runs as
-    late as possible — after every input-dependent computation and the full
-    byte rendering have succeeded, so an input-triggered abort still leaves
-    everything intact — but a *pure filesystem* failure (disk full, permissions
-    revoked) between the wipe and the install remains unrecoverable. That is
-    deliberate: ``prune=True`` is an explicit request to delete everything this
-    call does not write.
+    ``prune=True`` keeps this guarantee, because it deletes the old files only when
+    the new package is in place. If Python itself is killed while it swaps the two,
+    the old files are in the folder ``old``, inside a folder of the package whose name
+    starts with ``.sdp-prune-``. An interrupt during the deletion at the end leaves
+    that folder too, and the package does not need it.
     """
     if format != "csv":
         raise ValueError("Only CSV format is supported. Use format='csv'.")
@@ -1587,11 +1711,12 @@ def write_salmon_datapackage(
         + [target / name for name in METADATA_CSV_NAMES]
         + [target / "datapackage.json", target / PACKAGE_SENTINEL],
     )
-    resolved_file_names = [
-        table_meta.loc[table_meta["table_id"] == name, "file_name"].iloc[0]
+    given_names = {
+        name: table_meta.loc[table_meta["table_id"] == name, "file_name"].iloc[0]
         for name in resources
         if (table_meta["table_id"] == name).any()
-    ]
+    }
+    resolved_file_names = list(given_names.values())
     managed_paths = _package_managed_paths(target, resolved_file_names)
     previous_tables = _previous_tables(target)
     previous = list(dict.fromkeys(name for _, name in previous_tables))
@@ -1641,7 +1766,17 @@ def write_salmon_datapackage(
                 kept_rows.append(row)
         elif table_id not in listed_ids:
             empty_tables.append(table_id)
-    table_meta["file_name"] = file_names
+
+    # The folders as they are on disk (B-496). ``prune=True`` leaves none of them. First
+    # the tables with data, whose folders this call makes, then the others.
+    given = resolved_file_names + [
+        name
+        for name, has in zip(file_names, has_data)
+        if not has and isinstance(name, str) and _named_paths([""], [name])
+    ]
+    spelled = dict(zip(given, _spell_folders(target, given, on_disk=not prune)))
+    resolved_file_names = [spelled[name] for name in resolved_file_names]
+    table_meta["file_name"] = file_names.map(lambda name: spelled.get(name, name))
 
     orphaned = [
         name
@@ -1710,16 +1845,17 @@ def write_salmon_datapackage(
         first = written_by.setdefault(first_path, resource_name)
         writes.setdefault(file_path, data)
         if writes[first_path] != data:
-            # As text: on Windows two paths that differ only in case are equal.
-            first_name = first_path.relative_to(target).as_posix()
-            second_name = file_path.relative_to(target).as_posix()
+            # As text: on Windows two paths that differ only in case are equal. As the
+            # caller gave them: here the two have one spelling of a folder.
+            first_name = PurePosixPath(given_names[first]).as_posix()
+            second_name = PurePosixPath(given_names[resource_name]).as_posix()
             one_file = "" if first_name == second_name else (
                 f"This file system takes {first_name} and {second_name} for one file, or "
                 f"the writer could not test that in {target}. "
             )
             raise ValueError(
                 f"Tables {first!r} and {resource_name!r} would both be written to "
-                f"{file_name}, so the data of one would be lost. {one_file}The writer puts a "
+                f"{second_name}, so the data of one would be lost. {one_file}The writer puts a "
                 "file_name outside data/ into data/ without its folder. Give each "
                 "table its own file_name under data/, such as data/2019/sites.csv. "
                 "No file was changed."
@@ -1874,13 +2010,16 @@ def write_salmon_datapackage(
     # The single destructive step: everything above this line is pure
     # computation over the caller's inputs, everything below it is filesystem
     # installation of already-final bytes.
-    _commit_package_write(
+    installed = _commit_package_write(
         target,
         writes,
         managed_paths=managed_paths,
         keep=[path for _, path in keep],
         prune=prune,
     )
+    # A relative path from a folder that ``prune`` has deleted leads nowhere.
+    if not target.is_dir():
+        target = installed
 
     # Reported only once the replacement is actually installed: before the fix
     # this warned about deletions the caller might never receive a package for.
@@ -1893,6 +2032,14 @@ def write_salmon_datapackage(
             UserWarning,
             stacklevel=2,
         )
+    for given, name in spelled.items():
+        if given != name:
+            print(
+                f"This file system takes {given} and {name} for one file, so tables.csv has "
+                f"{name}, as the folder is spelled on disk. To use another name, give it in the "
+                "file_name of every table in the folder, and rename the folder if it is there "
+                "already."
+            )
     for table_id, file_name in kept:
         print(f"This call has no data for table {table_id!r}, so {file_name} stays as before.")
 
@@ -2929,9 +3076,24 @@ def create_sdp(
     ``overwrite=True`` replaces only directories recognized as owned package
     directories, and since the 0.2.0 rung it replaces only the files the writer
     owns within them: reviewed sidecars in an existing package survive a
-    rewrite. Pass ``prune=True`` (which requires ``overwrite=True``) for the
-    previous delete-everything behaviour. See
+    rewrite. Pass ``prune=True`` (which requires ``overwrite=True``) to delete
+    everything else, after the new package is in place. See
     :func:`write_salmon_datapackage`.
+
+    The temporal coverage written to ``metadata/dataset.csv``
+    (``temporal_start`` and ``temporal_end``) is inferred from the columns
+    whose name suggests a date or a time, leaving out administrative dates
+    such as ``process_date``. A date or datetime column contributes its dates.
+    A text column contributes the values spelled ``2001-05-06``,
+    ``05/06/2001`` (month first), ``2001/05/06``, ``06-May-2001`` or
+    ``06-May-01``, with or without a time after the date; a day-first
+    ``25/12/2001`` is not read, because ``03/04/2001`` could not be told from a
+    month-first date. A table with no date to read falls back on its year
+    columns: 1 January of the earliest year to 31 December of the latest. A
+    year column has a name that says year (``year``, ``brood_year``,
+    ``RETURN_YR``), values that are all whole numbers from 1800 to 2500, and
+    the role ``temporal``. Any other column of numbers contributes nothing.
+    Correct the two fields with :func:`set_sdp_dataset`.
 
     Returns
     -------
@@ -4274,9 +4436,9 @@ def validate_salmon_datapackage(
     shapes in the six dictionary semantic fields and table ``*_iri`` fields,
     ``REVIEW:`` markers,
     unresolved ``MISSING ...:`` placeholders, blank schema-required metadata
-    fields and blank table ``observation_unit_iri`` values (a column a metadata
-    file does not have counts as blank in every row); in the default mode those
-    are reported as warnings.
+    fields, blank table ``observation_unit_iri`` values (a column a metadata
+    file does not have counts as blank in every row) and an ``smn`` or ``gcdfo``
+    IRI that names no term; in the default mode those are reported as warnings.
 
     Mirrors ``validate_salmon_datapackage()`` in metasalmon: every structural
     finding is collected into one typed issue frame (eight ``issue_type``
@@ -4310,6 +4472,48 @@ def validate_salmon_datapackage(
     a method, is an error: nothing reads it there. ``migrate_sdp_methods()`` moves
     it.
 
+    **Terms that smn and gcdfo do not have.** ``https://w3id.org/smn/<name>`` and
+    ``https://w3id.org/gcdfo/salmon#<name>`` answer for any name, so an address
+    that answers does not show that a term exists. Validation therefore compares
+    every selected semantic IRI of the package with a list of the terms of the two
+    vocabularies that metasalmonpy ships, and makes no request to do it. The IRIs
+    are the ones :func:`verify_sdp_semantic_iris` requests: the ``*_iri`` fields of
+    the metadata CSVs, the accepted rows of the reviewed-selections ledger and the
+    IRIs of the reviewed SSSOM mapping sets.
+
+    An ``smn`` or ``gcdfo`` IRI that names no term in the list is a warning, and an
+    error under ``require_iris=True``. The message names the cell, the IRI and the
+    version of the vocabulary that the list was built from. Another spelling of a
+    real term is treated the same, such as ``http://`` for ``https://``, another
+    letter case, ``gcdfo#ConservationUnit`` for ``gcdfo/salmon#ConservationUnit``
+    or the CURIE ``smn:Stock``, and its message gives the exact IRI to write. A term
+    that its vocabulary has deprecated or removed is a warning in both modes,
+    because it was a term when the package was written.
+
+    The fields that a published vocabulary decides (above) are the exception: a
+    table's ``method_iri``, the ``term_iri`` of a code in a ``sosa:usedProcedure``
+    column, and a ``protocol_iri`` or a ``statistical_modifier_iri`` in either
+    vocabulary. An IRI there that the vocabulary, when it can be read, does not
+    declare is an error in both modes, whether the term is invented or retired.
+    That message ends with what the list says: the version of the list, that the
+    term is retired, or the exact IRI to write.
+
+    Not compared: the address of an ontology itself, of a version of it (three
+    numbers, such as ``https://w3id.org/smn/0.0.5``) or of a path below its
+    namespace (such as ``https://w3id.org/smn/modules/01-entity-systematics``), and
+    a CURIE in an SSSOM mapping set. The reviewed-selections ledger and
+    ``metadata/semantic_vocabulary.csv`` are not compared when they cannot be read,
+    and a warning says so. A ledger also cannot be read where the package has an EML
+    mapping sidecar, which can name the ledger, and PyYAML is not installed: install
+    ``metasalmonpy[eml]``.
+
+    The list is a snapshot. ``data/shared-vocabulary-terms.json`` in the installed
+    package names the version of each vocabulary, the files it was built from and
+    their SHA-256 values. A term that a vocabulary gains later is refused until
+    metasalmonpy ships a new list. :func:`find_terms` reads both vocabularies as
+    they are published on the day, so it can offer such a term before the list has
+    it.
+
     **Editing the metadata CSVs by hand.** ``datapackage.json`` repeats part of
     the CSV metadata. When the two disagree, validation warns, and
     ``require_iris=True`` refuses the package. The CSVs are canonical: read the
@@ -4324,6 +4528,7 @@ def validate_salmon_datapackage(
         _rule_hint_lines,
         _rule_id_lines,
     )
+    from .shared_vocabulary_terms import _shared_term_findings
     from .vocabulary_graph import _VocabularyReader
 
     target = Path(path)
@@ -4422,7 +4627,21 @@ def validate_salmon_datapackage(
     malformed = [one for one in rule_findings if one["outcome"] == "malformed"]
     rule_findings = [one for one in rule_findings if one["outcome"] != "malformed"]
     placement_issues = [one["message"] for one in malformed]
-    appended_semantic_issues = metadata_review_issues + placement_issues
+    # An smn or gcdfo IRI that names no term (hub item B-462). The term list that
+    # ships with the package answers, so this makes no request. It is reported
+    # with the semantic issues in every mode, as a REVIEW: marker is, and strict
+    # validation refuses it. A retired term is reported and not refused HERE. In a
+    # field that a rule above holds to the published vocabulary (a method, a
+    # protocol, a statistical modifier, the code of a procedure column), a term
+    # that the vocabulary no longer declares is already in ``rule_findings`` as
+    # absent, refused in every mode, with what the list says at the end of its
+    # message; ``_shared_term_findings()`` does not report that cell again.
+    term_findings = _shared_term_findings(target, package, rule_findings)
+    appended_semantic_issues = (
+        metadata_review_issues
+        + placement_issues
+        + [one["message"] for one in term_findings]
+    )
     if appended_semantic_issues:
         issue_frame = pd.DataFrame({"message": appended_semantic_issues})
         existing = semantic_validation.get("issues")
@@ -4451,6 +4670,9 @@ def validate_salmon_datapackage(
         )
         refused = [one for one in rule_findings if one["level"] != "warning"]
         final_review_issues += [one["message"] for one in refused]
+        final_review_issues += [
+            one["message"] for one in term_findings if one["level"] == "strict"
+        ]
     _report_sdp_rule_findings(rule_findings, require_iris)
     if require_iris:
         if final_review_issues:
@@ -4465,8 +4687,8 @@ def validate_salmon_datapackage(
             lines.append(
                 "Resolve placeholder metadata, blank schema-required fields, "
                 "blank table observation-unit IRIs, malformed metadata IRIs, any "
-                "REVIEW-prefixed IRIs, and every SDP rule finding before strict "
-                "validation."
+                "REVIEW-prefixed IRIs, every smn or gcdfo IRI that names no term, "
+                "and every SDP rule finding before strict validation."
             )
             if total > len(preview):
                 remaining = total - len(preview)

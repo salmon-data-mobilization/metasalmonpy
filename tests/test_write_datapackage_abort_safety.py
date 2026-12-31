@@ -164,11 +164,10 @@ def test_abort_while_rendering_a_data_resource_leaves_the_package_byte_intact(
 
 def test_prune_abort_leaves_the_package_and_its_sidecars_intact(tmp_path, monkeypatch):
     # ``prune=True`` accepted more deletion, not *earlier* deletion: the caller
-    # asked to replace everything with a successfully written package. The wipe
+    # asked to replace everything with a successfully written package. The deletion
     # must therefore run only after every input-dependent computation and the
-    # full byte rendering have succeeded. (The residual prune window — pure
-    # filesystem failure between the wipe and the install — is documented at
-    # ``_commit_package_write()`` and in the writer's own docstring.)
+    # full byte rendering have succeeded. (A failure of the file system during the
+    # install is tested in ``test_sdp_rule_dispatch.py``, under B-496.)
     target = tmp_path / "pkg"
     fixture = _fixture()
     _write(target, fixture)

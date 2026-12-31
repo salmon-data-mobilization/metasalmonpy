@@ -1,0 +1,7 @@
+# The package refuses a terms file whose SHA-256 is not the one in its manifest
+# (shared_vocabulary_terms.py, hub item B-462). So git must never rewrite the
+# line endings of these two files on checkout, as it does on Windows when
+# core.autocrlf is set. metasalmon ships the same bytes (B-461).
+# Retires when the package stops shipping the files.
+data/shared-vocabulary-terms.csv -text
+data/shared-vocabulary-terms.json -text

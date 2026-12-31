@@ -2225,14 +2225,6 @@ def _anchored_context_text(target, dictionary_row: dict, context) -> list[str]:
     return selected
 
 
-def _evidence_text(target, dictionary, context=None) -> str:
-    """The bundle validator evidence for a target whose dictionary row is
-    looked up in ``dictionary``."""
-    return _bundle_validator_evidence(
-        target, _dictionary_row(target, dictionary), context
-    )
-
-
 def _bundle_validator_evidence(target, dictionary_row: dict, context=None) -> str:
     """``.ms_semantic_bundle_validator_evidence()``: the target's query context
     and labels, the dictionary row's name, labels and unit, and the anchored

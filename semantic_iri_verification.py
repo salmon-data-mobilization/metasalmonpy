@@ -11,20 +11,30 @@ The pending R verifier has the same obligation; no conditional shim is added.
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 from importlib import import_module
 import re
 import subprocess
 import sys
 import time
+import warnings
 from pathlib import Path
-from typing import Callable, Mapping, Optional, Union
+from typing import Callable, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union
 
 import pandas as pd
 import requests
 
 from .atomic_io import atomic_write
-from .package_io import _metadata_path, _read_metadata_csv, read_salmon_datapackage
+from .metadata import READR_TRIM_CHARS, read_sdp_csv
+from .package_io import (
+    _metadata_path,
+    _package_metadata_frames,
+    _read_metadata_csv,
+    _validation_row_context,
+    read_salmon_datapackage,
+)
 from .sdp_methods import (
     _assert_safe_directory,
     _assert_safe_file,
@@ -39,12 +49,13 @@ _DEFAULT_REPORT = "reproducibility/provenance/semantic-iri-dereference.csv"
 # Bundled metadata schemas declare these owner-specific fields as scalar IRIs.
 # constraint_iri owns semicolon lists; ambiguous extension fields keep their
 # existing handling. Do not infer a new representation from an _iri suffix.
-_SCALAR_FIELDS = {
-    "dataset": ("protocol_iri",),
-    "tables": ("observation_unit_iri", "protocol_iri", "method_iri"),
-    "dictionary": ("unit_iri", "term_iri", "property_iri", "entity_iri",
-                   "statistical_modifier_iri"),
-    "codes": ("term_iri", "vocabulary_iri"),
+# review_metadata() reads this too, so it splits a cell as the validator does.
+_SCALAR_IRI_FIELDS = {
+    "dataset.csv": ("protocol_iri",),
+    "tables.csv": ("observation_unit_iri", "protocol_iri", "method_iri"),
+    "column_dictionary.csv": ("unit_iri", "term_iri", "property_iri", "entity_iri",
+                              "statistical_modifier_iri"),
+    "codes.csv": ("term_iri", "vocabulary_iri"),
 }
 # These already-read extension files also own scalar IRIs. The first retains
 # the frozen SDP-0.2 legacy registry contract; this does not restore that table
@@ -151,49 +162,140 @@ _TRANSIENT_MESSAGE = re.compile(
 )
 
 
-def _values(values, separator=";"):
-    for value in values:
-        if pd.isna(value):
-            continue
-        parts = [str(value)] if separator is None else str(value).split(separator)
-        for part in parts:
-            part = part.strip()
-            if re.match(r"^https?://", part, re.IGNORECASE):
-                yield part
+# ---------------------------------------------------------------------------
+# Which IRIs a package selects, and the cell that holds each
+# ---------------------------------------------------------------------------
+#
+# Two checks ask about the selected semantic IRIs of a package:
+# ``verify_sdp_semantic_iris()`` requests each one, and
+# ``validate_salmon_datapackage()`` asks the shipped term list about each one
+# (``shared_vocabulary_terms.py``, hub item B-462). Both read the four
+# collectors below, so they cannot disagree about which IRIs a package selects.
 
 
-def _from_rows(rows, fields=None, separator=";", scalar_fields=()):
+class _IriCell(NamedTuple):
+    """One IRI of a package's metadata, and where it is.
+
+    ``iri`` is trimmed. It is not only HTTP(S): a CURIE or other text in an IRI
+    field is a cell too, and each check keeps what it judges. ``row`` is the
+    position in the file, counted from zero before any row is left out.
+
+    ``named`` gives a row the name that validation messages use: the file, the
+    row and the values that identify it. It is a function, because a collector
+    reads only the IRI columns, and only a cell that a finding reports needs a
+    name.
+    """
+
+    iri: str
+    field: str
+    row: int
+    named: Callable[[int], str]
+
+
+_ROW_ID_FIELDS = ("table_id", "column_name", "code_value")
+
+
+def _cell_iris(value, separator: Optional[str] = ";") -> List[str]:
+    """The values of one IRI cell, trimmed: a list, or one where ``separator`` is ``None``."""
+    if pd.isna(value):
+        return []
+    parts = [str(value)] if separator is None else str(value).split(separator)
+    return [part for part in (one.strip(READR_TRIM_CHARS) for one in parts) if part]
+
+
+def _iri_cells(
+    rows: Optional[pd.DataFrame],
+    source: str,
+    fields: Optional[Sequence[str]] = None,
+    separator: Optional[str] = ";",
+    scalar_fields: Sequence[str] = (),
+    id_fields: Sequence[str] = _ROW_ID_FIELDS,
+    keep: Optional[Sequence[bool]] = None,
+) -> List[_IriCell]:
+    """The IRIs in ``fields`` of ``rows``, by default every ``*_iri`` column.
+
+    A field holds a ``separator``-separated list, unless it is one of
+    ``scalar_fields`` or ``separator`` is ``None``. ``source`` is the name that a
+    message gives the file. A row where ``keep`` is false is left out, and it is
+    still counted.
+    """
     if rows is None or rows.empty:
         return []
     if fields is None:
-        fields = [name for name in rows.columns if name.endswith("_iri")]
-    return [iri for name in fields if name in rows.columns
-            for iri in _values(rows[name], None if name in scalar_fields else separator)]
+        fields = [name for name in rows.columns if str(name).endswith("_iri")]
+
+    def named(row: int) -> str:
+        return f"{source} {_validation_row_context(rows, row, id_fields)}"
+
+    cells = []
+    for field in fields:
+        if field not in rows.columns:
+            continue
+        split = None if field in scalar_fields else separator
+        for row, value in enumerate(rows[field]):
+            if keep is None or keep[row]:
+                cells.extend(_IriCell(iri, field, row, named) for iri in _cell_iris(value, split))
+    return cells
 
 
-def _from_csv(path, fields=None, accepted_only=False, scalar_fields=()):
-    if not path.exists():
-        return []
-    rows = _read_metadata_csv(path)
-    if accepted_only:
-        if not {"decision", "iri"} <= set(rows.columns):
-            raise ValueError(f"Reviewed semantic selections need decision and iri in {path}.")
-        rows = rows[rows.decision == "accepted"]
-        fields = ["iri"]
-    # Ledger/vocabulary iri is already scalar; canonical owners pass their
-    # explicit schema-backed slots. Unknown fields keep their original behavior.
-    return _from_rows(rows, fields, separator=None if fields == ["iri"] else ";",
-                      scalar_fields=scalar_fields)
+def _iri_cells_of_csv(path: Path, source: str, **options) -> List[_IriCell]:
+    """The IRIs of one CSV file, or none where the package does not have it."""
+    return _iri_cells(_read_metadata_csv(path), source, **options) if path.exists() else []
 
 
-def _review_ledger_paths(root):
-    """An explicit reviewed sidecar owns one ledger; unqualified inputs retain fallback."""
+def _read_review_csv(path: Path) -> pd.DataFrame:
+    """The reviewed-selections ledger or ``metadata/semantic_vocabulary.csv``.
+
+    Nothing else in validation reads these two files. In every other metadata file, a
+    row that is out of place breaks a check that owns the file. Here a row that the
+    reader moves, or a file that it stops on, takes an invented IRI through strict
+    validation. So this reads each row that ``readr`` reads (PARITY.md row 69):
+
+    * **A row with more fields than the header stays in its columns.** Where the first
+      row is such a row, pandas takes the first column for an index and moves every
+      value one column left; ``index_col=False`` prevents that. It stops at such a row
+      further down, unless ``usecols`` is given. The extra fields are not read, and a
+      warning names the line, because the comma may stand before the IRI and move it.
+    * **A byte that is not UTF-8 stops the read only in the ``iri`` column**, or where
+      there is no such column. A reason or a label can hold one: a spreadsheet can save
+      a CSV as Windows-1252.
+    """
+    rows = read_sdp_csv(path, index_col=False, usecols=lambda name: True,
+                        encoding_errors="replace")
+    if "iri" not in rows.columns or any("\ufffd" in str(iri) for iri in rows["iri"]):
+        path.read_text(encoding="utf-8")  # Raises where the file is not UTF-8.
+    text = path.read_text(encoding="utf-8-sig", errors="replace").replace("\0", "")
+    table = csv.reader(io.StringIO(text, newline=""), skipinitialspace=True)
+    lengths = [(table.line_num, len(row)) for row in table if row]
+    long = [str(line) for line, length in lengths if length > lengths[0][1]]
+    if long:
+        warnings.warn(
+            f"{path} has more fields than its header in line{'s' if len(long) > 1 else ''} "
+            f"{', '.join(long[:5])}{', ...' if len(long) > 5 else ''}. The extra fields were not "
+            "read. Put a value that holds a comma in double quotes.",
+            UserWarning,
+            stacklevel=2,
+        )
+    return rows
+
+
+def _is_http_iri(iri: str) -> bool:
+    return re.match(r"^https?://", iri, re.IGNORECASE) is not None
+
+
+_LEDGER_NAMES = ("reviewed_semantic_selections.csv",
+                 "reproducibility/reviewed_semantic_selections.csv")
+
+
+def _review_ledgers(root) -> List[Tuple[str, Path]]:
+    """Each ledger to read, as its name in the package and its path.
+
+    An explicit reviewed sidecar owns one ledger; unqualified inputs retain fallback.
+    """
     from .eml import SUPPORTED_REVIEW_PATHS, _read_mapping_yaml, _resource_path, _scalar
     from .semantic_closure import _first_unsupported_sidecar_tag, _mapping_file
 
-    fallback = tuple(root / relative for relative in (
-        "reviewed_semantic_selections.csv",
-        "reproducibility/reviewed_semantic_selections.csv"))
+    fallback = [(name, root / name) for name in _LEDGER_NAMES]
     # Reuse the closure sidecar's containment/link check and native EML parser.
     # This selects references; EML's later hash/target gates remain independent.
     mapping_file = _mapping_file(root)
@@ -204,6 +306,12 @@ def _review_ledger_paths(root):
     except ModuleNotFoundError as error:
         if error.name != "yaml":
             raise
+        # PyYAML is needed to choose between ledgers, and to report a ledger that the
+        # sidecar names and the package does not have. Both ledger names end with the
+        # text looked for here. With neither, there is no ledger to read.
+        source = Path(mapping_file).read_text(encoding="utf-8", errors="replace")
+        if _LEDGER_NAMES[0] not in source and not any(path.exists() for _, path in fallback):
+            return fallback
         raise ImportError(
             "Reading a mapped semantic-review ledger requires optional PyYAML. "
             "Install metasalmonpy[eml]; packages without a sidecar and injected "
@@ -236,53 +344,106 @@ def _review_ledger_paths(root):
     if selected not in SUPPORTED_REVIEW_PATHS:
         return fallback
     # Missing or escaped selected ledgers cannot silently become another ledger.
-    return (Path(_resource_path(root, selected)),)
+    return [(selected, Path(_resource_path(root, selected)))]
 
 
-def _selected_iris(root):
-    files = {"dataset": "dataset.csv", "tables": "tables.csv",
-             "dictionary": "column_dictionary.csv", "codes": "codes.csv"}
-    paths = {owner: _metadata_path(root, name) for owner, name in files.items()}
-    if all(paths[owner].exists() for owner in ("dataset", "tables", "dictionary")):
-        iris = [iri for owner, path in paths.items()
-                for iri in _from_csv(path, scalar_fields=_SCALAR_FIELDS[owner])]
+def _metadata_iri_cells(root: Path, package: Optional[dict] = None) -> List[_IriCell]:
+    """The IRIs of the metadata that a package's author writes.
+
+    These are the four canonical files and the extension files. ``package`` is
+    the package as ``read_salmon_datapackage()`` returned it, when the caller has
+    read it. Only a package that has no metadata CSVs needs it.
+    """
+    # The source names and the identifying fields are those of the other
+    # validation messages, so one cell is named one way.
+    paths = {name: _metadata_path(root, name) for name in _SCALAR_IRI_FIELDS}
+    if all(paths[name].exists() for name in ("dataset.csv", "tables.csv", "column_dictionary.csv")):
+        frames = _package_metadata_frames({})
+        cells = [cell for name, path in paths.items() for cell in _iri_cells_of_csv(
+            path, frames[name]["source"], scalar_fields=_SCALAR_IRI_FIELDS[name],
+            id_fields=frames[name]["id_fields"])]
     elif (root / "datapackage.json").exists():
-        package = read_salmon_datapackage(str(root))
-        iris = [iri for owner in _SCALAR_FIELDS
-                for iri in _from_rows(package.get(owner), scalar_fields=_SCALAR_FIELDS[owner])]
+        frames = _package_metadata_frames(
+            read_salmon_datapackage(str(root)) if package is None else package)
+        cells = [cell for name, scalar_fields in _SCALAR_IRI_FIELDS.items() for cell in _iri_cells(
+            frames[name]["frame"], frames[name]["source"], scalar_fields=scalar_fields,
+            id_fields=frames[name]["id_fields"])]
     else:
         raise ValueError("An SDP needs complete canonical metadata CSVs or datapackage.json "
                          "for semantic IRI verification.")
-
     # Retires when the SDP profile exposes one authoritative selected-slot inventory.
-    for relative in ("metadata/methods.csv",
-                     "metadata/semantic/measurement-decompositions.csv",
-                     "metadata/structure/observation_components.csv"):
-        iris.extend(_from_csv(root / relative,
-                              scalar_fields=_EXTENSION_SCALAR_FIELDS[relative]))
-    iris.extend(_from_csv(root / "metadata/semantic_vocabulary.csv", fields=["iri"]))
-    for review_path in _review_ledger_paths(root):
-        iris.extend(_from_csv(review_path, accepted_only=True))
+    for relative, scalar_fields in _EXTENSION_SCALAR_FIELDS.items():
+        cells.extend(_iri_cells_of_csv(root / relative, relative, scalar_fields=scalar_fields))
+    return cells
 
+
+def _vocabulary_iri_cells(root: Path) -> List[_IriCell]:
+    """The IRIs of the reviewed vocabulary evidence, ``metadata/semantic_vocabulary.csv``.
+
+    A collector of its own, because nothing else in validation reads the file: the
+    validator reports one that cannot be read and goes on, where the dereference
+    report stops.
+    """
+    relative = "metadata/semantic_vocabulary.csv"
+    path = root / relative
+    if not path.exists():
+        return []
+    return _iri_cells(_read_review_csv(path), relative, fields=["iri"], separator=None)
+
+
+def _ledger_iri_cells(root: Path) -> List[_IriCell]:
+    """The IRIs of the accepted rows of the reviewed-selections ledger."""
+    cells = []
+    for name, path in _review_ledgers(root):
+        if not path.exists():
+            continue
+        rows = _read_review_csv(path)
+        if not {"decision", "iri"} <= set(rows.columns):
+            raise ValueError(f"Reviewed semantic selections need decision and iri in {path}.")
+        cells.extend(_iri_cells(rows, name, fields=["iri"], separator=None,
+                                keep=(rows["decision"] == "accepted").tolist()))
+    return cells
+
+
+def _sssom_iri_cells(root: Path, validate: bool = True) -> List[_IriCell]:
+    """The literal HTTP(S) IRIs of the package's SSSOM mapping sets.
+
+    ``validate`` is false only for a caller that has just validated them.
+    """
     manifest_path = root / "metadata/semantic/mapping-sets.json"
-    if manifest_path.exists():
+    if not manifest_path.exists():
+        return []
+    if validate:
         validate_sdp_sssom(root)
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        # Retires when SSSOM exposes semantic-reference roles directly. Author,
-        # license and issue URLs are provenance rather than term selections.
-        fields = ("subject_id", "subject_category", "predicate_id", "object_id",
-                  "object_category", "mapping_justification", "subject_type",
-                  "predicate_type", "object_type")
-        for entry in manifest["mapping_sets"]:
-            mappings = read_sssom_mapping_set(root / entry["path"]).mappings
-            # A negated (predicate_modifier Not) row records a reviewed,
-            # rejected candidate, so it selects nothing, as an unaccepted
-            # ledger row selects nothing (hub B-451, the mirror of B-450).
-            if "predicate_modifier" in mappings.columns:
-                mappings = mappings[mappings["predicate_modifier"] != _NEGATED]
-            iris.extend(_from_rows(mappings, fields, separator="|"))
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    # Retires when SSSOM exposes semantic-reference roles directly. Author,
+    # license and issue URLs are provenance rather than term selections.
+    fields = ("subject_id", "subject_category", "predicate_id", "object_id",
+              "object_category", "mapping_justification", "subject_type",
+              "predicate_type", "object_type")
+    cells = []
+    for entry in manifest["mapping_sets"]:
+        mappings = read_sssom_mapping_set(root / entry["path"]).mappings
+        # A negated (predicate_modifier Not) row records a reviewed,
+        # rejected candidate, so it selects nothing, as an unaccepted
+        # ledger row selects nothing (hub B-451, the mirror of B-450).
+        keep = ([value != _NEGATED for value in mappings["predicate_modifier"].map(str)]
+                if "predicate_modifier" in mappings.columns else None)
+        cells.extend(_iri_cells(mappings, entry["path"], fields=fields, separator="|",
+                                id_fields=(), keep=keep))
+    # A CURIE here is SSSOM's own notation for an IRI that the set's curie_map
+    # spells. It is neither expanded nor judged.
+    return [cell for cell in cells if _is_http_iri(cell.iri)]
+
+
+def _selected_iris(root):
+    # In this order, because each can stop on a file it cannot read, and the
+    # first stop is the one a caller sees.
+    cells = (_metadata_iri_cells(root) + _vocabulary_iri_cells(root)
+             + _ledger_iri_cells(root) + _sssom_iri_cells(root))
     # Explicit UTF-8 byte ordering is R's C/radix ordering, independent of locale.
-    return sorted(set(iris), key=lambda iri: iri.encode("utf-8"))
+    return sorted({cell.iri for cell in cells if _is_http_iri(cell.iri)},
+                  key=lambda iri: iri.encode("utf-8"))
 
 
 class _PermanentRequestError(RuntimeError):
@@ -444,8 +605,11 @@ def verify_sdp_semantic_iris(
     Notes
     -----
     HTTP success proves resolution only. A fragment's HTTP 200 does not prove
-    RDF term presence or semantic suitability. An aborted atomic write keeps
-    the prior report; atomic replacement does not promise crash durability.
+    RDF term presence or semantic suitability: the ``smn`` and ``gcdfo``
+    addresses answer for any name. :func:`validate_salmon_datapackage` is what
+    refuses an ``smn`` or ``gcdfo`` IRI that names no term. An aborted atomic
+    write keeps the prior report; atomic replacement does not promise crash
+    durability.
     The default HTTPX/HTTPcore transport consumes HTTP 103 Early Hints before
     returning the complete final response headers. Redirects use the public
     manual flow so neither final nor redirect bodies need to arrive. Client

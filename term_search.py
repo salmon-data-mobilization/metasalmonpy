@@ -1762,6 +1762,25 @@ def _normalize_explicit_sources(sources: Sequence[str]) -> tuple[str, ...]:
     )
 
 
+def _query_text(query):
+    """The one text value ``find_terms()`` searches for, or ``None`` for none.
+
+    A missing query is no search, as it always was. A number or a logical
+    value is searched as its text, as metasalmon searches it. Anything that is
+    not one value is refused by name (hub B-613): a number reached
+    ``query.lower()`` and raised ``AttributeError``, ``pd.NA`` raised
+    ``TypeError`` from a comparison, and a list was searched as nothing at all.
+    """
+    if query is None or isinstance(query, str):
+        return query
+    if pd.api.types.is_scalar(query) and not isinstance(query, (bytes, bytearray)):
+        return None if pd.isna(query) else str(query)
+    raise ValueError(
+        "`query` must be one text value, not "
+        f"{type(query).__name__}. Call find_terms() once for each term."
+    )
+
+
 def find_terms(
     query: str,
     role: Optional[str] = None,
@@ -1776,7 +1795,9 @@ def find_terms(
     Parameters
     ----------
     query
-        Search text.
+        Search text. One value: a missing value returns no rows, and a list or
+        a tuple raises ``ValueError``, so call ``find_terms()`` once for each
+        term.
     role
         Optional I-ADOPT role. It shapes ranking and, when ``sources`` is
         ``None``, chooses the sources searched.
@@ -1866,6 +1887,7 @@ def find_terms(
         if sources is None
         else _normalize_explicit_sources(sources)
     )
+    query = _query_text(query)
     if not resolved_sources or query is None or query == "":
         return _empty_terms(role)
 

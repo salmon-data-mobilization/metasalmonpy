@@ -8,6 +8,10 @@ description: "Answers about package creation, semantic review, and release behav
 No. LLM review runs only when `llm_assess=True`. Context supplied while review
 is disabled produces a warning and is ignored.
 
+The in-package model call is deprecated and is removed in 0.7.0. To have a model
+judge the candidates, use
+[your own harness](semantic-review.qmd#have-your-own-harness-judge-the-shortlists).
+
 ## Can I pass a pandas DataFrame to `llm_context_files`?
 
 No. Pass local file paths. Use `llm_context_text` for inline text. Parsed
@@ -50,8 +54,18 @@ No. Detection and rendering are local. Live submission requires
 
 ## Is metasalmonpy published on PyPI?
 
-Not currently. Install the released version from its GitHub tag. GitHub release
-artifacts include the source distribution and wheel.
+Not currently. Install the released version from the source archive of its GitHub
+tag, as [Get started](../getting-started.qmd#install) shows. Releases carry no
+wheel.
+
+## Why does the documentation mention something my version does not have?
+
+The website describes the `main` branch, and the release can be older.
+[Get started](../getting-started.qmd#install) shows how to install `main`.
+
+## Can I publish to KNB from Python?
+
+Yes. See [Publishing to EML and KNB](publishing-eml-knb.qmd).
 
 ## Which package defines the shared contract?
 
