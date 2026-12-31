@@ -1235,6 +1235,13 @@ def _count_like_match(row, q_lower: str, q_tokens: Sequence[str]) -> tuple:
     return score, match_type
 
 
+#: What a term gains when its label is the query, as in metasalmon's
+#: ``.gcdfo_match_terms()``. An smn term scores above a gcdfo term by its source,
+#: so without this "Exploitation rate" of smn leads "Ocean mortality rate" of
+#: gcdfo for a column with that definition and the name "rate".
+_EXACT_LABEL_BONUS = 3.0
+
+
 def _filter_local_index(index: pd.DataFrame, query: str, role, source: str, ontology: str) -> pd.DataFrame:
     if index.empty:
         return _empty_terms(role)
@@ -1281,7 +1288,11 @@ def _filter_local_index(index: pd.DataFrame, query: str, role, source: str, onto
             match_type=[match_type for _, match_type in matches],
         ).sort_values(["backend_score", "label"], ascending=[False, True], kind="stable")
     else:
-        df = df.assign(backend_score=0.0, match_type="label")
+        exact = df["label"].fillna("").astype(str).str.strip().str.lower() == str(query).strip().lower()
+        df = df.assign(
+            backend_score=exact * _EXACT_LABEL_BONUS,
+            match_type=exact.map({True: "label_exact", False: "label"}),
+        )
     return pd.DataFrame(
         {
             "label": df["label"].fillna(""),
