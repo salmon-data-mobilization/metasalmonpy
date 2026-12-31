@@ -55,7 +55,7 @@ from metasalmonpy import (
 )
 from metasalmonpy.llm_review import LLM_ASSESSMENT_COLUMNS
 from metasalmonpy.resource_types import format_number_token
-from metasalmonpy.semantic_review_ingest import FINDINGS_COLUMNS, _slots
+from metasalmonpy.semantic_review_ingest import FILE_ERROR_CODES, FINDINGS_COLUMNS, _slots
 from metasalmonpy.semantic_review_json import (
     read_semantic_review_json,
     semantic_review_canonical_bytes,
@@ -545,6 +545,32 @@ def test_the_reject_variants_raise_their_stable_codes_and_write_nothing(variant,
         ingest_semantic_assessments(base["dict"], **arguments)
     assert raised.value.code == variant["expected_code"]
     assert sorted(path.name for path in base["review_dir"].iterdir()) == before
+
+
+def test_every_refusal_uses_a_listed_code_and_every_listed_code_is_used():
+    """``FILE_ERROR_CODES`` is the published list, so it and the code must agree.
+
+    The codes are read from the source, because a refusal that no fixture
+    reaches would raise an unlisted code unseen. A code that is not written as
+    plain text at the refusal fails too, since it cannot be compared here.
+    """
+    source = (CHECKOUT / "semantic_review_ingest.py").read_text(encoding="utf-8")
+    codes = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "_abort":
+            code = node.args[0]
+            assert isinstance(code, ast.Constant), f"line {node.lineno} computes its code"
+            codes.append(code.value)
+    assert set(codes) == set(FILE_ERROR_CODES)
+    assert len(set(FILE_ERROR_CODES)) == len(FILE_ERROR_CODES)
+
+    # Only _abort() builds the error, so the calls above are all of the refusals.
+    raised = {
+        path.name: count
+        for path in CHECKOUT.glob("*.py")
+        if (count := path.read_text(encoding="utf-8").count("raise SemanticReviewError("))
+    }
+    assert raised == {"semantic_review_ingest.py": 1}
 
 
 def test_a_pass_2_packet_that_does_not_descend_from_the_sessions_pass_1_packet_is_refused(tmp_path):
