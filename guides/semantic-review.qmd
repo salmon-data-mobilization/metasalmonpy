@@ -202,7 +202,7 @@ set_sdp_column(
     "spawner_count",
     table="spawners",
     column_description="Count of mature spawners observed in the stream.",
-    unit_iri="https://qudt.org/vocab/unit/INDIV",
+    unit_iri="http://qudt.org/vocab/unit/INDIV",
 )
 set_sdp_code(
     package_path,
@@ -228,6 +228,48 @@ marker is gone.
 
 Use `set_sdp_column(..., term_iri="…")` for a slot retrieval found no candidate
 for, and `accept_suggestion()` when there is a shortlist to choose from.
+
+### Definitions you already have in a table {#definitions-from-a-table}
+
+Many projects keep a data dictionary with one row per column: a term and its
+definition. Create the package first, then copy each definition to the column
+of the same name:
+
+```python
+import pandas as pd
+from metasalmonpy import read_salmon_datapackage, set_sdp_column
+
+definitions = pd.read_csv("data-dictionary.csv")  # columns: term, definition
+definitions = definitions[["term", "definition"]].dropna().drop_duplicates()
+
+repeated = definitions.loc[definitions["term"].duplicated(), "term"].unique()
+if len(repeated):
+    raise ValueError(f"More than one definition for: {', '.join(repeated)}")
+
+table = "spawners"
+dictionary = read_salmon_datapackage(package_path)["dictionary"]
+columns = dictionary.loc[dictionary["table_id"] == table, "column_name"]
+
+for row in definitions[definitions["term"].isin(columns)].itertuples():
+    set_sdp_column(
+        package_path,
+        row.term,
+        table=table,
+        column_description=row.definition,
+        quiet=True,
+    )
+
+print("Columns without a definition:", sorted(set(columns) - set(definitions["term"])))
+print("Terms that name no column:", sorted(set(definitions["term"]) - set(columns)))
+```
+
+The names must match exactly, including upper and lower case. This replaces a
+description that is already there, and leaves your term decisions alone. Run it
+again after `create_sdp(..., overwrite=True)`, which starts the descriptions
+afresh.
+
+`apply_salmon_dictionary()` is not for this. It renames, types and labels a data
+frame from a finished SDP dictionary, and never changes a package.
 
 ### Then strict validation passes
 
@@ -447,7 +489,7 @@ Near-duplicate queries remain eligible. Escalated shortlist rejections retain
 
 Pure validators can downgrade unsupported `accept` decisions to `review` for:
 
-- missing method evidence;
+- missing method evidence, for a code value that names a procedure;
 - missing constraint evidence;
 - role and ontology-type incompatibility;
 - deterministically known unit/property dimensional conflicts; and
@@ -598,9 +640,12 @@ hand-written.**
 Two kinds of value it cannot derive, and both go in `evidence`:
 
 * **Vocabularies `find_terms()` cannot search.** It resolves `smn` and `gcdfo`.
-  A QUDT unit row is hand-authored in full. It also cannot fill `native_type` or
-  `source_url`, which describe the ontology *artifact* rather than the term;
-  those are derived from the resolved source and can be overridden.
+  A QUDT unit row is hand-authored in full. For an `smn` or `gcdfo` term, give
+  `resource_kind` (`Class` for most terms) in `evidence` as well: a row without
+  it is left out and listed in `closure["incomplete"]`. The search also cannot
+  fill `native_type` or `source_url`, which describe the ontology *artifact*
+  rather than the term; those are derived from the resolved source and can be
+  overridden.
 * **`confidence` and `review_rationale`**, which are your judgement. They are
   read from `semantic_suggestions.csv` where a decision reason was recorded
   against an **accepted** IRI, and otherwise written as a `REVIEW REQUIRED:`
@@ -624,11 +669,13 @@ from metasalmonpy import write_sdp_semantic_closure
 judgements = pd.DataFrame([
     {
         "iri": "https://w3id.org/gcdfo/salmon#SpawnerAbundance",
+        "resource_kind": "Class",
         "confidence": "high",
         "review_rationale": "The column is an escapement estimate of adult spawners.",
     },
     {
         "iri": "https://w3id.org/smn/Observation",
+        "resource_kind": "Class",
         "confidence": "high",
         "review_rationale": "Each row is one population-year observation.",
     },
@@ -636,7 +683,7 @@ judgements = pd.DataFrame([
 
 # A QUDT row is hand-authored end to end: the search cannot reach QUDT.
 qudt = pd.DataFrame([{
-    "iri": "https://qudt.org/vocab/unit/INDIV",
+    "iri": "http://qudt.org/vocab/unit/INDIV",
     "label": "Individual",
     "definition": "A counting unit denoting one organism.",
     "source": "qudt",
@@ -655,8 +702,10 @@ closure = write_sdp_semantic_closure(
 )
 ```
 
-Copy the reviewed EML sidecar template **before** running this, so the two
-digests are pinned in the same pass. If you produce the closure first, run it
+Fill in the EML sidecar **before** running this, so the two digests are pinned
+in the same pass. [Publishing to EML and KNB](publishing-eml-knb.qmd#fill-in-the-eml-sidecar)
+says where to get its template, and to set `semantic_review.path` in it to
+`reviewed_semantic_selections.csv`, the ledger this call writes. If you produce the closure first, run it
 again once the sidecar exists.
 
 ### Three outcomes, and only one of them is an ontology gap
@@ -695,4 +744,5 @@ ontology to mint a term nobody established was missing:
 
 Reading a package with an existing closure, the whole thing round-trips: the two
 files this writes are exactly the two `write_eml_from_sdp()` and
-`publish_sdp_to_knb()` read back.
+`publish_sdp_to_knb()` read back. [Publishing to EML and KNB](publishing-eml-knb.qmd)
+is the next step.

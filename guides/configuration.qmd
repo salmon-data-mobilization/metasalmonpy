@@ -74,6 +74,11 @@ for each other, and tokens are never written to a package manifest. Passing
 
 ## Optional in-package model provider path
 
+This path is deprecated: each call raises `LLMDeprecationWarning`, and 0.7.0
+removes it. Use
+[your own harness](semantic-review.qmd#have-your-own-harness-judge-the-shortlists)
+for new work.
+
 Model assessment of semantic suggestions selects a provider with `llm_provider`
 (`openai` by default);
 explicit `llm_model`, `llm_base_url` and `llm_api_key` arguments take precedence.

@@ -41,7 +41,7 @@ I-ADOPT profile (measurement columns):
 
 - If `column_role == "measurement"`, require: `term_iri`, `property_iri`, `entity_iri`, `unit_iri` (`constraint_iri` and `method_iri` optional).
 - If multiple constraints apply, put multiple IRIs in `constraint_iri` separated by `;` (single cell).
-- If `term_iri` is a DFO SKOS concept and it has I-ADOPT-style decomposition annotations, only treat it as "copied" if you can find any of these predicates on that concept: `gcdfo:iadoptProperty`, `gcdfo:iadoptEntity`, `gcdfo:iadoptConstraint`, `gcdfo:usedProcedure` (legacy: `gcdfo:iadoptMethod`).
+- If `term_iri` is a DFO SKOS concept and it has I-ADOPT-style decomposition annotations, only treat it as "copied" if you can find any of these predicates on that concept: `gcdfo:iadoptProperty`, `gcdfo:iadoptEntity`, `gcdfo:iadoptConstraint`, `gcdfo:usedProcedure`.
 - When using DFO, `method_iri` should point to a procedure/method concept (SOSA `sosa:Procedure`); usually this is a SKOS concept in a DFO method scheme. Only use an OWL class if the ontology models procedures as classes for that domain.
 
 Codes and code systems:

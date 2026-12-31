@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from metasalmonpy import infer_dictionary, suggest_semantics, write_semantic_review_packet
+from metasalmonpy.semantics import _measurement_name_query
 
 
 FIXTURES = Path(__file__).parent / "data" / "measurement_queries"
@@ -61,6 +62,12 @@ def recording_search():
 
 def assert_queries(targets, searched, expected):
     actual = {key: dict.fromkeys(ROLE_FOR_FIELD.values(), "") for key in expected}
+    # A described column is searched for by its name too (hub item B-602).
+    by_name = {
+        ("variable", _measurement_name_query(target))
+        for target in targets
+        if target["target_query_basis"] == "definition_and_name"
+    }
     for target in targets:
         field = target["target_sdp_field"]
         if target["target_scope"] != "column" or field not in ROLE_FOR_FIELD:
@@ -80,7 +87,7 @@ def assert_queries(targets, searched, expected):
         for roles in expected.values()
         for role, query in roles.items()
         if query
-    }
+    } | by_name
 
 
 def test_suggest_semantics_searches_r_measurement_queries(query_case, recording_search):
