@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.6.4
+
+Joint release with metasalmon 0.6.4. It repairs faults that lost data or changed it with no message, so update if you use 0.6.3 or an earlier release.
+
+**What to check in the packages that you already have**
+
+- **Data files:** earlier releases could lose the data file of a table when they wrote a package again, for example where two rows of `tables.csv` had one `table_id`. Compare the tables with your source.
+- **Review decisions:** `create_sdp()` with `overwrite` lost the decisions in `semantic_suggestions.csv`. Look for them in a backup.
+- **Files that another program wrote:** a comma at the end of each row moved the values into the wrong columns, and a carriage return in a cell with no quotes split the row. Read such a file again from its source.
+
+The entries below have the details of each repair.
 
 * **`create_sdp(overwrite=True)` no longer loses recorded review decisions** (issue #166). Releases up to 0.6.3 deleted or replaced a `semantic_suggestions.csv` with decisions and their reasons, and said nothing. Now a warning says where they are.
   - Where the call makes no new suggestions, such as with `seed_semantics=False`, the file stays as it is. The new metadata does not have the decisions. `review_semantics(pkg_path, include_filled=True)` shows them, and `apply_sdp_semantics()` writes them again.
