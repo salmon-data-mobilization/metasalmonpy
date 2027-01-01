@@ -27,7 +27,7 @@ Reading the sidecar and writing EML need two more libraries, so install the
 
 ```bash
 python -m pip install \
-  "metasalmonpy[knb] @ https://github.com/salmon-data-mobilization/metasalmonpy/archive/refs/tags/v0.6.3.tar.gz"
+  "metasalmonpy[knb] @ https://github.com/salmon-data-mobilization/metasalmonpy/archive/refs/tags/v0.6.4.tar.gz"
 ```
 
 ## 1. Start from a package that passes strict validation

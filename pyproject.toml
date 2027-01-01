@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "metasalmonpy"
-version = "0.6.3"
+version = "0.6.4"
 description = "Python mirror of the metasalmon R package for Salmon Data Packages"
 readme = "README.md"
 requires-python = ">=3.9"
