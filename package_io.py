@@ -862,11 +862,16 @@ def _recorded_decisions(suggestions_path: Path) -> Optional[List[str]]:
     except OSError:
         return None
     lines = [line for line in re.split(rb"[\r\n]+", data) if line.strip(b"\xef\xbb\xbf \t")]
-    # An odd number of quotes is a header that goes on in the next line, or a damaged one.
-    if not lines or (
-        b"decision" not in lines[0].replace(b"\0", b"").lower() and lines[0].count(b'"') % 2 == 0
-    ):
+    if not lines:
         return []
+    if b"decision" not in lines[0].replace(b"\0", b"").lower():
+        # The first line is a proof only where it is the header of a shortlist, with the
+        # column ``iri``. Another line can be a title above the header, the first part of
+        # a header that goes over two lines, or a header in another form.
+        first = lines[0].removeprefix(b"\xef\xbb\xbf")
+        cells = [cell.strip(b' \t"') for cell in first.split(b",")]
+        if b"iri" in cells and first.count(b'"') % 2 == 0:
+            return []
     try:
         # A byte that is not UTF-8, or a row with more cells than the header, is no
         # reason to delete a decision without a word.
