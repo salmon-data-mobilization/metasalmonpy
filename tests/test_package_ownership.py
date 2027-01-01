@@ -79,6 +79,75 @@ def test_prune_restores_the_delete_everything_behaviour(tmp_path):
     assert (target / "metadata" / "column_dictionary.csv").exists()
 
 
+def _with_another_table(target, name="rivière"):
+    """Add a table that the next call does not write, and give its file."""
+    other = target / "data" / f"{name}.csv"
+    other.write_text("a\n1\n", encoding="utf-8")
+    tables = target / "metadata" / "tables.csv"
+    previous = pd.read_csv(tables, dtype=str).fillna("")
+    extra = previous.iloc[[0]].copy()
+    extra["table_id"] = name
+    extra["file_name"] = f"data/{name}.csv"
+    pd.concat([previous, extra]).to_csv(tables, index=False)
+    return other, tables
+
+
+def _write_again(target, package, **kwargs):
+    return write_salmon_datapackage(
+        resources=package["resources"], dataset_meta=package["dataset"],
+        table_meta=package["tables"], dict_df=package["dictionary"], codes=package["codes"],
+        path=str(target), overwrite=True, **kwargs,
+    )
+
+
+UNREAD = {
+    "Windows-1252": lambda text: text.encode("cp1252"),
+    "UTF-16 with a mark": lambda text: text.encode("utf-16"),
+    "UTF-16 without a mark": lambda text: text.encode("utf-16-le"),
+    "a quote that does not close": lambda text: (text + 'x,"y\n').encode(),
+    "no file_name column": lambda text: text.replace("file_name", "file", 1).encode(),
+}
+
+
+@pytest.mark.parametrize("damage", UNREAD)
+def test_prune_stops_where_nobody_could_read_the_old_tables(tmp_path, damage):
+    target = _package(tmp_path)
+    package = read_salmon_datapackage(str(target))
+    other, tables = _with_another_table(target)
+    tables.write_bytes(UNREAD[damage](tables.read_text(encoding="utf-8")))
+    before = {path: path.read_bytes() for path in target.rglob("*") if path.is_file()}
+
+    with pytest.raises(ValueError, match="prune=True would delete data/rivière.csv. tables.csv"):
+        _write_again(target, package, prune=True)
+    assert {path: path.read_bytes() for path in target.rglob("*") if path.is_file()} == before
+
+    # The message says to delete the file if the rows are not wanted. Then the call works.
+    other.unlink()
+    _write_again(target, package, prune=True)
+    assert "obs" in read_salmon_datapackage(str(target))["resources"]
+
+
+def test_prune_names_a_listed_file_outside_data(tmp_path):
+    target = _package(tmp_path)
+    package = read_salmon_datapackage(str(target))
+    (target / "raw").mkdir()
+    (target / "raw" / "old.csv").write_text("a\n1\n", encoding="utf-8")
+    tables = target / "metadata" / "tables.csv"
+    text = tables.read_text(encoding="utf-8").rstrip("\n")
+    tables.write_bytes((text + "\nrivière,raw\\old.csv\n").encode("utf-16"))
+    with pytest.raises(ValueError, match="would delete raw/old.csv"):
+        _write_again(target, package, prune=True)
+    assert (target / "raw" / "old.csv").exists()
+
+
+def test_prune_with_old_tables_that_can_be_read_deletes_as_before(tmp_path):
+    target = _package(tmp_path)
+    package = read_salmon_datapackage(str(target))
+    other, _ = _with_another_table(target)
+    _write_again(target, package, prune=True)
+    assert not other.exists()
+
+
 def test_prune_requires_overwrite(tmp_path):
     package = read_salmon_datapackage(str(R_PACKAGE))
     with pytest.raises(ValueError, match="prune=True requires overwrite=True"):

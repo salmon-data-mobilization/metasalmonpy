@@ -521,6 +521,51 @@ def _previous_tables(target: Path) -> list[tuple]:
     return _named_paths(_ids_as_written(pd.Series(ids)), previous["file_name"])
 
 
+def _stop_pruning_unread_files(target: Path, writes) -> None:
+    """Stop ``prune=True`` where ``tables.csv`` on disk cannot be read.
+
+    Mirrors the part of ``.ms_abort_pruning_unread_files()`` for a ``tables.csv`` that the
+    reader stops for. Nobody has read the files that it lists, so the caller does not know
+    that they go. Each file in ``data/`` counts as listed, because the name of a file can
+    be in an encoding that is not known. So does a file elsewhere whose name is in the text.
+    """
+    tables_path = _metadata_path(target, "tables.csv")
+    if not tables_path.is_file():
+        return
+    try:
+        previous = read_sdp_csv(tables_path)
+    except pd.errors.EmptyDataError:
+        return
+    except Exception:  # noqa: BLE001 - any damage hides what the file lists
+        previous = None
+    if previous is not None and ("file_name" in previous.columns or previous.empty):
+        return
+    text = tables_path.read_bytes().replace(b"\0", b"").replace(b"\\", b"/")
+    own = [target / "datapackage.json", target / PACKAGE_SENTINEL] + [
+        folder / name
+        for folder in (target, target / "metadata")
+        for name in ("dataset.csv", "tables.csv", "column_dictionary.csv", "codes.csv")
+    ]
+    lost = [
+        path.relative_to(target).as_posix()
+        for path in sorted(target.rglob("*"))
+        if path.is_file()
+        and not any(_same_file(target, path, other) for other in [*writes, *own])
+        and (
+            path.relative_to(target).parts[0] == "data"
+            or path.relative_to(target).as_posix().encode("utf-8", "surrogateescape") in text
+        )
+    ]
+    if lost:
+        raise ValueError(
+            f"prune=True would delete {', '.join(lost)}. tables.csv on disk can list "
+            f"{'it' if len(lost) == 1 else 'them'}, and it cannot be read: it is not UTF-8, it is "
+            "damaged, or it has no file_name column. To keep the rows, save tables.csv as UTF-8 "
+            "or repair it, then read the package again. If you do not want the rows, delete "
+            f"{'the file' if len(lost) == 1 else 'the files'}. No file was changed."
+        )
+
+
 def _ids_as_written(table_ids: pd.Series) -> list:
     """The ids as a reader of their CSV gives them; a missing id is an empty cell.
 
@@ -1879,7 +1924,8 @@ def write_salmon_datapackage(
     the SDP profile accepts only tables there.
 
     ``prune=True`` deletes every entry in the directory that this call does not
-    write, after the new package is in place. It requires ``overwrite=True``.
+    write, after the new package is in place. It requires ``overwrite=True``. It stops
+    where the old ``tables.csv`` cannot be read and data files would go, and names them.
 
     macOS and Windows take ``data/Sub`` and ``data/sub`` for one folder. There a
     folder under ``data/`` keeps the name that it has on disk, and ``tables.csv``
@@ -2274,6 +2320,9 @@ def write_salmon_datapackage(
     if write_datapackage:
         writes[target / "datapackage.json"] = _datapackage_json_bytes(datapackage)
     writes[target / PACKAGE_SENTINEL] = _package_ownership_bytes()
+
+    if prune:
+        _stop_pruning_unread_files(target, writes)
 
     # The single destructive step: everything above this line is pure
     # computation over the caller's inputs, everything below it is filesystem
@@ -3432,7 +3481,8 @@ def create_sdp(
     directories, and since the 0.2.0 rung it replaces only the files the writer
     owns within them: reviewed sidecars in an existing package survive a
     rewrite. Pass ``prune=True`` (which requires ``overwrite=True``) to delete
-    everything else, after the new package is in place. See
+    everything else, after the new package is in place. That stops where the old
+    ``tables.csv`` cannot be read and data files would go. See
     :func:`write_salmon_datapackage`.
 
     A ``semantic_suggestions.csv`` that records review decisions is not lost with
