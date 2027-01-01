@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+* **`create_sdp(overwrite=True)` no longer loses recorded review decisions** (issue #166). Releases up to 0.6.3 deleted or replaced a `semantic_suggestions.csv` with decisions and their reasons, and said nothing. Now a warning says where they are.
+  - Where the call makes no new suggestions, such as with `seed_semantics=False`, the file stays as it is.
+  - Where it makes new ones, the old file is first saved as `semantic_suggestions-reviewed.csv`, or `semantic_suggestions-reviewed-2.csv` and so on where that name is taken. The new metadata does not have the decisions, so record them again where they still hold.
+  - A file that cannot be read is kept in the same way, because it can hold decisions. A file with no decision is replaced or deleted as before. `prune=True` still deletes the file, after its warning.
+
+  metasalmon has the same rule (metasalmon issue #371).
+
 * **A carriage return in a cell with no quotes no longer splits a row into two** (hub item B-673, the metasalmonpy half of metasalmon's B-672). In releases up to 0.6.3, a data file from another program with the row `S1,x\ry,1`, where `\r` is a carriage return, gave the two rows `S1,x` and `y,1`, with no message. A file of 20,000 such rows gave 40,000. The cell is now read as it is, for data files and for the metadata CSV files, where the lines of the file end with a line feed. `write_eml_from_sdp()` and `publish_sdp_to_knb()` read the same rows when they compare the exact text of a data file.
   - A file whose lines end with a carriage return only, as on an old Mac, is read as before. So is a compressed file, such as `.csv.gz`, which can still have this fault.
   - This package and metasalmon write such a cell in quotes, and a cell in quotes was always read right. So only a file from another program can have the fault. If you read one with 0.6.3 or an earlier release and wrote the package again, take the data file from its source and write the package again.

@@ -13,7 +13,7 @@ import unicodedata
 import urllib.parse
 import warnings
 from pathlib import Path, PurePosixPath
-from typing import Dict, Mapping, Optional, Sequence, Union
+from typing import Dict, List, Mapping, Optional, Sequence, Union
 
 try:
     import pandas as pd
@@ -848,6 +848,75 @@ def _check_package_write_dir(
         )
 
 
+def _recorded_decisions(suggestions_path: Path) -> Optional[List[str]]:
+    """The review decisions in a ``semantic_suggestions.csv``, or ``None`` where it cannot be read.
+
+    Mirrors ``.ms_recorded_decisions()``. ``not_selected`` marks a row beside the one that
+    was accepted, so it is no decision of its own.
+    """
+    try:
+        # A byte that is not UTF-8, or a row with more cells than the header, is no
+        # reason to delete a decision without a word.
+        rows = read_sdp_csv(suggestions_path, utf8_columns=(), **EXTRA_CELLS_LEFT_OUT)
+    except pd.errors.EmptyDataError:
+        return []
+    except Exception:
+        return None
+    if "decision" not in rows.columns:
+        return []
+    return [
+        value
+        for value in rows["decision"].map(
+            lambda entry: "" if pd.isna(entry) else str(entry).strip()
+        )
+        if value and value != "not_selected"
+    ]
+
+
+def _install_suggestions(path: Path, suggestions: Optional[bytes]) -> bool:
+    """Put the shortlist of this call in the place of the last one.
+
+    Mirrors ``.ms_install_suggestions()`` (issue #166). ``suggestions`` is ``None`` where
+    this call has no shortlist, and then an old one goes, because it is out of date. A
+    file with review decisions is the work of a person, so it stays, or a copy of it does
+    where a new one takes its name. A file that cannot be read can hold decisions too.
+    The answer is whether the package has a ``semantic_suggestions.csv`` now.
+    """
+    decisions = _recorded_decisions(path) if path.is_file() else []
+    if decisions == []:
+        if suggestions is not None:
+            atomic_write(suggestions, path)
+        elif path.exists() or path.is_symlink():
+            path.unlink()
+        return suggestions is not None
+
+    holds = (
+        "could not be read, so it can hold review decisions" if decisions is None
+        else f"records {len(decisions)} review decision{'' if len(decisions) == 1 else 's'}"
+    )
+    if suggestions is None:
+        said = (
+            f"semantic_suggestions.csv {holds}, so it stays in the package. This call made "
+            "no new suggestions, and the file is from before it. Delete the file if you do "
+            "not need it."
+        )
+    else:
+        names = ["semantic_suggestions-reviewed.csv"]
+        while os.path.lexists(path.with_name(names[-1])):
+            names.append(f"semantic_suggestions-reviewed-{len(names) + 1}.csv")
+        # The copy first: where it cannot be written, the old file is still there.
+        atomic_write(path.read_bytes(), path.with_name(names[-1]))
+        atomic_write(suggestions, path)
+        said = (
+            f"The semantic_suggestions.csv of before this call {holds}. It is now "
+            f"{names[-1]}, and semantic_suggestions.csv has the new suggestions. The new "
+            "metadata does not have the decisions: record them again where they still hold."
+        )
+    # 4: this function, create_sdp() and the LLM deprecation scope around it.
+    warnings.warn(said, UserWarning, stacklevel=4)
+    return True
+
+
 def _warn_pruning_recorded_decisions(target: Path, writes) -> None:
     """Say what ``prune=True`` is about to destroy, when it is a review record.
 
@@ -875,20 +944,7 @@ def _warn_pruning_recorded_decisions(target: Path, writes) -> None:
     suggestions_path = target / "semantic_suggestions.csv"
     decisions = []
     if suggestions_path.is_file() and suggestions_path not in writes:
-        try:
-            # A byte that is not UTF-8, or a row with more cells than the header, is no
-            # reason to delete a decision without a word.
-            rows = read_sdp_csv(suggestions_path, utf8_columns=(), **EXTRA_CELLS_LEFT_OUT)
-        except Exception:
-            rows = pd.DataFrame()
-        if "decision" in rows.columns:
-            decisions = [
-                value
-                for value in rows["decision"].map(
-                    lambda entry: "" if pd.isna(entry) else str(entry).strip()
-                )
-                if value and value != "not_selected"
-            ]
+        decisions = _recorded_decisions(suggestions_path) or []
     if not decisions and not has_review_record:
         return
     parts = []
@@ -3335,6 +3391,11 @@ def create_sdp(
     everything else, after the new package is in place. See
     :func:`write_salmon_datapackage`.
 
+    A ``semantic_suggestions.csv`` that records review decisions is not lost with
+    ``overwrite=True``, and a warning says where it is. Without new suggestions it stays as
+    it is. With new ones, a copy of it is saved as ``semantic_suggestions-reviewed.csv``
+    (or ``-reviewed-2.csv``, and so on). ``prune=True`` deletes it, after a warning.
+
     The temporal coverage written to ``metadata/dataset.csv``
     (``temporal_start`` and ``temporal_end``) is inferred from the columns
     whose name suggests a date or a time, leaving out administrative dates
@@ -3443,19 +3504,15 @@ def create_sdp(
 
     suggestions = artifacts.get("semantic_suggestions")
     suggestions_path = pkg_path / "semantic_suggestions.csv"
-    if isinstance(suggestions, pd.DataFrame) and not suggestions.empty:
-        # ``create_sdp()`` owns this file, so it replaces its own stale copy;
-        # the generic writer's managed-path inventory deliberately does not
-        # know about it.
-        atomic_write(_suggestions_csv_bytes(suggestions), suggestions_path)
-    elif suggestions_path.exists() or suggestions_path.is_symlink():
-        # Deleting a file is already atomic, and the writer has no delete to
-        # route this through, so the removal branch stays a plain unlink.
-        suggestions_path.unlink()
+    has_suggestions = isinstance(suggestions, pd.DataFrame) and not suggestions.empty
+    # ``create_sdp()`` owns this file, so it replaces its own stale copy; the generic
+    # writer's managed-path inventory deliberately does not know about it.
+    has_suggestions = _install_suggestions(
+        suggestions_path, _suggestions_csv_bytes(suggestions) if has_suggestions else None
+    )
     _write_review_readme(
         pkg_path,
-        has_suggestions=isinstance(suggestions, pd.DataFrame)
-        and not suggestions.empty,
+        has_suggestions=has_suggestions,
     )
 
     if include_edh_xml:
