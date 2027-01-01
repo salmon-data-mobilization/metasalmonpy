@@ -10,6 +10,12 @@
 
   metasalmon has the same rule (metasalmon issue #371).
 
+* **`prune=True` no longer deletes data files that nobody could read, with no message.** Where the `tables.csv` in a package is not UTF-8, is damaged or has no `file_name` column, releases up to 0.6.3 deleted each data file that the call did not write. One accent that Excel saved as Windows-1252 was enough. `write_salmon_datapackage()` and `create_sdp()` now stop, name the files that `tables.csv` lists and change nothing.
+  - To keep the rows, save `tables.csv` as UTF-8 or repair it, read the package again, and give those tables to the call. If you do not want them, delete the files.
+  - Where the encoding of `tables.csv` is not known, each file whose name is not ASCII counts as listed, because the names cannot be compared. Where `tables.csv` can be read, `prune=True` works as before.
+
+  metasalmon has the same stop (hub item B-651). `PARITY.md` row 76 has the small differences. This is the `prune=True` half of hub item B-670.
+
 * **The small example, 30 rows of Fraser coho, says which year `ANALYSIS_YR` gives, and names no wrong method.** The dictionary had "Brood/run year of escapement estimate" and no term, and these two years differ by several years for the same fish. It now has the text and the term of the larger example, `smn:returnYear`. `tables.csv` gave an aerial survey count as the method of the whole table, and no row has an aerial survey. That cell is now blank. If you copied `column_dictionary.csv` or `tables.csv` from the package, make the same two changes. metasalmon has the same change.
 
 * **A carriage return in a cell with no quotes no longer splits a row into two** (hub item B-673, the metasalmonpy half of metasalmon's B-672). In releases up to 0.6.3, a data file from another program with the row `S1,x\ry,1`, where `\r` is a carriage return, gave the two rows `S1,x` and `y,1`, with no message. A file of 20,000 such rows gave 40,000. The cell is now read as it is, for data files and for the metadata CSV files, where the lines of the file end with a line feed. `write_eml_from_sdp()` and `publish_sdp_to_knb()` read the same rows when they compare the exact text of a data file.
