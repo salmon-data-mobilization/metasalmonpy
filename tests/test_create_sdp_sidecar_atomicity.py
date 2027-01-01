@@ -421,11 +421,12 @@ def test_no_create_owned_sidecar_is_written_by_a_direct_filesystem_call():
     proves that no FOURTH direct write has been added beside them, which is the
     regression the injections cannot see.
 
-    Its scope is exactly the two functions that write the three sidecars and
+    Its scope is exactly the three functions that write the three sidecars and
     nothing else, stated because a guard that claims more than it checks is
-    worse than no guard. ``create_sdp()`` holds the suggestions and EDH writes,
-    and the README write lives in ``_write_review_readme()``. A sidecar write
-    moved into a third function escapes this guard, so add that function here
+    worse than no guard. ``create_sdp()`` holds the EDH write, the suggestions
+    are written in ``_install_suggestions()``, and the README write lives in
+    ``_write_review_readme()``. A sidecar write
+    moved into another function escapes this guard, so add that function here
     when one appears. The render helpers are deliberately outside it, because
     they write into a scratch directory of their own and never into the package.
     The token list is the package writer guard's list plus the deleted
@@ -434,7 +435,7 @@ def test_no_create_owned_sidecar_is_written_by_a_direct_filesystem_call():
 
     Two tokens are exempted, each for a reason:
 
-    * ``.unlink(``: ``create_sdp()`` DELETES ``semantic_suggestions.csv`` when
+    * ``.unlink(``: ``_install_suggestions()`` DELETES ``semantic_suggestions.csv`` when
       there is no shortlist to write. Deleting a file is already atomic, and
       the writer has no delete to route it through.
     * ``.mkdir(``: the EDH XML's ``metadata/`` directory. The builder used to
@@ -470,7 +471,9 @@ def test_no_create_owned_sidecar_is_written_by_a_direct_filesystem_call():
         if token not in exempt
     )
 
-    for writer in (package_io.create_sdp, package_io._write_review_readme):
+    for writer in (
+        package_io.create_sdp, package_io._install_suggestions, package_io._write_review_readme
+    ):
         code = _code_of(writer)
         found = [token for token in mutating_tokens if token in code]
         assert found == [], (
@@ -480,6 +483,5 @@ def test_no_create_owned_sidecar_is_written_by_a_direct_filesystem_call():
 
     # The exemptions are asserted to be REACHED, not merely permitted. An
     # exemption for a call that is no longer there is a hole nobody can see.
-    create_code = _code_of(package_io.create_sdp)
-    for token in exempt:
-        assert token in create_code, f"create_sdp() no longer needs the {token} exemption"
+    for writer, token in zip((package_io._install_suggestions, package_io.create_sdp), exempt):
+        assert token in _code_of(writer), f"{writer.__name__}() no longer needs the {token} exemption"
