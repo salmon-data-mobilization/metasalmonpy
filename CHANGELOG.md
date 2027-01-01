@@ -10,9 +10,9 @@
 
   metasalmon has the same rule (metasalmon issue #371).
 
-* **`prune=True` no longer deletes data files that nobody could read, with no message.** Where the `tables.csv` in a package is not UTF-8, is damaged or has no `file_name` column, releases up to 0.6.3 deleted each data file that the call did not write. One accent that Excel saved as Windows-1252 was enough. `write_salmon_datapackage()` and `create_sdp()` now stop, name the files and change nothing.
-  - To keep the rows, save `tables.csv` as UTF-8 or repair it, then read the package again. If you do not want them, delete the files.
-  - Each file in `data/` counts, also one that `tables.csv` does not list, because a name in an unknown encoding cannot be compared. Where `tables.csv` can be read, `prune=True` works as before.
+* **`prune=True` no longer deletes data files that nobody could read, with no message.** Where the `tables.csv` in a package is not UTF-8, is damaged or has no `file_name` column, releases up to 0.6.3 deleted each data file that the call did not write. One accent that Excel saved as Windows-1252 was enough. `write_salmon_datapackage()` and `create_sdp()` now stop, name the files that `tables.csv` lists and change nothing.
+  - To keep the rows, save `tables.csv` as UTF-8 or repair it, read the package again, and give those tables to the call. If you do not want them, delete the files.
+  - Where the encoding of `tables.csv` is not known, each file whose name is not ASCII counts as listed, because the names cannot be compared. Where `tables.csv` can be read, `prune=True` works as before.
 
   metasalmon has the same stop (hub item B-651).
 

@@ -14,13 +14,14 @@ child resolve outside the package and be deleted there.
 
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
-from metasalmonpy import read_salmon_datapackage, write_salmon_datapackage
+from metasalmonpy import create_sdp, read_salmon_datapackage, write_salmon_datapackage
 from metasalmonpy.package_io import PACKAGE_SENTINEL, _package_ownership_bytes
 
 R_PACKAGE = Path(__file__).resolve().parent / "data" / "resource_types" / "r-package"
@@ -117,7 +118,7 @@ def test_prune_stops_where_nobody_could_read_the_old_tables(tmp_path, damage):
     tables.write_bytes(UNREAD[damage](tables.read_text(encoding="utf-8")))
     before = {path: path.read_bytes() for path in target.rglob("*") if path.is_file()}
 
-    with pytest.raises(ValueError, match="prune=True would delete data/rivière.csv. tables.csv"):
+    with pytest.raises(ValueError, match="prune=True would delete or replace data/rivière.csv. tables.csv"):
         _write_again(target, package, prune=True)
     assert {path: path.read_bytes() for path in target.rglob("*") if path.is_file()} == before
 
@@ -135,9 +136,108 @@ def test_prune_names_a_listed_file_outside_data(tmp_path):
     tables = target / "metadata" / "tables.csv"
     text = tables.read_text(encoding="utf-8").rstrip("\n")
     tables.write_bytes((text + "\nrivière,raw\\old.csv\n").encode("utf-16"))
-    with pytest.raises(ValueError, match="would delete raw/old.csv"):
+    with pytest.raises(ValueError, match="would delete or replace raw/old.csv"):
         _write_again(target, package, prune=True)
     assert (target / "raw" / "old.csv").exists()
+
+
+@pytest.mark.parametrize("encoding", ["cp1252", "utf-16", "utf-16-le"])
+@pytest.mark.parametrize("name", ["raw/rivière.csv", "rivière.csv"])
+def test_prune_names_a_file_outside_data_whose_name_is_not_ascii(tmp_path, name, encoding):
+    target = _package(tmp_path)
+    package = read_salmon_datapackage(str(target))
+    (target / name).parent.mkdir(exist_ok=True)
+    (target / name).write_text("a\n1\n", encoding="utf-8")
+    tables = target / "metadata" / "tables.csv"
+    tables.write_bytes((tables.read_text(encoding="utf-8") + f"demo,é,{name}\n").encode(encoding))
+    with pytest.raises(ValueError, match=f"would delete or replace {name}"):
+        _write_again(target, package, prune=True)
+
+
+@pytest.mark.parametrize(
+    "listed", ["raw//other.csv", "raw/./other.csv", "raw/sub/../other.csv", "raw\\other.csv", "other.csv"]
+)
+def test_prune_finds_the_file_that_the_reader_opens(tmp_path, listed):
+    target = _package(tmp_path)
+    package = read_salmon_datapackage(str(target))
+    other = target / ("data" if listed == "other.csv" else "raw") / "other.csv"
+    (target / "raw" / "sub").mkdir(parents=True)
+    other.write_text("a\n1\n", encoding="utf-8")
+    tables = target / "metadata" / "tables.csv"
+    tables.write_text(tables.read_text(encoding="utf-8") + f'demo,{listed},"y\n', encoding="utf-8")
+    with pytest.raises(ValueError, match=f"would delete or replace {other.relative_to(target).as_posix()}"):
+        _write_again(target, package, prune=True)
+
+
+def test_prune_does_not_replace_an_unread_file_at_a_path_that_the_writer_chose(tmp_path):
+    target = _package(tmp_path)
+    package = read_salmon_datapackage(str(target))
+    _, tables = _with_another_table(target, name="obs2")
+    tables.write_bytes((tables.read_text(encoding="utf-8") + "é\n").encode("cp1252"))
+    package["resources"] = {"obs2": package["resources"]["obs"]}
+    package["tables"] = package["tables"][package["tables"]["table_id"] == "obs"].assign(table_id="obs2", file_name=None)
+    package["dictionary"] = package["dictionary"].assign(table_id="obs2")
+    package["codes"] = None
+    (target / "data" / "obs.csv").unlink()
+    with pytest.raises(ValueError, match="would delete or replace data/obs2.csv"):
+        _write_again(target, package, prune=True)
+    # The caller gives the path, so the caller asks for that file to be replaced.
+    package["tables"] = package["tables"].assign(file_name="data/obs2.csv")
+    _write_again(target, package, prune=True)
+
+
+def _tables_as(target, data):
+    (target / "metadata" / "tables.csv").write_bytes(data)
+
+
+@pytest.mark.parametrize("text", ["", "dataset_id,table_id,file_name\n", "dataset_id,table_id\n"])
+def test_prune_has_no_stop_where_the_old_tables_list_nothing(tmp_path, text):
+    target = _package(tmp_path)
+    package = read_salmon_datapackage(str(target))
+    _tables_as(target, text.encode())
+    _write_again(target, package, prune=True)
+
+
+def test_prune_has_no_stop_for_an_unlisted_file_or_a_file_of_the_package(tmp_path):
+    target = _package(tmp_path)
+    package = read_salmon_datapackage(str(target))
+    notes = target / "data" / "notes.txt"
+    notes.write_text("not listed\n", encoding="utf-8")
+    text = (target / "metadata" / "tables.csv").read_text(encoding="utf-8")
+    _tables_as(target, (text + "x,datapackage.json metadata/dataset.csv é\n").encode("cp1252"))
+    _write_again(target, package, prune=True)
+    assert not notes.exists()
+
+
+def test_prune_has_no_stop_where_the_reader_took_the_file_from_the_descriptor(tmp_path):
+    target = _package(tmp_path)
+    package = read_salmon_datapackage(str(target))
+    other, tables = _with_another_table(target)
+    tables.write_bytes(tables.read_bytes().decode().encode("cp1252"))
+    (target / "metadata" / "dataset.csv").unlink()
+    with pytest.raises(ValueError, match="rivière.csv"):
+        _write_again(target, package, prune=True)
+    descriptor = json.loads((target / "datapackage.json").read_text(encoding="utf-8"))
+    descriptor["resources"].append({"name": "other", "path": "data/rivière.csv"})
+    (target / "datapackage.json").write_text(json.dumps(descriptor), encoding="utf-8")
+    _write_again(target, package, prune=True)
+    assert not other.exists()
+
+
+def test_create_sdp_with_prune_stops_and_names_ten_files_at_most(tmp_path):
+    target = tmp_path / "pkg"
+    first = {"obs": pd.DataFrame({"site": ["A"], "fish": [1]})}
+    made = dict(path=str(target), dataset_id="demo", seed_semantics=False, seed_verbose=False)
+    create_sdp(first, **made)
+    tables = target / "metadata" / "tables.csv"
+    text = tables.read_text(encoding="utf-8")
+    for at in range(12):
+        (target / "data" / f"old{at:02}.csv").write_text("a\n1\n", encoding="utf-8")
+        text += f"demo,é,data/old{at:02}.csv\n"
+    tables.write_bytes(text.encode("cp1252"))
+    with pytest.raises(ValueError, match=r"data/old09\.csv and 2 more\. tables\.csv"):
+        create_sdp(first, overwrite=True, prune=True, **made)
+    assert (target / "data" / "old11.csv").exists()
 
 
 def test_prune_with_old_tables_that_can_be_read_deletes_as_before(tmp_path):

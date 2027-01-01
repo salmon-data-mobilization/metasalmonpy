@@ -521,13 +521,59 @@ def _previous_tables(target: Path) -> list[tuple]:
     return _named_paths(_ids_as_written(pd.Series(ids)), previous["file_name"])
 
 
-def _stop_pruning_unread_files(target: Path, writes) -> None:
+def _opened_files(target: Path, names) -> set:
+    """The files that the reader opens for ``names``, each with a path that has no ``..``."""
+    opened = set()
+    for name in names:
+        for inner in (name, f"data/{name}"):
+            if os.path.isfile(f"{target}/{inner}"):
+                opened.add(target / os.path.normpath(inner).lstrip("/"))
+                break
+    return opened
+
+
+def _files_in_tables_text(target: Path, tables_path: Path, files: list) -> list:
+    """Those of ``files`` that the text of a ``tables.csv`` names.
+
+    Mirrors ``.ms_files_in_tables_text()``. A file counts where the reader opens it for a
+    text between commas, quotes and line ends, or where its name is in the text: damage
+    hides where a cell ends. A text with a NUL byte, or one that is not UTF-8, is in an
+    encoding that is not known, and then each file whose name is not ASCII counts too.
+    That can name a file that is not listed. The other answer deletes one that is.
+    """
+    raw = tables_path.read_bytes()
+    for mark, encoding in ((b"\xff\xfe", "utf-16-le"), (b"\xfe\xff", "utf-16-be")):
+        if raw.startswith(mark):
+            raw = raw[2:].decode(encoding, "replace").encode("utf-8")
+    try:
+        raw.decode("utf-8")
+        unknown = b"\0" in raw
+    except UnicodeDecodeError:
+        unknown = True
+    raw = raw.replace(b"\0", b"")
+    cells = {cell.strip() for cell in re.split(rb'[,"\r\n]', raw)} - {b""}
+    opened = _opened_files(target, [cell.decode("utf-8", "surrogateescape") for cell in cells])
+    text = raw.replace(b'""', b'"').replace(b"\\", b"/")
+
+    def is_named(path: Path) -> bool:
+        name = path.relative_to(target).as_posix()
+        return (
+            (unknown and not name.isascii())
+            or name.removeprefix("data/").encode("utf-8", "surrogateescape") in text
+            or any(_same_file(target, path, other) for other in opened)
+        )
+
+    return [path for path in files if is_named(path)]
+
+
+def _stop_pruning_unread_files(target: Path, written, chosen) -> None:
     """Stop ``prune=True`` where ``tables.csv`` on disk cannot be read.
 
     Mirrors the part of ``.ms_abort_pruning_unread_files()`` for a ``tables.csv`` that the
     reader stops for. Nobody has read the files that it lists, so the caller does not know
-    that they go. Each file in ``data/`` counts as listed, because the name of a file can
-    be in an encoding that is not known. So does a file elsewhere whose name is in the text.
+    that they go. ``written`` has the files of this call. A file at one of the ``chosen``
+    paths is lost too: the writer chose the path, so the caller did not ask for that file
+    to be replaced.
     """
     tables_path = _metadata_path(target, "tables.csv")
     if not tables_path.is_file():
@@ -540,29 +586,43 @@ def _stop_pruning_unread_files(target: Path, writes) -> None:
         previous = None
     if previous is not None and ("file_name" in previous.columns or previous.empty):
         return
-    text = tables_path.read_bytes().replace(b"\0", b"").replace(b"\\", b"/")
-    own = [target / "datapackage.json", target / PACKAGE_SENTINEL] + [
+    not_lost = [
+        target / name
+        for name in written
+        if not any(_same_file(target, target / name, target / other) for other in chosen)
+    ] + [target / "datapackage.json", target / PACKAGE_SENTINEL] + [
         folder / name
         for folder in (target, target / "metadata")
         for name in ("dataset.csv", "tables.csv", "column_dictionary.csv", "codes.csv")
     ]
-    lost = [
-        path.relative_to(target).as_posix()
+    # Without the three CSVs the reader takes ``datapackage.json``, and has the rows of
+    # the files that it lists with a name.
+    needed = ("dataset.csv", "tables.csv", "column_dictionary.csv")
+    if not all(_metadata_path(target, name).exists() for name in needed):
+        descriptor = _load_descriptor(target / "datapackage.json")
+        entries = descriptor.get("resources") if isinstance(descriptor, dict) else None
+        held = [
+            entry["path"]
+            for entry in (entries if isinstance(entries, list) else [])
+            if isinstance(entry, dict) and entry.get("name") and isinstance(entry.get("path"), str)
+        ]
+        not_lost += _opened_files(target, held)
+    files = [
+        path
         for path in sorted(target.rglob("*"))
-        if path.is_file()
-        and not any(_same_file(target, path, other) for other in [*writes, *own])
-        and (
-            path.relative_to(target).parts[0] == "data"
-            or path.relative_to(target).as_posix().encode("utf-8", "surrogateescape") in text
-        )
+        if path.is_file() and not any(_same_file(target, path, other) for other in not_lost)
     ]
+    lost = [path.relative_to(target).as_posix() for path in _files_in_tables_text(target, tables_path, files)]
     if lost:
+        one = len(lost) == 1
+        named = ", ".join(lost[:10]) + (f" and {len(lost) - 10} more" if len(lost) > 10 else "")
         raise ValueError(
-            f"prune=True would delete {', '.join(lost)}. tables.csv on disk can list "
-            f"{'it' if len(lost) == 1 else 'them'}, and it cannot be read: it is not UTF-8, it is "
-            "damaged, or it has no file_name column. To keep the rows, save tables.csv as UTF-8 "
-            "or repair it, then read the package again. If you do not want the rows, delete "
-            f"{'the file' if len(lost) == 1 else 'the files'}. No file was changed."
+            f"prune=True would delete or replace {named}. tables.csv on disk can list "
+            f"{'this file' if one else 'these files'}, and tables.csv cannot be read: it is not "
+            "UTF-8, it is damaged, or it has no file_name column. To keep the rows, save "
+            "tables.csv as UTF-8 or repair it, read the package again, and give those tables "
+            f"to this call. If you do not want the rows, delete {'the file' if one else 'the files'}. "
+            "No file was changed."
         )
 
 
@@ -2123,6 +2183,14 @@ def write_salmon_datapackage(
     tables_written = _metadata_as_written(table_meta)
     dictionary_written = _metadata_as_written(dict_valid)
 
+    if prune:
+        by_table = dict(zip(given_names, resolved_file_names))
+        _stop_pruning_unread_files(
+            target,
+            written=by_table.values(),
+            chosen=[name for table, name in by_table.items() if table in path_not_given],
+        )
+
     # Keyed by absolute target path.
     writes: Dict[Path, bytes] = {}
     written_by: Dict[Path, object] = {}
@@ -2320,9 +2388,6 @@ def write_salmon_datapackage(
     if write_datapackage:
         writes[target / "datapackage.json"] = _datapackage_json_bytes(datapackage)
     writes[target / PACKAGE_SENTINEL] = _package_ownership_bytes()
-
-    if prune:
-        _stop_pruning_unread_files(target, writes)
 
     # The single destructive step: everything above this line is pure
     # computation over the caller's inputs, everything below it is filesystem
