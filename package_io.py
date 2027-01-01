@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import csv
 import io
 import json
 import os
@@ -519,6 +520,135 @@ def _previous_tables(target: Path) -> list[tuple]:
     # delete an unrelated ``data/x.csv`` this write does not own.
     ids = previous["table_id"] if "table_id" in previous.columns else [""] * len(previous)
     return _named_paths(_ids_as_written(pd.Series(ids)), previous["file_name"])
+
+
+def _opened_files(target: Path, names) -> set:
+    """The files that the reader opens for ``names``, each with a path that has no ``..``."""
+    opened = set()
+    for name in names:
+        for inner in (name, f"data/{name}"):
+            if os.path.isfile(f"{target}/{inner}"):
+                opened.add(target / os.path.normpath(inner).lstrip("/" + os.sep))
+                break
+    return opened
+
+
+def _files_in_tables_text(target: Path, tables_path: Path, files: list) -> list:
+    """Those of ``files`` that the text of a ``tables.csv`` names.
+
+    Mirrors ``.ms_files_in_tables_text()``. A file counts where the reader opens it for a
+    text between commas, quotes and line ends, or where its name is in the text: damage
+    hides where a cell ends. A text with a NUL byte, or one that is not UTF-8, is in an
+    encoding that is not known, and then each file whose name is not ASCII counts too.
+    That can name a file that is not listed. The other answer deletes one that is.
+    """
+    raw = tables_path.read_bytes()
+    for mark, encoding in ((b"\xff\xfe", "utf-16-le"), (b"\xfe\xff", "utf-16-be")):
+        if raw.startswith(mark):
+            raw = raw[2:].decode(encoding, "replace").encode("utf-8")
+    try:
+        raw.decode("utf-8")
+        unknown = b"\0" in raw
+    except UnicodeDecodeError:
+        unknown = True
+    raw = raw.replace(b"\0", b"")
+    cells = {cell.strip() for cell in re.split(rb'[,"\r\n]', raw)} - {b""}
+    opened = _opened_files(target, [cell.decode("utf-8", "surrogateescape") for cell in cells])
+    text = raw.replace(b'""', b'"').replace(b"\\", b"/")
+
+    def is_named(path: Path) -> bool:
+        name = path.relative_to(target).as_posix()
+        return (
+            (unknown and not name.isascii())
+            or name.removeprefix("data/").encode("utf-8", "surrogateescape") in text
+            or any(_same_file(target, path, other) for other in opened)
+        )
+
+    return [path for path in files if is_named(path)]
+
+
+def _hides_rows(raw: bytes) -> bool:
+    """Whether a CSV has damage that pandas reads and metasalmon stops for.
+
+    That is a NUL byte, or a value in quotes with a quote that is not written twice. Two
+    rows can then become one, or a ``file_name`` names no file. Spaces and tabs after the
+    quote that closes a value are no damage, because both readers trim them.
+    """
+    if b"\0" in raw:
+        return True
+    text = re.sub(r'"[ \t]+(?=[,\r\n]|$)', '"', raw.decode("utf-8-sig", "replace"))
+    limit = csv.field_size_limit(2**31 - 1)
+    try:
+        for _ in csv.reader(io.StringIO(text, newline=""), strict=True, skipinitialspace=True):
+            pass
+    except csv.Error:
+        return True
+    finally:
+        csv.field_size_limit(limit)
+    return False
+
+
+def _stop_pruning_unread_files(target: Path, given) -> None:
+    """Stop ``prune=True`` where ``tables.csv`` on disk cannot be read.
+
+    Mirrors the part of ``.ms_abort_pruning_unread_files()`` for a ``tables.csv`` that the
+    reader stops for. Nobody has read the files that it lists, so the caller does not know
+    that they go. ``given`` has the files of this call whose path the caller gave. A file
+    at a path that the writer chose is lost too, because the caller did not ask for that
+    file to be replaced.
+    """
+    tables_path = _metadata_path(target, "tables.csv")
+    if not tables_path.is_file():
+        return
+    try:
+        previous = read_sdp_csv(tables_path)
+    except pd.errors.EmptyDataError:
+        return
+    except Exception:  # noqa: BLE001 - any damage hides what the file lists
+        previous = None
+    if previous is not None and _hides_rows(tables_path.read_bytes()):
+        previous = None
+    if previous is not None and ("file_name" in previous.columns or previous.empty):
+        return
+    not_lost = [target / name for name in given] + [target / "datapackage.json", target / PACKAGE_SENTINEL] + [
+        folder / name
+        for folder in (target, target / "metadata")
+        for name in ("dataset.csv", "tables.csv", "column_dictionary.csv", "codes.csv")
+    ]
+    # Without the three CSVs the reader takes ``datapackage.json``, and has the rows of
+    # the files that it lists with a name.
+    needed = ("dataset.csv", "tables.csv", "column_dictionary.csv")
+    if not all(_metadata_path(target, name).exists() for name in needed):
+        descriptor = _load_descriptor(target / "datapackage.json")
+        entries = descriptor.get("resources") if isinstance(descriptor, dict) else None
+        # The reader keeps the later of two resources with one name.
+        held = {
+            str(entry["name"]): entry["path"]
+            for entry in (entries if isinstance(entries, list) else [])
+            if isinstance(entry, dict)
+            and _has_value(entry.get("name"))
+            and isinstance(entry.get("path"), str)
+        }
+        not_lost += _opened_files(target, held.values())
+    files = [
+        path
+        for path in sorted(target.rglob("*"))
+        if path.is_file() and not any(_same_file(target, path, other) for other in not_lost)
+    ]
+    lost = [path.relative_to(target).as_posix() for path in _files_in_tables_text(target, tables_path, files)]
+    if lost:
+        one = len(lost) == 1
+        named = ", ".join(lost[:10]) + (f" and {len(lost) - 10} more" if len(lost) > 10 else "")
+        # A name that is not UTF-8 would stop the print of the message.
+        named = named.encode("utf-8", "backslashreplace").decode("utf-8")
+        raise ValueError(
+            f"prune=True would delete or replace {named}. tables.csv on disk can list "
+            f"{'this file' if one else 'these files'}, and tables.csv cannot be read: it is not "
+            "UTF-8, it is damaged, or it has no file_name column. To keep the rows, save "
+            "tables.csv as UTF-8 or repair it, read the package again, and give those tables "
+            f"to this call. If you do not want the rows, delete {'the file' if one else 'the files'}. "
+            "No file was changed."
+        )
 
 
 def _ids_as_written(table_ids: pd.Series) -> list:
@@ -1879,7 +2009,8 @@ def write_salmon_datapackage(
     the SDP profile accepts only tables there.
 
     ``prune=True`` deletes every entry in the directory that this call does not
-    write, after the new package is in place. It requires ``overwrite=True``.
+    write, after the new package is in place. It requires ``overwrite=True``. It stops
+    where the old ``tables.csv`` cannot be read and data files would go, and names them.
 
     macOS and Windows take ``data/Sub`` and ``data/sub`` for one folder. There a
     folder under ``data/`` keeps the name that it has on disk, and ``tables.csv``
@@ -2076,6 +2207,13 @@ def write_salmon_datapackage(
     dataset_written = _metadata_as_written(dataset_meta).iloc[0]
     tables_written = _metadata_as_written(table_meta)
     dictionary_written = _metadata_as_written(dict_valid)
+
+    if prune:
+        by_table = dict(zip(given_names, resolved_file_names))
+        _stop_pruning_unread_files(
+            target,
+            given=[name for table, name in by_table.items() if table not in path_not_given],
+        )
 
     # Keyed by absolute target path.
     writes: Dict[Path, bytes] = {}
@@ -3432,7 +3570,8 @@ def create_sdp(
     directories, and since the 0.2.0 rung it replaces only the files the writer
     owns within them: reviewed sidecars in an existing package survive a
     rewrite. Pass ``prune=True`` (which requires ``overwrite=True``) to delete
-    everything else, after the new package is in place. See
+    everything else, after the new package is in place. That stops where the old
+    ``tables.csv`` cannot be read and data files would go. See
     :func:`write_salmon_datapackage`.
 
     A ``semantic_suggestions.csv`` that records review decisions is not lost with
