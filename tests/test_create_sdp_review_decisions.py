@@ -5,7 +5,9 @@ import warnings
 import pandas as pd
 import pytest
 
-from metasalmonpy import create_sdp, package_io, semantics
+from metasalmonpy import (
+    accept_suggestion, apply_sdp_semantics, create_sdp, package_io, review_semantics, semantics,
+)
 from test_create_sdp_sidecar_atomicity import _stub_search
 
 HEADER = b"dataset_id,table_id,column_name,iri,decision,decision_reason\n"
@@ -47,6 +49,7 @@ def test_a_file_with_decisions_stays_where_no_new_suggestions_are_made(package):
     for _ in range(2):
         said, = write(overwrite=True)
         assert "records 1 review decision, so it stays in the package" in said
+        assert "review_semantics(pkg_path, include_filled=True) shows them" in said
         assert shortlists(root) == {"semantic_suggestions.csv": ACCEPTED}
     assert "no semantic_suggestions.csv" not in (root / "README-review.txt").read_text().lower()
 
@@ -72,7 +75,9 @@ def test_a_file_with_decisions_is_saved_beside_the_new_suggestions(package):
     assert len(shortlists(root)) == 3
 
 
-@pytest.mark.parametrize("old", [NO_DECISION, b"column_name,iri\nfish,https://example.org/x\n", b""])
+@pytest.mark.parametrize("old", [NO_DECISION, b"column_name,iri\nfish,https://example.org/x\n", b"",
+    # No column for a decision, so a damaged row hides none.
+    b"column_name,iri\nfish\n", b"column_name,iri,llm_decision\nfish,https://example.org/x,accept\n", HEADER])
 def test_an_old_shortlist_with_no_decision_goes_as_before(package, old):
     root, write = package
     path = root / "semantic_suggestions.csv"
@@ -81,6 +86,52 @@ def test_an_old_shortlist_with_no_decision_goes_as_before(package, old):
     path.write_bytes(old)
     assert write(seed=True, overwrite=True) == [] and list(shortlists(root)) == [path.name]
     assert path.read_bytes() != old
+
+
+@pytest.mark.parametrize("old", [
+    ACCEPTED.replace(b",", b";"),
+    ACCEPTED.replace(b",", b"\t"),
+    b"".join(b'"' + line + b'"\n' for line in ACCEPTED.splitlines()),
+    ACCEPTED.replace(b",decision,", b',"decision,'),
+    ACCEPTED.replace(b",decision,", b",Decision,"),
+    ACCEPTED.replace(b"decision_reason", b"decision").replace(b"accept,checked by a person", b",accept"),
+    ACCEPTED.decode().encode("utf-16"),
+])
+def test_a_header_that_does_not_prove_that_no_decision_is_there(package, old):
+    root, write = package
+    path = root / "semantic_suggestions.csv"
+    path.write_bytes(old)
+    said, = write(overwrite=True)
+    assert "could not be read in full" in said and "review_semantics" not in said
+    assert shortlists(root) == {path.name: old}
+    said, = write(seed=True, overwrite=True)
+    assert shortlists(root)["semantic_suggestions-reviewed.csv"] == old
+    path.write_bytes(old)
+    said, = write(overwrite=True, prune=True)
+    assert "semantic_suggestions.csv, which could not be read in full" in said
+    assert "delete semantic_suggestions-reviewed.csv, saved by an earlier call" in said
+    assert shortlists(root) == {}
+
+
+def test_a_header_that_goes_over_two_lines_is_read(package):
+    root, write = package
+    old = ACCEPTED.replace(b"dataset_id", b'"dataset\nid"')
+    (root / "semantic_suggestions.csv").write_bytes(old)
+    said, = write(overwrite=True)
+    assert "records 1 review decision," in said
+    assert shortlists(root) == {"semantic_suggestions.csv": old}
+
+
+def test_prune_names_a_saved_file_alone(package):
+    root, write = package
+    (root / "semantic_suggestions-reviewed.csv").write_bytes(ACCEPTED)
+    # The helper looks for "semantic_suggestions.csv", and this warning does not name it.
+    with pytest.warns(UserWarning, match="about to delete semantic_suggestions-reviewed.csv, saved by"):
+        create_sdp(
+            {"counts": pd.DataFrame({"site": ["A"]})}, path=str(root), dataset_id="demo",
+            seed_semantics=False, seed_verbose=False, overwrite=True, prune=True,
+        )
+    assert shortlists(root) == {}
 
 
 @pytest.mark.parametrize("row", [
@@ -120,3 +171,21 @@ def test_prune_still_deletes_after_its_warning(package):
     said, = write(overwrite=True, prune=True)
     assert "prune=True is about to delete semantic_suggestions.csv, which records 1 review decision." in said
     assert shortlists(root) == {}
+
+
+def test_the_two_functions_of_the_warning_bring_a_decision_back(package):
+    root, write = package
+
+    def terms():
+        columns = pd.read_csv(root / "metadata" / "column_dictionary.csv").set_index("column_name")
+        return str(columns.loc["site", "term_iri"])
+
+    write(seed=True, overwrite=True)
+    review = accept_suggestion(review_semantics(root), column="site", role="variable")
+    apply_sdp_semantics(root, review)
+    accepted = terms()
+    assert accepted.startswith("https://")
+    said, = write(overwrite=True)
+    assert "records 1 review decision," in said and terms() != accepted
+    apply_sdp_semantics(root, review_semantics(root, include_filled=True))
+    assert terms() == accepted

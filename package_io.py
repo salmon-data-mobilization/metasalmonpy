@@ -852,15 +852,25 @@ def _check_package_write_dir(
 def _recorded_decisions(suggestions_path: Path) -> Optional[List[str]]:
     """The review decisions in a ``semantic_suggestions.csv``, or ``None`` where it can hide one.
 
-    Mirrors ``.ms_recorded_decisions()``. ``not_selected`` marks a row beside the one that
-    was accepted, so it is no decision of its own.
+    Mirrors ``.ms_recorded_decisions()``. ``create_sdp()`` writes the file with no column
+    ``decision``, and the review adds it. So the header must prove that a file has no
+    decision. ``not_selected`` marks a row beside the one that was accepted, so it is no
+    decision of its own.
     """
+    try:
+        data = suggestions_path.read_bytes()
+    except OSError:
+        return None
+    lines = [line for line in re.split(rb"[\r\n]+", data) if line.strip(b"\xef\xbb\xbf \t")]
+    # An odd number of quotes is a header that goes on in the next line, or a damaged one.
+    if not lines or (
+        b"decision" not in lines[0].replace(b"\0", b"").lower() and lines[0].count(b'"') % 2 == 0
+    ):
+        return []
     try:
         # A byte that is not UTF-8, or a row with more cells than the header, is no
         # reason to delete a decision without a word.
         rows = read_sdp_csv(suggestions_path, utf8_columns=(), **EXTRA_CELLS_LEFT_OUT)
-    except pd.errors.EmptyDataError:
-        return []
     except Exception:
         return None
     decisions = [] if "decision" not in rows.columns else [
@@ -870,11 +880,19 @@ def _recorded_decisions(suggestions_path: Path) -> Optional[List[str]]:
         )
         if value and value != "not_selected"
     ]
-    # A row with too few or too many cells can have its decision in another column. readr
-    # warns of such a row, and pandas does not.
-    if not decisions and len({len(row) for row in _csv_rows(suggestions_path)}) != 1:
-        return None
-    return decisions
+    if decisions:
+        return decisions
+    # Two things hide a decision, and pandas warns of neither. Another program can write
+    # the header in another way, such as with semicolons, as ``Decision`` or with the name
+    # twice. And a row with too few or too many cells can have it in another column.
+    cells = _csv_rows(suggestions_path)
+    names = [name.strip() for name in cells[0] if "decision" in name.lower()] if cells else []
+    known = names == ["llm_decision"] or (
+        names.count("decision") == 1
+        and set(names) <= {"decision", "decision_reason", "llm_decision"}
+    )
+    whole = len({len(row) for row in cells}) == 1 and (len(cells) > 1 or len(lines) == 1)
+    return [] if known and whole and b"\0" not in lines[0] else None
 
 
 def _install_suggestions(path: Path, suggestions: Optional[bytes]) -> bool:
@@ -899,10 +917,14 @@ def _install_suggestions(path: Path, suggestions: Optional[bytes]) -> bool:
         else f"records {len(decisions)} review decision{'' if len(decisions) == 1 else 's'}"
     )
     if suggestions is None:
+        again = (
+            "The new metadata does not have the decisions: review_semantics(pkg_path, "
+            "include_filled=True) shows them, and apply_sdp_semantics() writes them again. "
+        )
         said = (
             f"semantic_suggestions.csv {holds}, so it stays in the package. This call made "
-            "no new suggestions, and the file is from before it. Delete the file if you do "
-            "not need it."
+            f"no new suggestions, and the file is from before it. {again if decisions else ''}"
+            "Delete the file if you do not need it."
         )
     else:
         names = ["semantic_suggestions-reviewed.csv"]
@@ -948,8 +970,12 @@ def _warn_pruning_recorded_decisions(target: Path, writes) -> None:
     suggestions_path = target / "semantic_suggestions.csv"
     decisions = []
     if suggestions_path.is_file() and suggestions_path not in writes:
-        decisions = _recorded_decisions(suggestions_path) or []
-    if not decisions and not has_review_record:
+        decisions = _recorded_decisions(suggestions_path)
+    saved = sorted(
+        path.name for path in target.glob("semantic_suggestions-reviewed*.csv")
+        if path.is_file() and path not in writes
+    )
+    if decisions == [] and not saved and not has_review_record:
         return
     parts = []
     if decisions:
@@ -958,6 +984,15 @@ def _warn_pruning_recorded_decisions(target: Path, writes) -> None:
             "prune=True is about to delete semantic_suggestions.csv, which records "
             f"{len(decisions)} review decision{plural}."
         )
+    elif decisions is None:
+        parts.append(
+            "prune=True is about to delete semantic_suggestions.csv, which could not be "
+            "read in full and can hold review decisions."
+        )
+    parts += [
+        f"prune=True is about to delete {name}, saved by an earlier call because of its "
+        "review decisions." for name in saved
+    ]
     if has_review_record:
         parts.append(
             "prune=True is about to delete review/, which holds an ingested "
