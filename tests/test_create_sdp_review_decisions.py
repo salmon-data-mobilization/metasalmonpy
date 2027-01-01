@@ -77,7 +77,7 @@ def test_a_file_with_decisions_is_saved_beside_the_new_suggestions(package):
 
 @pytest.mark.parametrize("old", [NO_DECISION, b"column_name,iri\nfish,https://example.org/x\n", b"",
     # No column for a decision, so a damaged row hides none.
-    b"column_name,iri\nfish\n", b"column_name,iri,llm_decision\nfish,https://example.org/x,accept\n", HEADER])
+    b"column_name,iri\nfish\n", b'\xef\xbb\xbf"iri","label"\n"x","y"\n', b"column_name,iri,llm_decision\nfish,https://example.org/x,accept\n", HEADER])
 def test_an_old_shortlist_with_no_decision_goes_as_before(package, old):
     root, write = package
     path = root / "semantic_suggestions.csv"
@@ -96,6 +96,11 @@ def test_an_old_shortlist_with_no_decision_goes_as_before(package, old):
     ACCEPTED.replace(b",decision,", b",Decision,"),
     ACCEPTED.replace(b"decision_reason", b"decision").replace(b"accept,checked by a person", b",accept"),
     ACCEPTED.decode().encode("utf-16"),
+    # A line above the header, and a header that is broken into two lines.
+    b"sep=,\n" + ACCEPTED,
+    b"My review of the counts table\n" + ACCEPTED,
+    b",,,,,\n" + ACCEPTED,
+    ACCEPTED.replace(b",iri", b"\n,iri"),
 ])
 def test_a_header_that_does_not_prove_that_no_decision_is_there(package, old):
     root, write = package
