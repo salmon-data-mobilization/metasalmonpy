@@ -862,7 +862,10 @@ def _recorded_decisions(suggestions_path: Path) -> Optional[List[str]]:
     except OSError:
         return None
     lines = [line for line in re.split(rb"[\r\n]+", data) if line.strip(b"\xef\xbb\xbf \t")]
-    if not lines or b"decision" not in lines[0].replace(b"\0", b"").lower():
+    # An odd number of quotes is a header that goes on in the next line, or a damaged one.
+    if not lines or (
+        b"decision" not in lines[0].replace(b"\0", b"").lower() and lines[0].count(b'"') % 2 == 0
+    ):
         return []
     try:
         # A byte that is not UTF-8, or a row with more cells than the header, is no

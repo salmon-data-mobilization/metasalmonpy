@@ -113,6 +113,15 @@ def test_a_header_that_does_not_prove_that_no_decision_is_there(package, old):
     assert shortlists(root) == {}
 
 
+def test_a_header_that_goes_over_two_lines_is_read(package):
+    root, write = package
+    old = ACCEPTED.replace(b"dataset_id", b'"dataset\nid"')
+    (root / "semantic_suggestions.csv").write_bytes(old)
+    said, = write(overwrite=True)
+    assert "records 1 review decision," in said
+    assert shortlists(root) == {"semantic_suggestions.csv": old}
+
+
 def test_prune_names_a_saved_file_alone(package):
     root, write = package
     (root / "semantic_suggestions-reviewed.csv").write_bytes(ACCEPTED)
