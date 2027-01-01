@@ -43,6 +43,7 @@ from .metadata import (
     scalar_text,
     READR_TRIM_CHARS,
     _absolute_iri_shape,
+    _csv_rows,
     _is_review_iri,
     _PACKED_SUFFIXES,
     _quoted_cell,
@@ -849,7 +850,7 @@ def _check_package_write_dir(
 
 
 def _recorded_decisions(suggestions_path: Path) -> Optional[List[str]]:
-    """The review decisions in a ``semantic_suggestions.csv``, or ``None`` where it cannot be read.
+    """The review decisions in a ``semantic_suggestions.csv``, or ``None`` where it can hide one.
 
     Mirrors ``.ms_recorded_decisions()``. ``not_selected`` marks a row beside the one that
     was accepted, so it is no decision of its own.
@@ -862,15 +863,18 @@ def _recorded_decisions(suggestions_path: Path) -> Optional[List[str]]:
         return []
     except Exception:
         return None
-    if "decision" not in rows.columns:
-        return []
-    return [
+    decisions = [] if "decision" not in rows.columns else [
         value
         for value in rows["decision"].map(
             lambda entry: "" if pd.isna(entry) else str(entry).strip()
         )
         if value and value != "not_selected"
     ]
+    # A row with too few or too many cells can have its decision in another column. readr
+    # warns of such a row, and pandas does not.
+    if not decisions and len({len(row) for row in _csv_rows(suggestions_path)}) != 1:
+        return None
+    return decisions
 
 
 def _install_suggestions(path: Path, suggestions: Optional[bytes]) -> bool:
@@ -891,7 +895,7 @@ def _install_suggestions(path: Path, suggestions: Optional[bytes]) -> bool:
         return suggestions is not None
 
     holds = (
-        "could not be read, so it can hold review decisions" if decisions is None
+        "could not be read in full and can hold review decisions" if decisions is None
         else f"records {len(decisions)} review decision{'' if len(decisions) == 1 else 's'}"
     )
     if suggestions is None:

@@ -83,12 +83,18 @@ def test_an_old_shortlist_with_no_decision_goes_as_before(package, old):
     assert path.read_bytes() != old
 
 
-def test_a_file_that_cannot_be_read_can_hold_decisions(package):
+@pytest.mark.parametrize("row", [
+    b'demo,counts,fish,"https://example.org/x,accept,checked\n',
+    # A decision that is one column too far to the right, and one that is cut off.
+    b"demo,counts,fish, caught,,accept,checked\n",
+    b"demo,counts,fish,https://example.org/x\n",
+])
+def test_a_file_that_cannot_be_read_in_full_can_hold_decisions(package, row):
     root, write = package
-    damaged = HEADER + b'demo,counts,fish,"https://example.org/x,accept,checked\n'
+    damaged = HEADER + row
     (root / "semantic_suggestions.csv").write_bytes(damaged)
     said, = write(overwrite=True)
-    assert "could not be read, so it can hold review decisions" in said
+    assert "could not be read in full and can hold review decisions, so it stays" in said
     assert shortlists(root) == {"semantic_suggestions.csv": damaged}
 
 

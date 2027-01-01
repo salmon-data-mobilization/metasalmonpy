@@ -5,7 +5,7 @@
 * **`create_sdp(overwrite=True)` no longer loses recorded review decisions** (issue #166). Releases up to 0.6.3 deleted or replaced a `semantic_suggestions.csv` with decisions and their reasons, and said nothing. Now a warning says where they are.
   - Where the call makes no new suggestions, such as with `seed_semantics=False`, the file stays as it is.
   - Where it makes new ones, the old file is first saved as `semantic_suggestions-reviewed.csv`, or `semantic_suggestions-reviewed-2.csv` and so on where that name is taken. The new metadata does not have the decisions, so record them again where they still hold.
-  - A file that cannot be read is kept in the same way, because it can hold decisions. A file with no decision is replaced or deleted as before. `prune=True` still deletes the file, after its warning.
+  - A file that cannot be read in full is kept in the same way, because it can hold decisions. That is also a file with no decision where a row has too few or too many cells, because its decision can be in another column. Any other file with no decision is replaced or deleted as before. `prune=True` still deletes the file, after its warning.
 
   metasalmon has the same rule (metasalmon issue #371).
 
