@@ -106,6 +106,7 @@ UNREAD = {
     "UTF-16 with a mark": lambda text: text.encode("utf-16"),
     "UTF-16 without a mark": lambda text: text.encode("utf-16-le"),
     "a quote that does not close": lambda text: (text + 'x,"y\n').encode(),
+    "a NUL byte": lambda text: (text + "x,y\0\n").encode(),
     "no file_name column": lambda text: text.replace("file_name", "file", 1).encode(),
 }
 
@@ -126,6 +127,23 @@ def test_prune_stops_where_nobody_could_read_the_old_tables(tmp_path, damage):
     other.unlink()
     _write_again(target, package, prune=True)
     assert "obs" in read_salmon_datapackage(str(target))["resources"]
+
+
+def test_prune_stops_where_an_open_quote_joins_two_rows(tmp_path):
+    """The reader gives the first table and says nothing of the second."""
+    target = _package(tmp_path)
+    package = read_salmon_datapackage(str(target))
+    other = target / "data" / "other.csv"
+    other.write_text("a\n1\n", encoding="utf-8")
+    (target / "metadata" / "tables.csv").write_text(
+        "dataset_id,table_id,file_name,table_label,description\n"
+        'demo,obs,data/obs.csv,Obs,"Counts, by site\n'
+        'demo,other,data/other.csv,Other,"Counts, by year"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="would delete or replace data/other.csv"):
+        _write_again(target, package, prune=True)
+    assert other.exists()
 
 
 def test_prune_names_a_listed_file_outside_data(tmp_path):
@@ -220,8 +238,41 @@ def test_prune_has_no_stop_where_the_reader_took_the_file_from_the_descriptor(tm
     descriptor = json.loads((target / "datapackage.json").read_text(encoding="utf-8"))
     descriptor["resources"].append({"name": "other", "path": "data/rivière.csv"})
     (target / "datapackage.json").write_text(json.dumps(descriptor), encoding="utf-8")
+    # A name that the reader does not have, or an earlier resource with the same name.
+    for entries in ([{"path": "data/rivière.csv"}],
+                    [{"name": "x", "path": "data/rivière.csv"}, {"name": "x", "path": "data/obs.csv"}]):
+        changed = {**descriptor, "resources": entries}
+        (target / "datapackage.json").write_text(json.dumps(changed), encoding="utf-8")
+        with pytest.raises(ValueError, match="rivière.csv"):
+            _write_again(target, package, prune=True)
+    (target / "datapackage.json").write_text(json.dumps(descriptor), encoding="utf-8")
     _write_again(target, package, prune=True)
     assert not other.exists()
+
+
+def test_the_descriptor_counts_only_where_the_reader_takes_it(tmp_path):
+    target = _package(tmp_path)
+    package = read_salmon_datapackage(str(target))
+    _, tables = _with_another_table(target)
+    tables.write_bytes(tables.read_bytes().decode().encode("cp1252"))
+    descriptor = json.loads((target / "datapackage.json").read_text(encoding="utf-8"))
+    descriptor["resources"].append({"name": "other", "path": "data/rivière.csv"})
+    (target / "datapackage.json").write_text(json.dumps(descriptor), encoding="utf-8")
+    with pytest.raises(ValueError, match="rivière.csv"):
+        _write_again(target, package, prune=True)
+
+
+def test_prune_reads_the_names_in_utf_16(tmp_path):
+    """With a mark the text is known, so an unlisted name is no reason to stop."""
+    target = _package(tmp_path)
+    package = read_salmon_datapackage(str(target))
+    _, tables = _with_another_table(target, name="old")
+    (target / "data" / "été.csv").write_text("a\n1\n", encoding="utf-8")
+    text = tables.read_text(encoding="utf-8")
+    for encoding, named in (("utf-16", "data/old.csv"), ("utf-16-le", "data/old.csv, data/été.csv")):
+        tables.write_bytes(text.encode(encoding))
+        with pytest.raises(ValueError, match=f"replace {named}. tables.csv"):
+            _write_again(target, package, prune=True)
 
 
 def test_create_sdp_with_prune_stops_and_names_ten_files_at_most(tmp_path):

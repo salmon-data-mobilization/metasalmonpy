@@ -14,7 +14,7 @@
   - To keep the rows, save `tables.csv` as UTF-8 or repair it, read the package again, and give those tables to the call. If you do not want them, delete the files.
   - Where the encoding of `tables.csv` is not known, each file whose name is not ASCII counts as listed, because the names cannot be compared. Where `tables.csv` can be read, `prune=True` works as before.
 
-  metasalmon has the same stop (hub item B-651).
+  metasalmon has the same stop (hub item B-651). `PARITY.md` row 76 has the small differences. This is the `prune=True` half of hub item B-670.
 
 * **The small example, 30 rows of Fraser coho, says which year `ANALYSIS_YR` gives, and names no wrong method.** The dictionary had "Brood/run year of escapement estimate" and no term, and these two years differ by several years for the same fish. It now has the text and the term of the larger example, `smn:returnYear`. `tables.csv` gave an aerial survey count as the method of the whole table, and no row has an aerial survey. That cell is now blank. If you copied `column_dictionary.csv` or `tables.csv` from the package, make the same two changes. metasalmon has the same change.
 
