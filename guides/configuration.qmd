@@ -13,6 +13,12 @@ separate opt-in path through `chat_provider=` or `chat_request_fn=`. The S16 pla
 removes these in-package provider paths in 0.7.0; this page describes their
 current controls.
 
+## Startup message
+
+| Environment variable | Meaning |
+| --- | --- |
+| `METASALMONPY_QUIET` | Hide the two lines that `import metasalmonpy` writes to stderr: the installed version and the reminder to run `check_for_updates()`. Any value other than empty, `0` or `false` hides them. Unlike the other settings on this page, it is read when the package is imported, so set it before the import. |
+
 ## SDP schema
 
 | Setting | Meaning and precedence |
