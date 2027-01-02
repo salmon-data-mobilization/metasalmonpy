@@ -118,3 +118,27 @@ def test_import_succeeds_where_stderr_cannot_be_written(stream):
     result = run(script)
     assert result.returncode == 0
     assert result.stdout == metasalmonpy.__version__ + "\n"
+
+
+@pytest.mark.parametrize("method", ["spawn", "forkserver"])
+def test_a_pool_of_worker_processes_gives_one_copy(method, tmp_path):
+    # A file, not -c, so each worker runs the top of the script again and
+    # imports the package, as the workers of a user's script do.
+    script = tmp_path / "pool_script.py"
+    script.write_text(
+        # The path is in the script, because the forkserver has no arguments.
+        IMPORT.replace("sys.argv[1]", repr(str(ROOT)))
+        + "import multiprocessing\n"
+        + "if __name__ == '__main__':\n"
+        + f"    with multiprocessing.get_context({method!r}).Pool(4) as pool:\n"
+        + "        print(sum(pool.map(abs, range(8))))\n",
+        encoding="utf-8",
+    )
+    env = {k: v for k, v in os.environ.items() if k != "METASALMONPY_QUIET"}
+    result = subprocess.run(
+        [sys.executable, str(script)],
+        capture_output=True, text=True, timeout=300, env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "28\n"
+    assert result.stderr == MESSAGE

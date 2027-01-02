@@ -197,7 +197,8 @@ def _startup_message() -> None:
     Two lines on stderr, never stdout, and no network request:
     ``check_for_updates()`` runs only when the user calls it. Set
     ``METASALMONPY_QUIET=1`` to hide it, as ``suppressPackageStartupMessages()``
-    does in R. Not a warning, so ``python -W error`` still imports the package,
+    does in R. A worker process of ``multiprocessing`` shows nothing, so a pool
+    gives one copy. Not a warning, so ``python -W error`` still imports the package,
     and no fault of the stream (``None`` under pythonw, or closed) stops the
     import.
     """
@@ -207,6 +208,20 @@ def _startup_message() -> None:
     try:
         if os.environ.get("METASALMONPY_QUIET", "").strip().lower() not in ("", "0", "false"):
             return
+        # A worker of multiprocessing imports the package again under spawn and
+        # forkserver, and so does the fork server itself. Only the process that
+        # the user started shows the message. ``_inheriting`` is the flag that
+        # multiprocessing sets while such a process runs the main script again;
+        # the fork server has the name and the parent of a main process.
+        process = sys.modules.get("multiprocessing.process")
+        if process is not None:
+            current = process.current_process()
+            if (
+                current.name != "MainProcess"
+                or process.parent_process() is not None
+                or getattr(current, "_inheriting", False)
+            ):
+                return
         sys.stderr.write(
             f"metasalmonpy {__version__}\n"
             "This package changes often. Run metasalmonpy.check_for_updates() "
