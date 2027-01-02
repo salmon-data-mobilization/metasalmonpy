@@ -2533,6 +2533,32 @@ def _descriptor_cell(*places, allowed=_JSON_VALUE):
     return None
 
 
+def _refuse_tables_with_no_id_or_file(tables: pd.DataFrame, source: str) -> None:
+    """Stop where ``tables.csv`` has rows and no ``table_id`` or no ``file_name`` column.
+
+    Mirrors the stop of metasalmon's ``read_salmon_datapackage()`` (metasalmonpy issue
+    #168). The reader finds each table by these two columns. Without one of them it gave
+    no tables and said nothing, which looks like a package with no tables. A typing error
+    in the header does it, and so does a file that a spreadsheet program saved with
+    semicolons for commas, whose header is one name.
+    """
+    missing = [name for name in ("table_id", "file_name") if name not in tables.columns]
+    if tables.empty or not missing:
+        return
+    semicolons = any(";" in str(name) for name in tables.columns)
+    raise ValueError(
+        f"{source} has {' and '.join(f'no {name}' for name in missing)} column, so the "
+        "tables of the package cannot be read. Each row of the file needs the table_id of "
+        "its table and the file_name of its data file. "
+        + (
+            "The header has semicolons, which some spreadsheet programs write for commas. "
+            f"Save {source} with commas between its values"
+            if semicolons else f"Add what is missing to the header of {source}"
+        )
+        + ", then read the package again."
+    )
+
+
 def read_salmon_datapackage(path: str) -> Dict[str, object]:
     """
     Read a Salmon Data Package from canonical CSV metadata when available.
@@ -2552,6 +2578,9 @@ def read_salmon_datapackage(path: str) -> Dict[str, object]:
     each row, and one warning names the file and the rows. Where one has a value, the read stops, and the error names the file, the row
     and the value.
 
+    A ``tables.csv`` that has rows and no ``table_id`` or no ``file_name`` column stops the
+    read, and the error names the column (metasalmonpy issue #168).
+
     A damaged CSV file stops the read, and the error names the file and the line: one with
     a NUL byte, which a file in UTF-16 has, one with a quote that does not close, and a
     packed file, such as a ``.csv.gz``, that is cut short. A metadata CSV with no header
@@ -2570,10 +2599,12 @@ def read_salmon_datapackage(path: str) -> Dict[str, object]:
 
     if dataset_path.exists() and tables_path.exists() and dict_path.exists():
         dataset_meta = normalize_dataset_meta(_read_metadata_csv(dataset_path))
-        table_meta = normalize_table_meta(_read_metadata_csv(tables_path))
+        tables_source = tables_path.relative_to(target).as_posix()
+        tables_as_read = _read_metadata_csv(tables_path)
+        _refuse_tables_with_no_id_or_file(tables_as_read, tables_source)
+        table_meta = normalize_table_meta(tables_as_read)
         dictionary = normalize_dictionary(_read_metadata_csv(dict_path))
         dictionary["required"] = parse_logical(dictionary["required"])
-        tables_source = tables_path.relative_to(target).as_posix()
     else:
         tables_source = "datapackage.json"
         if not json_path.exists():

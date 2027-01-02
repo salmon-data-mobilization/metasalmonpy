@@ -9,6 +9,8 @@
 
 * **`read_salmon_datapackage()` warns where it leaves out blank cells that have no column** (issue #167). A value with a comma and no double quotes, such as `Counts by stream, and year`, moves each later value of its row one column, and nothing showed it where the last cell of the row was blank. One warning for each such file now names the file and the rows. A comma at the end of each row gets the same warning, and the file is read as before. metasalmon has the same warning.
 
+* **`read_salmon_datapackage()` stops where `tables.csv` has no `table_id` or no `file_name` column** (issue #168). A typing error in the header, such as `filename`, or a file that a spreadsheet program saved with semicolons for commas, gave a package with no tables and no message. The error now names the file and the column, as in metasalmon.
+
 ## 0.6.4
 
 Joint release with metasalmon 0.6.4. It repairs faults that lost data or changed it with no message, so update if you use 0.6.3 or an earlier release.

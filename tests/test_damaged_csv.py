@@ -356,6 +356,49 @@ def test_an_empty_data_file_is_still_a_table_with_no_columns(package):
     assert answer["resources"]["c"].shape == (0, 0) and said == []
 
 
+# --- a tables.csv with no table_id or no file_name column (metasalmonpy issue #168) ------
+
+
+def tables_with(root: Path, change) -> Path:
+    tables = root / "metadata" / "tables.csv"
+    tables.write_text(change(tables.read_text(encoding="utf-8")), encoding="utf-8")
+    return tables
+
+
+@pytest.mark.parametrize(("change", "missing", "hint"), [
+    # A typing error in the header. The reader gave no tables, and said nothing.
+    (lambda text: text.replace("file_name", "filename", 1), "no file_name column", None),
+    (lambda text: text.replace("table_id", "table", 1), "no table_id column", None),
+    # What Excel writes in some countries.
+    (lambda text: text.replace(",", ";"), "no table_id and no file_name column", "semicolons"),
+])
+def test_a_tables_csv_with_no_file_name_column_stops_the_read(package, change, missing, hint):
+    tables_with(package, change)
+    error, said = call(ms.read_salmon_datapackage, str(package))
+    assert isinstance(error, ValueError), repr(error)
+    assert str(error).startswith(
+        f"metadata/tables.csv has {missing}, so the tables of the package cannot be read."
+    )
+    assert "Each row of the file needs the table_id of its table and the file_name of its data file." in str(error)
+    assert "then read the package again" in str(error)
+    assert (hint is None) or hint in str(error)
+    assert said == []
+    # Validation stopped before, and still does.
+    assert isinstance(call(ms.validate_salmon_datapackage, str(package))[0], ValueError)
+
+
+def test_a_tables_csv_with_no_rows_and_no_file_name_column_is_a_package_with_no_tables(package):
+    # As in metasalmon: a file with no rows lists no table, so no column is missing for one.
+    tables_with(package, lambda text: text.splitlines()[0].replace("file_name", "filename") + "\n")
+    answer, said = call(ms.read_salmon_datapackage, str(package))
+    assert answer["resources"] == {} and said == []
+
+
+def test_a_tables_csv_with_its_two_columns_and_no_other_is_read(package):
+    (package / "metadata" / "tables.csv").write_text("file_name,table_id\ndata/c.csv,c\n", encoding="utf-8")
+    assert rows_of(package) == [["A", "x", "p"], ["B", "y", "q"], ["C", "z", "r"]]
+
+
 # --- good files: no stop and no warning -------------------------------------------------
 
 GOOD = {
