@@ -2695,7 +2695,12 @@ _OTHER_ID = "https://example.org/mappings/other"
 
 
 def _gear_sdp(tmp_path):
-    """A package whose set ``gear`` has the file ``Gear.sssom.tsv``."""
+    """A package whose set ``gear`` has the file ``Gear.sssom.tsv``.
+
+    A test that needs a source with the name ``gear.sssom.tsv`` puts it in a
+    folder of its own: on a disk that ignores case, the two names are one file in
+    one folder, and the second source would replace the first.
+    """
     sources = tmp_path / "sources"
     sources.mkdir()
     write_raw(sources / "Gear.sssom.tsv", sssom_text(mapping_set_id=_GEAR_ID))
@@ -2709,7 +2714,10 @@ def test_names_that_differ_only_in_case_are_one_file_for_a_set_that_stays(tmp_pa
     # This runs on a disk that respects case, where the two names are two files.
     # On a disk that ignores case, the new set would replace the set that stays.
     sdp, sources, semantic = _gear_sdp(tmp_path)
-    other = write_raw(sources / "gear.sssom.tsv", sssom_text(mapping_set_id=_OTHER_ID))
+    (tmp_path / "other").mkdir()
+    other = write_raw(
+        tmp_path / "other" / "gear.sssom.tsv", sssom_text(mapping_set_id=_OTHER_ID)
+    )
     before = _files(sdp)
     pattern = (
         r"no file was changed\. \S*Gear\.sssom\.tsv has the mapping set "
@@ -2723,10 +2731,15 @@ def test_names_that_differ_only_in_case_are_one_file_for_a_set_that_stays(tmp_pa
 
 
 def test_two_sets_of_one_call_cannot_have_names_that_differ_only_in_case(tmp_path):
-    sources = tmp_path / "sources"
-    sources.mkdir()
-    first = write_raw(sources / "Gear.sssom.tsv", sssom_text(mapping_set_id=_GEAR_ID))
-    second = write_raw(sources / "gear.sssom.tsv", sssom_text(mapping_set_id=_OTHER_ID))
+    # One folder for each source, so that a disk that ignores case has the two.
+    (tmp_path / "first").mkdir()
+    (tmp_path / "second").mkdir()
+    first = write_raw(
+        tmp_path / "first" / "Gear.sssom.tsv", sssom_text(mapping_set_id=_GEAR_ID)
+    )
+    second = write_raw(
+        tmp_path / "second" / "gear.sssom.tsv", sssom_text(mapping_set_id=_OTHER_ID)
+    )
     sdp = tmp_path / "sdp"
     sdp.mkdir()
     with pytest.raises(ValueError, match="duplicate output filenames.*differ only in case"):
@@ -2738,8 +2751,10 @@ def test_a_set_of_the_call_replaces_itself_under_a_name_that_differs_in_case(
     tmp_path, capsys
 ):
     sdp, sources, semantic = _gear_sdp(tmp_path)
-    renamed = sources / "gear.sssom.tsv"
-    (sources / "Gear.sssom.tsv").rename(renamed)
+    (tmp_path / "renamed").mkdir()
+    renamed = write_raw(
+        tmp_path / "renamed" / "gear.sssom.tsv", sssom_text(mapping_set_id=_GEAR_ID)
+    )
     capsys.readouterr()
     write_sdp_sssom(sdp, renamed, overwrite=True)
     assert capsys.readouterr().out == ""
