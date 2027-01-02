@@ -28,6 +28,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -1767,6 +1768,29 @@ def _manifest_bytes(entries: List[Dict[str, object]]) -> bytes:
     )
 
 
+def _manifest_entry(
+    path: str, payload: bytes, mapping_set: SssomMappingSet
+) -> Dict[str, object]:
+    """Mirror ``.ms_sssom_manifest_entry``.
+
+    One entry of the manifest, for a set that a call writes and for one that it
+    keeps: the same fields in the same order.
+    """
+    metadata = mapping_set.metadata
+    return {
+        "path": path,
+        "sha256": hashlib.sha256(payload).hexdigest(),
+        "row_count": int(len(mapping_set.mappings)),
+        "mapping_set_id": metadata["mapping_set_id"],
+        "mapping_set_version": metadata["mapping_set_version"],
+        "license": metadata["license"],
+        "subject_source": metadata["subject_source"],
+        "subject_source_version": metadata["subject_source_version"],
+        "object_source": metadata["object_source"],
+        "object_source_version": metadata["object_source_version"],
+    }
+
+
 def _assert_contained(root: Path, candidate: Path, label: str) -> Path:
     """Mirror ``.ms_sssom_assert_contained`` using resolved real paths."""
     real_root = Path(os.path.realpath(str(root)))
@@ -1797,6 +1821,20 @@ def write_sdp_sssom(
     not turn semantic suggestions or variable decompositions into mappings;
     ``mapping_sets=None`` is therefore a no-op.
 
+    A package can hold several mapping sets, and ``mapping-sets.json`` lists each
+    of them. With ``overwrite=True``, a mapping set that this file lists and that
+    the call does not write again stays in the list, and its file is not changed.
+    One message names the mapping sets that stay. A mapping set of the call
+    replaces the one that has the same ``mapping_set_id``. Where its source file
+    has another name than before, the mapping set gets a new file, and its old
+    file stays in ``metadata/semantic/`` with no entry in ``mapping-sets.json``.
+    You can delete that file. To take a mapping set out of a package, delete its
+    file and ``mapping-sets.json``, then write each mapping set that stays. That
+    call needs ``overwrite=True``, because the files of those mapping sets are
+    there. The call stops and changes no file where
+    ``mapping-sets.json`` cannot be read, and where the file of a mapping set
+    that stays is missing or is not the file that ``mapping-sets.json`` records.
+
     Parameters
     ----------
     path:
@@ -1812,7 +1850,8 @@ def write_sdp_sssom(
         A number or a date is written as its text. The new files are read back from a
         temporary copy before a file of the package is changed.
     overwrite:
-        Replace files managed by this writer when ``True``.
+        Replace files managed by this writer when ``True``. The mapping sets
+        that the call does not write stay in the package.
 
     Returns
     -------
@@ -1836,6 +1875,7 @@ def write_sdp_sssom(
             "mapping_sets contains duplicate mapping_set_id values."
         )
     sets = [entry for _, entry in sorted(zip(ids, sets), key=lambda pair: pair[0])]
+    ids = sorted(ids)
 
     filenames = [_safe_filename(entry) for entry in sets]
     if len(set(filenames)) != len(filenames):
@@ -1843,28 +1883,26 @@ def write_sdp_sssom(
             "mapping_sets resolves to duplicate output filenames; use "
             "distinct safe source filenames."
         )
+    # Two names that differ only in case are one file on a disk that ignores case,
+    # so they are one name here on every system.
+    folded = [name.lower() for name in filenames]
+    same_file = [name for name in filenames if folded.count(name.lower()) > 1]
+    if same_file:
+        raise ValueError(
+            "mapping_sets resolves to duplicate output filenames; use distinct safe "
+            f"source filenames. The file names {', '.join(same_file)} differ only in "
+            "case, and a disk that ignores case has one file for them."
+        )
     if any(_SAFE_FILENAME_RE.match(name) is None for name in filenames):
         raise ValueError("A generated SSSOM output filename is unsafe.")
 
     payloads = [_canonical_bytes(entry) for entry in sets]
-    entries: List[Dict[str, object]] = []
-    for index, entry in enumerate(sets):
-        metadata = entry.metadata
-        entries.append(
-            {
-                "path": f"metadata/semantic/{filenames[index]}",
-                "sha256": hashlib.sha256(payloads[index]).hexdigest(),
-                "row_count": int(len(entry.mappings)),
-                "mapping_set_id": metadata["mapping_set_id"],
-                "mapping_set_version": metadata["mapping_set_version"],
-                "license": metadata["license"],
-                "subject_source": metadata["subject_source"],
-                "subject_source_version": metadata["subject_source_version"],
-                "object_source": metadata["object_source"],
-                "object_source_version": metadata["object_source_version"],
-            }
+    entries: List[Dict[str, object]] = [
+        _manifest_entry(
+            f"metadata/semantic/{filenames[index]}", payloads[index], entry
         )
-    manifest_payload = _manifest_bytes(entries)
+        for index, entry in enumerate(sets)
+    ]
 
     semantic_directory = root / "metadata" / "semantic"
     manifest_path = semantic_directory / "mapping-sets.json"
@@ -1889,13 +1927,26 @@ def write_sdp_sssom(
             + "."
         )
 
+    # A set that the manifest lists and that this call does not write stays in the
+    # manifest (hub B-590). The manifest is the only list of the sets of a package,
+    # so a set that leaves it is read by nothing.
+    kept: List[Dict[str, object]] = []
+    if manifest_path.exists():
+        kept = _kept_entries(root, manifest_path, ids, entries)
+    kept_ids = [str(entry["mapping_set_id"]) for entry in kept]
+    entries = sorted(entries + kept, key=lambda entry: str(entry["mapping_set_id"]))
+    manifest_payload = _manifest_bytes(entries)
+
     # The check comes before the change: the same bytes go into a temporary package
-    # first, and are read back there as they will be read here.
+    # first, and are read back there as they will be read here. The files of the
+    # sets that stay are copied there, so the check reads the whole manifest.
     with tempfile.TemporaryDirectory(prefix="sssom-stage-") as stage:
         staged = Path(stage).resolve()
         (staged / "metadata" / "semantic").mkdir(parents=True)
         for payload, managed in zip(payloads + [manifest_payload], managed_paths):
             _atomic_write(payload, staged / managed.relative_to(root))
+        for entry in kept:
+            shutil.copyfile(root / str(entry["path"]), staged / str(entry["path"]))
         try:
             validate_sdp_sssom(staged)
         except ValueError as error:
@@ -1913,7 +1964,150 @@ def write_sdp_sssom(
 
     # Read back the exact artifacts rather than trusting an in-memory plan.
     validate_sdp_sssom(root)
+    if kept_ids:
+        one = len(kept_ids) == 1
+        print(
+            f"{manifest_path} still lists {len(kept_ids)} mapping set{'' if one else 's'} "
+            f"that this call did not write, and {'its file was' if one else 'their files were'} "
+            f"not changed: {', '.join(kept_ids)}. To take a mapping set out of the package, "
+            "delete its file and mapping-sets.json, then write each mapping set that stays."
+        )
     return str(manifest_path)
+
+
+def _kept_entries(
+    root: Path,
+    manifest_path: Path,
+    ids: Sequence[str],
+    entries: Sequence[Mapping[str, object]],
+) -> List[Dict[str, object]]:
+    """Mirror ``.ms_sssom_kept_entries``.
+
+    The entries of the manifest of a package for the sets that a call does not
+    write, each made again from its file. ``ids`` and ``entries`` are those of the
+    sets that the call writes. The call stops, before a file is changed, where it
+    cannot tell which sets the manifest lists, and where the file of a set that
+    stays is not the file that the manifest records.
+    """
+
+    def stop_unchanged(problem: str, remedy: str) -> ValueError:
+        return ValueError(
+            "The SSSOM mapping sets cannot be written, and no file was changed. "
+            f"{problem} {remedy}"
+        )
+
+    take_out = (
+        f"To take a mapping set out of the package, delete {manifest_path} and the "
+        "file of the set, and write each mapping set that stays."
+    )
+    cannot_read = (
+        "The call keeps each mapping set of that file that it does not write, so it "
+        "must read the file. Repair it, or delete it and write each mapping set of the "
+        "package in one call."
+    )
+    try:
+        manifest = _read_manifest(root)
+    except (ValueError, OSError) as error:
+        raise stop_unchanged(f"{manifest_path} cannot be read. {error}", cannot_read) from None
+    if not isinstance(manifest["mapping_sets"], list):
+        raise stop_unchanged(
+            f"{manifest_path} cannot be read. Its mapping_sets is not a list of entries.",
+            cannot_read,
+        )
+
+    kept: List[Dict[str, object]] = []
+    # Where the call writes each new set, with each link resolved. The folder is
+    # there, because the manifest is in it. A new file that is a link stopped the
+    # call before this.
+    new_paths = [str(entry["path"]) for entry in entries]
+    folder = os.path.realpath(str(manifest_path.parent))
+    new_files = [os.path.join(folder, os.path.basename(path)) for path in new_paths]
+    for index, entry in enumerate(manifest["mapping_sets"], start=1):
+        mapping_set_id = entry.get("mapping_set_id") if isinstance(entry, dict) else None
+        if not isinstance(mapping_set_id, str) or not mapping_set_id:
+            raise stop_unchanged(
+                f"Entry {index} of {manifest_path} has no mapping_set_id, so the call "
+                "cannot tell if it writes that mapping set.",
+                "Give the entry its mapping_set_id, or delete the manifest and write "
+                "each mapping set of the package in one call.",
+            )
+        if mapping_set_id in ids:
+            continue
+        try:
+            payload, mapping_set = _validate_manifest_entry(root, entry, index)
+        except (ValueError, OSError) as error:
+            if _kept_file_is_refused(root, entry):
+                # The file is the one that the manifest records, so a copy of it and
+                # a second write of it are refused too.
+                remedy = "Correct that mapping set and write it with this function, or take it out."
+            else:
+                remedy = (
+                    "Put the file back as the manifest records it, or write that mapping "
+                    "set in the same call."
+                )
+            raise stop_unchanged(
+                f"Entry {index} of {manifest_path} is the mapping set {mapping_set_id}, "
+                f"which this call does not write and so must keep. {error}",
+                f"{remedy} {take_out}",
+            ) from None
+        # The file of a set that stays must not be a file that the call writes. The
+        # comparison is of the resolved paths, because the file can be a link to
+        # another file of the package, and without case, because a disk that ignores
+        # case has one file for two names that differ only in case. The stage cannot
+        # find this: it is another folder, on a disk with its own rule.
+        kept_file = root / entry["path"]
+        resolved = os.path.realpath(str(kept_file))
+        taken = [
+            position
+            for position, new_file in enumerate(new_files)
+            if new_file.lower() == resolved.lower()
+        ]
+        if taken:
+            new_file = new_files[taken[0]]
+            remedy = "Give the new mapping set from a source file with another name."
+            if new_paths[taken[0]] == entry["path"]:
+                how = ""
+                remedy = (
+                    "Give the new mapping set from a source file with another name, or "
+                    "write the two mapping sets in one call."
+                )
+            elif new_file == resolved:
+                how = f" {kept_file} is a link to {resolved}."
+            else:
+                how = (
+                    f" The names {os.path.basename(resolved)} and "
+                    f"{os.path.basename(new_file)} differ only in case, and a disk that "
+                    "ignores case has one file for them."
+                )
+            raise stop_unchanged(
+                f"{kept_file} has the mapping set {mapping_set_id}, which this call "
+                "does not write, and the call would write the mapping set "
+                f"{ids[taken[0]]} to the same file.{how}",
+                f"{remedy} {take_out}",
+            )
+        kept.append(_manifest_entry(entry["path"], payload, mapping_set))
+    return kept
+
+
+def _kept_file_is_refused(root: Path, entry: object) -> bool:
+    """Mirror ``.ms_sssom_kept_file_is_refused``.
+
+    True where the file of an entry is the file that the manifest records, by its
+    hash, and the reader refuses it. Then the fault is in the content of the set,
+    and not in a file that is missing or changed.
+    """
+    if not isinstance(entry, dict) or not _manifest_safe_path(entry.get("path")):
+        return False
+    mapping_path = root / entry["path"]
+    if not mapping_path.exists() or mapping_path.is_dir():
+        return False
+    if hashlib.sha256(mapping_path.read_bytes()).hexdigest() != entry.get("sha256"):
+        return False
+    try:
+        read_sssom_mapping_set(mapping_path)
+    except (ValueError, OSError):
+        return True
+    return False
 
 
 # --- SDP-level validation ------------------------------------------------------
@@ -1932,13 +2126,12 @@ def _manifest_safe_path(value: object) -> bool:
 _MANIFEST_WRITER = "write_sdp_sssom"
 
 
-def _validate_manifest(root: Path) -> None:
-    """Mirror ``.ms_sssom_validate_manifest``.
+def _read_manifest(root: Path) -> Dict[str, object]:
+    """Mirror ``.ms_sssom_read_manifest``.
 
-    The provenance check accepts artifacts written by either mirror
-    implementation (PARITY.md entry 11): R's writer stamps
-    ``metasalmon::write_sdp_sssom`` + ``metasalmon_version``; this writer
-    stamps ``metasalmonpy.write_sdp_sssom`` + ``metasalmonpy_version``.
+    The manifest of a package as parsed JSON, after the checks that tell if this
+    package can read it: it is JSON, and it has the fields and the versions that
+    this package knows. ``_validate_manifest`` checks the rest.
     """
     manifest_path = root / "metadata" / "semantic" / "mapping-sets.json"
     data = _read_bytes(manifest_path, "SSSOM manifest")
@@ -1960,6 +2153,90 @@ def _validate_manifest(root: Path) -> None:
         raise ValueError(
             "SSSOM manifest declares an unsupported schema or SSSOM version."
         )
+    return manifest
+
+
+_MANIFEST_ENTRY_FIELDS = (
+    "path",
+    "sha256",
+    "row_count",
+    "mapping_set_id",
+    "mapping_set_version",
+    "license",
+    "subject_source",
+    "subject_source_version",
+    "object_source",
+    "object_source_version",
+)
+
+
+def _validate_manifest_entry(root: Path, entry: object, index: int):
+    """Mirror ``.ms_sssom_validate_manifest_entry``.
+
+    Checks entry ``index`` of a manifest against its file, and returns the bytes
+    of the file and the set that they hold.
+    """
+    required_entry = _MANIFEST_ENTRY_FIELDS
+    if not isinstance(entry, dict) or any(
+        name not in entry for name in required_entry
+    ):
+        raise ValueError(
+            f"SSSOM manifest mapping-set entry {index} is incomplete."
+        )
+    if not _manifest_safe_path(entry["path"]):
+        raise ValueError(
+            f"SSSOM manifest entry {index} does not use a safe relative "
+            "mapping-set path."
+        )
+    mapping_path = root / entry["path"]
+    if not mapping_path.exists() or mapping_path.is_dir():
+        raise FileNotFoundError(
+            f"SSSOM manifest references missing file {mapping_path}."
+        )
+    _assert_contained(root, mapping_path, "SSSOM mapping-set path")
+    file_bytes = _read_bytes(mapping_path)
+    actual_sha256 = hashlib.sha256(file_bytes).hexdigest()
+    if (
+        not isinstance(entry["sha256"], str)
+        or _SHA256_RE.match(entry["sha256"]) is None
+        or actual_sha256 != entry["sha256"]
+    ):
+        raise ValueError(
+            f"SSSOM mapping set {mapping_path} does not match its "
+            "manifest SHA-256 hash."
+        )
+
+    mapping_set = read_sssom_mapping_set(mapping_path)
+    row_count = entry["row_count"]
+    if (
+        isinstance(row_count, bool)
+        or not isinstance(row_count, (int, float))
+        or row_count != int(row_count)
+        or int(row_count) < 0
+        or int(row_count) != len(mapping_set.mappings)
+    ):
+        raise ValueError(
+            f"SSSOM mapping set {mapping_path} does not match its "
+            "manifest row count."
+        )
+    for field_name in required_entry[3:]:
+        if entry[field_name] != mapping_set.metadata.get(field_name):
+            raise ValueError(
+                f"SSSOM manifest field {field_name} does not match "
+                f"{mapping_path}."
+            )
+    return file_bytes, mapping_set
+
+
+def _validate_manifest(root: Path) -> None:
+    """Mirror ``.ms_sssom_validate_manifest``.
+
+    The provenance check accepts artifacts written by either mirror
+    implementation (PARITY.md entry 11): R's writer stamps
+    ``metasalmon::write_sdp_sssom`` + ``metasalmon_version``; this writer
+    stamps ``metasalmonpy.write_sdp_sssom`` + ``metasalmonpy_version``.
+    """
+    manifest = _read_manifest(root)
     provenance = manifest["provenance"]
     version_key = _provenance.version_field(provenance, _MANIFEST_WRITER)
     # Presence only, deliberately: metasalmon's SSSOM validator asks the
@@ -1970,72 +2247,12 @@ def _validate_manifest(root: Path) -> None:
         raise ValueError("SSSOM manifest provenance is incomplete.")
     if not isinstance(manifest["mapping_sets"], list) or not manifest["mapping_sets"]:
         raise ValueError("SSSOM manifest must contain at least one mapping set.")
-
-    required_entry = (
-        "path",
-        "sha256",
-        "row_count",
-        "mapping_set_id",
-        "mapping_set_version",
-        "license",
-        "subject_source",
-        "subject_source_version",
-        "object_source",
-        "object_source_version",
-    )
     paths: List[str] = []
     ids: List[str] = []
     for index, entry in enumerate(manifest["mapping_sets"], start=1):
-        if not isinstance(entry, dict) or any(
-            name not in entry for name in required_entry
-        ):
-            raise ValueError(
-                f"SSSOM manifest mapping-set entry {index} is incomplete."
-            )
-        if not _manifest_safe_path(entry["path"]):
-            raise ValueError(
-                f"SSSOM manifest entry {index} does not use a safe relative "
-                "mapping-set path."
-            )
+        _validate_manifest_entry(root, entry, index)
         paths.append(entry["path"])
         ids.append(entry["mapping_set_id"])
-        mapping_path = root / entry["path"]
-        if not mapping_path.exists() or mapping_path.is_dir():
-            raise FileNotFoundError(
-                f"SSSOM manifest references missing file {mapping_path}."
-            )
-        _assert_contained(root, mapping_path, "SSSOM mapping-set path")
-        file_bytes = _read_bytes(mapping_path)
-        actual_sha256 = hashlib.sha256(file_bytes).hexdigest()
-        if (
-            not isinstance(entry["sha256"], str)
-            or _SHA256_RE.match(entry["sha256"]) is None
-            or actual_sha256 != entry["sha256"]
-        ):
-            raise ValueError(
-                f"SSSOM mapping set {mapping_path} does not match its "
-                "manifest SHA-256 hash."
-            )
-
-        mapping_set = read_sssom_mapping_set(mapping_path)
-        row_count = entry["row_count"]
-        if (
-            isinstance(row_count, bool)
-            or not isinstance(row_count, (int, float))
-            or row_count != int(row_count)
-            or int(row_count) < 0
-            or int(row_count) != len(mapping_set.mappings)
-        ):
-            raise ValueError(
-                f"SSSOM mapping set {mapping_path} does not match its "
-                "manifest row count."
-            )
-        for field_name in required_entry[3:]:
-            if entry[field_name] != mapping_set.metadata.get(field_name):
-                raise ValueError(
-                    f"SSSOM manifest field {field_name} does not match "
-                    f"{mapping_path}."
-                )
     if len(set(paths)) != len(paths) or len(set(ids)) != len(ids):
         raise ValueError(
             "SSSOM manifest contains duplicate paths or mapping_set_id values."
