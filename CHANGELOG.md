@@ -15,6 +15,8 @@
 
 * **`write_sdp_semantic_closure()` stops where it cannot read `semantic_suggestions.csv`** (hub item B-627). With a byte that is not UTF-8 in the file, as a spreadsheet program can save it, or with a cell that has no column, the function read nothing from the file and said nothing. Each recorded reason became `REVIEW REQUIRED`, and a term that only the recorded search text finds was reported as an ontology gap. The error now names the file, the row and the column, and no file is changed. A byte that is not UTF-8 in a column that the function does not use, such as `label`, stops nothing.
 
+* **`apply_salmon_dictionary()` gives whole-number codes in a column of decimals their labels** (hub item B-578). pandas reads the codes 1 and 2 as 1.0 and 2.0 where one cell of the column is blank. In a column whose `value_type` is `string`, the function compared the text `1.0` with the code `1`, so each value became missing, with a warning that it was not in the code list. A number is now compared by its plain text, as in metasalmon, so 100000 is `100000` too.
+
 ## 0.6.4
 
 Joint release with metasalmon 0.6.4. It repairs faults that lost data or changed it with no message, so update if you use 0.6.3 or an earlier release.

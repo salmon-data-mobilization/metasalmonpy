@@ -627,5 +627,75 @@ class ApplyDictionaryCodeLabelTests(unittest.TestCase):
         self.assertEqual(result["gear"].isna().tolist(), [False, True])
 
 
+class ApplyDictionaryNumberCodeTests(unittest.TestCase):
+    """Hub item B-578: a number in a text column is compared with a code by its plain text.
+
+    pandas makes a column of decimals of whole-number codes where one cell is blank, and
+    the text that it has for 1 there is ``1.0``. The code in ``codes.csv`` is ``1``, so
+    each value found no code and became missing. metasalmon compares ``1`` with ``1``.
+    """
+
+    def _apply(self, column, code_values, labels=("Seine", "Gillnet", "Troll")):
+        codes = _code_list("gear", code_values, list(labels)[: len(code_values)])
+        result, reports, _ = _call_recording_warnings(
+            lambda: apply_salmon_dictionary(
+                pd.DataFrame({"gear": column}), _one_column_dictionary("gear", "string"), codes=codes
+            )
+        )
+        return [None if pd.isna(value) else value for value in result["gear"]], reports
+
+    def test_whole_numbers_in_a_column_of_decimals_get_their_labels(self):
+        columns = {
+            "float64": pd.Series([1.0, 2.0, 1.0]),
+            "Float64": pd.Series([1.0, 2.0, 1.0], dtype="Float64"),
+            "float32": pd.Series([1.0, 2.0, 1.0], dtype="float32"),
+        }
+        for name, column in columns.items():
+            with self.subTest(name):
+                self.assertEqual(self._apply(column, ["1", "2"]), (["Seine", "Gillnet", "Seine"], []))
+
+    def test_whole_number_codes_with_a_blank_cell_from_read_csv_get_their_labels(self):
+        import io
+
+        column = pd.read_csv(io.StringIO("gear,n\n1,5\n,6\n2,7\n"))["gear"]
+        self.assertTrue(pd.api.types.is_float_dtype(column.dtype))
+        self.assertEqual(self._apply(column, ["1", "2"]), (["Seine", None, "Gillnet"], []))
+
+    def test_a_large_and_a_small_number_get_their_labels_as_in_metasalmon(self):
+        # The three of metasalmon's B-577, and a number that pandas writes as 1e+16.
+        column = pd.Series([100000.0, 0.0001, 3000000.0])
+        self.assertEqual(
+            self._apply(column, ["100000", "0.0001", "3000000"]), (["Seine", "Gillnet", "Troll"], [])
+        )
+        self.assertEqual(
+            self._apply(pd.Series([1e16, 2.5]), ["10000000000000000", "2.5"]), (["Seine", "Gillnet"], [])
+        )
+
+    def test_a_number_that_is_no_code_is_named_by_its_plain_text(self):
+        values, reports = self._apply(pd.Series([1.0, 3.0, 0.5]), ["1", "2"])
+        self.assertEqual(values, ["Seine", None, None])
+        self.assertEqual(
+            reports, ["Column 'gear' has 2 values not in its code list; they become missing: '3' and '0.5'"]
+        )
+
+    def test_a_code_that_has_the_text_of_pandas_for_the_number_keeps_its_label(self):
+        # A code list in memory, made from the column itself. It had its labels before.
+        self.assertEqual(self._apply(pd.Series([1.0, 2.0]), ["1.0", "2.0"]), (["Seine", "Gillnet"], []))
+
+    def test_text_and_whole_number_columns_are_compared_as_before(self):
+        self.assertEqual(self._apply(pd.Series([1, 2]), ["1", "2"]), (["Seine", "Gillnet"], []))
+        self.assertEqual(
+            self._apply(pd.Series([12345678901234567, 2]), ["12345678901234567", "2"]),
+            (["Seine", "Gillnet"], []),
+        )
+        self.assertEqual(self._apply(pd.Series([0.5, 1.5]), ["0.5", "1.5"]), (["Seine", "Gillnet"], []))
+        # Text is no number: "1.0" is not the code "1".
+        values, reports = self._apply(pd.Series(["1.0", "2"]), ["1", "2"])
+        self.assertEqual(values, [None, "Gillnet"])
+        self.assertEqual(
+            reports, ["Column 'gear' has 1 value not in its code list; it becomes missing: '1.0'"]
+        )
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
