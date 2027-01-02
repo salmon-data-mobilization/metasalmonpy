@@ -116,6 +116,79 @@ def test_a_short_row_in_a_metadata_file_gets_the_warning_too(package):
     assert "below the header: 1." in said[0]
 
 
+# --- blank cells with no column (metasalmonpy issue #167) -------------------------------
+
+WRONG_COLUMNS = (
+    "Where a value of such a row has a comma and no double quotes, the values after it are "
+    "in the wrong columns: put that value in double quotes."
+)
+
+
+def test_a_comma_with_no_quotes_before_a_blank_last_cell_gets_a_warning(tmp_path):
+    root = tmp_path / "package"
+    counts = pd.DataFrame({"stream": ["A", "B"], "count": [1, 2]})
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        ms.create_sdp({"catch": counts}, path=str(root), dataset_id="demo", seed_semantics=False)
+    tables = root / "metadata" / "tables.csv"
+    good = tables.read_text(encoding="utf-8")
+    described = pd.read_csv(tables, dtype=str, keep_default_na=False)["description"].iloc[0]
+    assert described and good.count(described) == 1 and good.rstrip("\n").endswith(",")
+    tables.write_text(good.replace(described, "Counts by stream, and year"), encoding="utf-8")
+
+    answer, said = call(ms.read_salmon_datapackage, str(root))
+    # The values are where they were in 0.6.4: the file does not say which comma is wrong.
+    assert answer["tables"]["description"].iloc[0] == "Counts by stream"
+    assert answer["tables"]["observation_unit"].iloc[0] == "and year"
+    assert len(said) == 1
+    assert said[0].startswith(
+        f"{tables} has 1 row with more cells than the header. The cells with no column are "
+        "blank, and they are left out."
+    )
+    assert "counted from the first row below the header: 1." in said[0]
+    assert WRONG_COLUMNS in said[0]
+
+
+@pytest.mark.parametrize("suffix", ["", ".gz"])
+def test_a_comma_at_the_end_of_each_row_gets_one_warning_with_the_file_and_the_rows(package, suffix):
+    rows = b"".join(b"S%d,x,%d,\n" % (at, at) for at in range(8))
+    path = packed_as(package, suffix, b"site,note,count\nA,x,5\n" + rows + b"B,y,6\n\nC,z,7,,\n")
+    answer, said = call(ms.read_salmon_datapackage, str(package))
+    assert answer["resources"]["c"]["count"].tolist() == ["5", *map(str, range(8)), "6", "7"]
+    assert len(said) == 1
+    assert said[0].startswith(f"{path} has 9 rows with more cells than the header.")
+    assert "The header has 3 cells." in said[0]
+    assert "below the header: 2, 3, 4, 5, 6, and more." in said[0]
+    assert "Else take the commas at the end of the row out." in said[0]
+
+
+def test_a_value_with_no_column_still_stops_the_read_with_no_warning(package):
+    path = package / "data" / "c.csv"
+    path.write_bytes(b"site,note,count\nA,x,5,\nB,y,6,w\n")
+    said = stopped(ms.read_salmon_datapackage, str(package))
+    assert said.startswith(f"{path} has a row with more cells than the header")
+    assert "Row 2 below the header has 4 cells" in said
+
+
+def test_a_row_with_too_few_cells_and_one_with_too_many_get_a_warning_each(tmp_path):
+    path = tmp_path / "x.csv"
+    path.write_bytes(b"a,b\n1\n1,2,\n")
+    frame, said = call(read_sdp_csv, path)
+    assert frame.values.tolist() == [["1", ""], ["1", "2"]]
+    assert sorted(one.split(" the header")[0] for one in said) == [
+        f"{path} has 1 row with fewer cells than", f"{path} has 1 row with more cells than",
+    ]
+
+
+def test_a_caller_with_a_rule_of_its_own_for_long_rows_gets_no_warning(tmp_path):
+    from metasalmonpy.metadata import EXTRA_CELLS_LEFT_OUT
+
+    path = tmp_path / "x.csv"
+    path.write_bytes(b"a,b\n1,2,\n3\n")
+    frame, said = call(lambda: read_sdp_csv(path, **EXTRA_CELLS_LEFT_OUT))
+    assert frame.values.tolist() == [["1", "2"], ["3", ""]] and said == []
+
+
 # --- a NUL byte, and UTF-16 with no byte order mark -------------------------------------
 
 

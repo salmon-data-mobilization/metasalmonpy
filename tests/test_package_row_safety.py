@@ -725,6 +725,9 @@ def two_columns(tmp_path) -> Path:
     return root
 
 
+LEFT_OUT = "with more cells than the header. The cells with no column are blank, and they are left out."
+
+
 @pytest.mark.parametrize("rows", [
     "A,5,\nB,6,\n",  # a comma at the end of each row
     "A,5,,\nB,6,,\n",
@@ -743,7 +746,8 @@ def test_empty_cells_with_no_column_are_left_out(tmp_path, rows):
     path = tmp_path / "x.csv"
     path.write_bytes(b"site,count\n" + rows.encode())
     frame, said = call(read_sdp_csv, path)
-    assert said == []
+    # One warning says which rows have such cells (metasalmonpy issue #167).
+    assert len(said) == 1 and said[0].startswith(f"{path} has ") and LEFT_OUT in said[0]
     assert list(frame.columns) == ["site", "count"]
     assert frame.values.tolist() == [["A", "5"], ["B", "6"]]
     assert isinstance(frame.index, pd.RangeIndex)
@@ -784,7 +788,7 @@ def test_the_second_read_of_a_file_that_is_not_utf8_moves_no_value(tmp_path):
     path = tmp_path / "x.csv"
     path.write_bytes("a,label,b\n1,Rivière,x,\n2,B,y,\n".encode("windows-1252"))
     frame, said = call(read_sdp_csv, path, ("a", "b"))
-    assert said == []
+    assert len(said) == 1 and LEFT_OUT in said[0]
     assert frame.values.tolist() == [["1", "Rivi\ufffdre", "x"], ["2", "B", "y"]]
 
 
@@ -839,7 +843,10 @@ def test_a_comma_at_the_end_of_each_row_loses_no_column_of_a_package(two_columns
         header, *rows = path.read_text(encoding="utf-8").splitlines()
         path.write_text("\n".join([header, *(row + commas for row in rows), ""]), encoding="utf-8")
     package, said = read(two_columns)
-    assert said == []
+    # One warning for each file, and nothing else (metasalmonpy issue #167).
+    changed = [*two_columns.glob("data/*.csv"), *two_columns.glob("metadata/*.csv")]
+    assert sorted(one.split(" has ")[0] for one in said) == sorted(map(str, changed))
+    assert all(LEFT_OUT in one for one in said)
     for part in ("dataset", "tables", "dictionary", "codes"):
         pd.testing.assert_frame_equal(package[part], before[part])
     assert list(package["resources"]) == list(before["resources"])
@@ -887,7 +894,8 @@ def test_a_carriage_return_in_a_cell_does_not_end_the_row(tmp_path, data, rows):
     path = tmp_path / "x.csv"
     path.write_bytes(data)
     frame, said = call(read_sdp_csv, path)
-    assert said == []
+    # The row with a comma at its end gets the warning of metasalmonpy issue #167.
+    assert [LEFT_OUT in one for one in said] == [True] * data.endswith(b",1,\n")
     assert list(frame.columns) == ["site", "note", "n"]
     assert frame.values.tolist() == rows
 

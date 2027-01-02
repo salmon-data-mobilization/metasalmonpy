@@ -7,6 +7,8 @@
 * **`read_salmon_datapackage()` stops for a damaged CSV file and names it, and reads a packed file as a plain one** (hub item B-664, the metasalmonpy half of metasalmon's B-663). The read stops, and the message names the file, for a NUL byte, which a file in UTF-16 has, for a quote that does not close, for a packed file that is cut short and for a metadata CSV with no header line. A row with fewer cells than the header gets one warning with the file and the rows.
   - A `.csv.gz`, `.csv.bz2`, `.csv.xz` or `.zip` file is unpacked first, so a carriage return in a cell no longer splits its row, and a comma at the end of each row no longer stops the read. A tab before a quote opens a value in quotes, as a space does. A quote that is not written twice stops the read where a comma or a line break is before it in its value: such a quote joined two rows or two cells with no message.
 
+* **`read_salmon_datapackage()` warns where it leaves out blank cells that have no column** (issue #167). A value with a comma and no double quotes, such as `Counts by stream, and year`, moves each later value of its row one column, and nothing showed it where the last cell of the row was blank. One warning for each such file now names the file and the rows. A comma at the end of each row gets the same warning, and the file is read as before. metasalmon has the same warning.
+
 ## 0.6.4
 
 Joint release with metasalmon 0.6.4. It repairs faults that lost data or changed it with no message, so update if you use 0.6.3 or an earlier release.

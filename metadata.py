@@ -582,6 +582,28 @@ def _warn_short_rows(path, columns: int, rows) -> None:
     )
 
 
+def _warn_blank_cells_left_out(path, columns: int, rows) -> None:
+    """One warning for the rows whose cells with no column are blank, and are left out.
+
+    Mirrors the second warning of ``.ms_csv_extra_cells()`` (metasalmonpy issue #167). A
+    comma at the end of each row makes such cells, and is harmless. So does a comma in a
+    value with no quotes, before cells that are blank, and then each value after it is
+    in the wrong column. The file does not say which of the two it is, so the read goes
+    on, and the message says where to look.
+    """
+    warnings.warn(
+        f"{path} has {len(rows)} row{'s' if len(rows) != 1 else ''} with more cells than "
+        "the header. The cells with no column are blank, and they are left out. The header "
+        f"has {columns} cell{'s' if columns != 1 else ''}. The numbers of the rows, counted "
+        f"from the first row below the header: {_row_numbers(rows)}. Where a value of such "
+        "a row has a comma and no double quotes, the values after it are in the wrong "
+        "columns: put that value in double quotes. Else take the commas at the end of the "
+        "row out.",
+        UserWarning,
+        stacklevel=4,
+    )
+
+
 # The arguments with which pandas leaves out the cells after the last column of the
 # header, in every row and with no message.
 EXTRA_CELLS_LEFT_OUT = {"index_col": False, "usecols": lambda name: True}
@@ -761,7 +783,8 @@ def read_sdp_csv(
 
     A row with more cells than the header stops the read where one of the cells with no
     column has a value. Where all are empty, such as after a comma at the end of each
-    row, they are left out. A carriage return in a cell with no quotes is part of the
+    row, they are left out, and one warning names the file and the rows (metasalmonpy
+    issue #167). A carriage return in a cell with no quotes is part of the
     cell where the lines of the file end with a line feed (hub item B-673). With ``**EXTRA_CELLS_LEFT_OUT``, such a value is left out
     too, and the caller must say so where it matters.
 
@@ -799,8 +822,10 @@ def read_sdp_csv(
             "its source, then try again."
         ) from None
     if counted is not None and not {"header", "names"}.intersection(kwargs):
-        columns, short, _ = _rows_of_other_widths(*counted)
+        columns, short, long = _rows_of_other_widths(*counted)
         _warn_short_rows(path, columns, short)
+        if left_out:
+            _warn_blank_cells_left_out(path, columns, long)
     frame.columns = [_trim_cell(column) for column in frame.columns]
     if not frame.empty:
         frame = frame.apply(lambda column: column.map(_trim_cell))

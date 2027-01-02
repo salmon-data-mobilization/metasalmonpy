@@ -2549,7 +2549,7 @@ def read_salmon_datapackage(path: str) -> Dict[str, object]:
 
     In a CSV file with a row that has more cells than the header, the cells that have no
     column are left out where all of them are empty, such as after a comma at the end of
-    each row. Where one has a value, the read stops, and the error names the file, the row
+    each row, and one warning names the file and the rows. Where one has a value, the read stops, and the error names the file, the row
     and the value.
 
     A damaged CSV file stops the read, and the error names the file and the line: one with
