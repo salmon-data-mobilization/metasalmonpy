@@ -21,7 +21,12 @@ def check_for_updates(
     quiet: bool = False,
     request_fn=None,
 ) -> dict:
-    """Check the latest GitHub release only when explicitly called."""
+    """Check the latest GitHub release only when explicitly called.
+
+    ``import metasalmonpy`` writes a two-line reminder to run this function to
+    stderr and makes no request. Set the environment variable
+    ``METASALMONPY_QUIET=1`` to hide the reminder.
+    """
     if not isinstance(repo, str) or not re.fullmatch(
         r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",
         repo.strip(),

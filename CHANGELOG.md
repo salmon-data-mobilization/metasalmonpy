@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+* **`import metasalmonpy` now shows a short reminder**, as `library(metasalmon)` does: the installed version, and a line that says to run `metasalmonpy.check_for_updates()` to see if there is a newer release. It goes to stderr, never to stdout, and the import makes no network request. Set the environment variable `METASALMONPY_QUIET=1` to hide it.
+
 ## 0.6.4
 
 Joint release with metasalmon 0.6.4. It repairs faults that lost data or changed it with no message, so update if you use 0.6.3 or an earlier release.

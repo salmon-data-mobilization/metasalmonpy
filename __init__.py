@@ -189,3 +189,32 @@ __all__ = [
     "write_sdp_sssom",
     "write_semantic_review_packet",
 ]
+
+
+def _startup_message() -> None:
+    """Say on import that releases are frequent, as ``library(metasalmon)`` does.
+
+    Two lines on stderr, never stdout, and no network request:
+    ``check_for_updates()`` runs only when the user calls it. Set
+    ``METASALMONPY_QUIET=1`` to hide it, as ``suppressPackageStartupMessages()``
+    does in R. Not a warning, so ``python -W error`` still imports the package,
+    and no fault of the stream (``None`` under pythonw, or closed) stops the
+    import.
+    """
+    import os
+    import sys
+
+    try:
+        if os.environ.get("METASALMONPY_QUIET", "").strip().lower() not in ("", "0", "false"):
+            return
+        sys.stderr.write(
+            f"metasalmonpy {__version__}\n"
+            "This package changes often. Run metasalmonpy.check_for_updates() "
+            "to see if there is a newer release.\n"
+        )
+    except Exception:
+        pass
+
+
+_startup_message()
+del _startup_message
