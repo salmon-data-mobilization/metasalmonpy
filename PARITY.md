@@ -2,10 +2,10 @@
 
 The mirror contract (see `AGENTS.md`) requires the same behaviour and
 capabilities as metasalmon at the version this package claims — **not**
-literal API mimicry. This register lists every deliberate difference; its
-twin lives in the hub at `metasalmon/knowledge/parity-deviations.md`, and the
-two must agree. An undocumented difference is a contract violation even when
-the difference itself is fine (Brett, 2026-08-15).
+literal API mimicry. This register lists the deliberate differences that a user
+would notice (Brett, 2027-01-01); its twin lives in the hub at
+`metasalmon/knowledge/parity-deviations.md`, and the two must agree. An
+undocumented difference of that kind is a contract violation.
 
 Kinds of entries:
 
