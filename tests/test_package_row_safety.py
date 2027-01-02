@@ -812,24 +812,24 @@ def test_the_columns_that_a_caller_asks_for_are_read_from_a_long_row(tmp_path):
     assert read_sdp_csv(path, usecols=["a"]).to_dict("list") == {"a": ["1"]}
 
 
-def test_a_packed_file_with_a_row_that_is_too_long_stops_the_read(tmp_path):
-    # Its cells are not looked at, so an empty one stops the read too.
+def test_a_packed_file_with_a_row_that_is_too_long_is_read_as_a_plain_file(tmp_path):
+    # Until hub item B-664 its cells were not looked at, so an empty one stopped the read.
     path = tmp_path / "x.csv.gz"
-    for rows, fits in ((b"A,5\nB,6\n", True), (b"A,5,\nB,6,\n", False), (b"A,5\nB,6,y\n", False)):
+    for rows in (b"A,5\nB,6\n", b"A,5,\nB,6,\n"):
         path.write_bytes(gzip.compress(b"site,count\n" + rows))
-        if fits:
-            assert read_sdp_csv(path).values.tolist() == [["A", "5"], ["B", "6"]]
-        else:
-            said = too_long(read_sdp_csv, path)
-            assert said.startswith(f"{path} has a row with more cells")
-            assert "The row is not known" in said and "comma at the end of a row" in said
+        frame, _ = call(read_sdp_csv, path)
+        assert frame.values.tolist() == [["A", "5"], ["B", "6"]]
+    path.write_bytes(gzip.compress(b"site,count\nA,5\nB,6,y\n"))
+    said = too_long(read_sdp_csv, path)
+    assert said.startswith(f"{path} has a row with more cells")
+    assert "Row 2 below the header has 3 cells" in said and "the value 'y' has no column" in said
 
 
-def test_another_fault_of_a_file_keeps_its_message(tmp_path):
+def test_another_fault_of_a_file_has_its_own_message(tmp_path):
     path = tmp_path / "x.csv"
     path.write_text('site,count\nA,5\n"B,6\n', encoding="utf-8")
     said = too_long(read_sdp_csv, path)
-    assert "EOF inside string" in said and "more cells" not in said
+    assert "a double quote that does not close" in said and "more cells" not in said
 
 
 @pytest.mark.parametrize("commas", [",", ",,"])

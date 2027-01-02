@@ -2551,6 +2551,12 @@ def read_salmon_datapackage(path: str) -> Dict[str, object]:
     column are left out where all of them are empty, such as after a comma at the end of
     each row. Where one has a value, the read stops, and the error names the file, the row
     and the value.
+
+    A damaged CSV file stops the read, and the error names the file and the line: one with
+    a NUL byte, which a file in UTF-16 has, one with a quote that does not close, and a
+    packed file, such as a ``.csv.gz``, that is cut short. A metadata CSV with no header
+    line stops it too. A row with fewer cells than the header has missing values, and one
+    warning names the file and the rows (hub item B-664; :func:`read_sdp_csv` has the rules).
     """
     target = Path(path)
     if not target.exists():

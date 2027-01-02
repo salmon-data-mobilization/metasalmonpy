@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+import bz2
 import csv
 import datetime as _dt
+import gzip
 import io
+import lzma
 import math
 import re
+import warnings
+import zipfile
+import zlib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Optional, Union
@@ -287,6 +293,295 @@ def _invalid_utf8_cells(path) -> list[tuple[str, str]]:
     return cells
 
 
+# What this reader unpacks itself, by the end of the name of the file, as pandas does,
+# and the name of each kind of pack.
+_UNPACKERS = {
+    ".gz": ("gzip", gzip.decompress),
+    ".bz2": ("bzip2", bz2.decompress),
+    ".xz": ("xz", lzma.decompress),
+    ".zip": ("ZIP", None),
+}
+# A pack that only pandas opens, by its path: a tar archive, and Zstandard.
+_PACKS_OF_PANDAS = (".tar", ".tar.gz", ".tar.bz2", ".tar.xz", ".zst")
+
+
+def _damaged_csv(path, fault: str, place: str, repair: str) -> pd.errors.ParserError:
+    """The stop for a CSV file that cannot be read right. It names the file first."""
+    return pd.errors.ParserError(f"{path} {fault}, so it cannot be read{place} {repair}")
+
+
+def _csv_bytes(path) -> Optional[bytes]:
+    """The bytes of a CSV file, without the pack of a packed file (hub item B-664).
+
+    So a packed file is read by the rules of a plain one. pandas knows a pack by the end
+    of the name of the file, and so does this. ``None`` for a pack that only pandas
+    opens. A pack that is cut short or damaged stops the read: pandas gave an error
+    that named no file.
+    """
+    name = str(path).lower()
+    if name.endswith(_PACKS_OF_PANDAS):
+        return None
+    data = Path(path).read_bytes()
+    kind, unpack = next(
+        (found for suffix, found in _UNPACKERS.items() if name.endswith(suffix)), ("", None)
+    )
+    if not kind or not data:
+        return data
+    try:
+        if unpack is not None:
+            return unpack(data)
+        with zipfile.ZipFile(io.BytesIO(data)) as pack:
+            inside = pack.namelist()
+            if len(inside) == 1:
+                return pack.read(inside[0])
+    except (EOFError, OSError, ValueError, RuntimeError, lzma.LZMAError, zlib.error,
+            zipfile.BadZipFile) as error:
+        raise pd.errors.ParserError(
+            f"{path} cannot be unpacked, so it cannot be read: its name says that it is a "
+            f"{kind} file, and its content is cut short, is damaged or is not packed "
+            f"({type(error).__name__}: {error}). Copy or download the whole file again, or "
+            "unpack it and pack it again, then try again. A file that is not packed needs "
+            "a name that does not end as the name of a pack does."
+        ) from None
+    raise _damaged_csv(
+        path, f"has {len(inside)} files in it", ":", "A packed CSV file has one file. "
+        "Unpack the file, and give the package the one CSV file that has the table.",
+    )
+
+
+def _line_name(text: bytes, at: int) -> str:
+    """How a message names the line of a file that has the byte at the place ``at``."""
+    return f"Line {len(re.findall(rb'\r+\n|\r|\n', text[:at])) + 1} of the file"
+
+
+def _refuse_nul_bytes(path, data: bytes) -> None:
+    """Stop for a NUL byte (hub item B-664): pandas kept it in the text of its value.
+
+    A file in UTF-16 has one beside each ASCII character, and with no byte order mark
+    it was read as text with those bytes in each name and each value. A file that
+    starts with the mark of UTF-16 is not UTF-8, and the reader says so.
+    """
+    at = data.find(b"\0")
+    if at < 0 or data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return
+    raise _damaged_csv(
+        path, "has a NUL byte", ": a NUL byte is not text.",
+        f"{_line_name(data, at)} has the first NUL byte. A file in UTF-16 has such bytes. "
+        "Save the file as UTF-8, or take the NUL bytes out, then try again.",
+    )
+
+
+_COMMA, _FEED, _RETURN, _QUOTE, _SPACE, _TAB = b',\n\r" \t'
+
+
+def _csv_quotes(text: bytes) -> tuple:
+    """Which quotes of CSV text open and close a cell (hub item B-664).
+
+    Mirrors ``.ms_csv_quotes()`` of metasalmon, with white space trimmed. This is the
+    one rule of the reader for quotes:
+
+    - A cell is in quotes where its first byte is a quote, or only spaces and tabs are
+      before that quote. In such a cell two quotes are one quote of the value, and a
+      single quote closes the cell: after it only spaces and tabs come before the comma,
+      the line break or the end of the file.
+    - A quote in any other cell is text, such as the inch mark of ``5" pipe``.
+
+    ``text`` is the bytes of a file with no byte order mark, as :func:`_hide_cell_returns`
+    gives them, so each carriage return in it is a line break.
+
+    The answer is the places of the quotes that open and close a cell, in turn; the
+    places of the spaces and tabs before a quote that opens a cell, as the first and the
+    place after the last of each run; and ``None``, or the reason and the place of the
+    first quote that the rule has no cell for. The reason is "open" for a quote that
+    opens a cell that no quote closes. It is "inner" for a quote in a cell in quotes
+    that is not written twice and has text after it, where a comma or a line break is
+    between it and the quote that opens the cell: no rule says which of them are text.
+    Where none is between them, pandas reads the rest of the cell as text with no
+    quotes, so ``"x" y"`` is ``x y"``. metasalmon stops for that too (PARITY.md row 75).
+
+    The rule looks at runs of quotes with nothing between them. A run of an odd number
+    opens or closes a cell. A run of an even number does not: in a cell it is quotes of
+    the value, and at the start of a cell it is a whole cell. Where the odd runs open
+    and close in turn, each at an edge of a cell, no loop is needed. Only a file where
+    that fails, such as one with an inch mark, goes through its runs one at a time.
+    """
+    nothing = np.empty(0, dtype=np.int64)
+    if b'"' not in text:
+        return nothing, (nothing, nothing), None
+    cells = np.frombuffer(text, dtype=np.uint8)
+    # The byte at each place. A place before the first byte or after the last one is an
+    # edge of a cell, as a comma is.
+    padded = np.concatenate(([_COMMA], cells, [_COMMA, _COMMA])).astype(np.uint8)
+    runs_of_blanks: list = []
+
+    def past_blank(at, step: int):
+        """Each place, or the first place past the spaces and tabs that it is in."""
+        kind = padded[at + 1]
+        inside = np.flatnonzero((kind == _SPACE) | (kind == _TAB))
+        if inside.size:
+            if not runs_of_blanks:
+                blank = np.flatnonzero((cells == _SPACE) | (cells == _TAB))
+                apart = np.diff(blank) != 1
+                runs_of_blanks.extend(
+                    (blank[np.concatenate(([True], apart))], blank[np.concatenate((apart, [True]))])
+                )
+            starts, ends = runs_of_blanks
+            run = np.searchsorted(starts, at[inside], side="right") - 1
+            at = at.copy()
+            at[inside] = starts[run] - 1 if step < 0 else ends[run] + 1
+        return at
+
+    def is_edge(at):
+        kind = padded[at + 1]
+        return (kind == _COMMA) | (kind == _FEED) | (kind == _RETURN)
+
+    # The first and the last quote of each run, and whether the run is odd.
+    quotes = np.flatnonzero(cells == _QUOTE)
+    first = quotes[padded[quotes] != _QUOTE]
+    final = quotes[padded[quotes + 2] != _QUOTE]
+    odd = (final - first) % 2 == 0
+    # The fast way, which looks only at what is before a run that opens a cell and after
+    # one that closes a cell. ``whole`` is the even runs that are not in a cell.
+    turns = np.flatnonzero(odd)
+    whole = nothing if turns.size == odd.size else np.flatnonzero(~odd & (np.cumsum(odd) % 2 == 0))
+    opens = np.concatenate((turns[0::2], whole))
+    closes = np.concatenate((turns[1::2], whole))
+    before = past_blank(first[opens] - 1, -1)
+    damage = None
+    if turns.size % 2 or not is_edge(before).all() or not is_edge(past_blank(final[closes] + 1, 1)).all():
+        # One run at a time. ``opened`` is the run that opened the cell that the loop is
+        # in, or -1.
+        every = np.arange(odd.size)
+        before = past_blank(first - 1, -1)
+        starts, ends = is_edge(before).tolist(), is_edge(past_blank(final + 1, 1)).tolist()
+        opens, closes, opened = [], [], -1
+        for run, is_odd in enumerate(odd.tolist()):
+            opening = opened < 0 and starts[run]
+            if opening:
+                opens.append(run)
+                opened = run
+            # An odd number of quotes after the one that opens a cell is quotes of the
+            # value, and then one that closes the cell.
+            if opened >= 0 and is_odd != opening:
+                if not ends[run] and re.search(rb"[,\r\n]", text[first[opened]:final[run]]):
+                    damage = ("inner", int(final[run]))
+                    break
+                closes.append(run)
+                opened = -1
+        else:
+            if opened >= 0:
+                damage = ("open", int(first[opened]))
+                closes.append(opened)
+        opens, closes = every[opens], every[closes]
+        before = before[opens]
+    moved = before + 1 < first[opens]
+    edges = np.sort(np.concatenate((first[opens], final[closes])))
+    return edges, (before[moved] + 1, first[opens][moved]), damage
+
+
+def _refuse_damaged_quotes(path, text: bytes, damage) -> None:
+    """Stop for a quote that the rule of :func:`_csv_quotes` has no cell for."""
+    if damage is None:
+        return
+    reason, at = damage
+    line = _line_name(text, at)
+    repair = (
+        "Put a value that has a double quote in double quotes, and write each quote inside "
+        "it twice, then try again."
+    )
+    if reason == "open":
+        raise _damaged_csv(
+            path, "has a double quote that does not close",
+            ": the rest of the file after that quote would be one value.",
+            f"{line} has that quote. It opens a value, and no quote after it closes the "
+            f"value. {repair}",
+        )
+    raise _damaged_csv(
+        path, "has a value in double quotes with a quote that is not written twice",
+        ": no rule says where that value ends, and a comma or a line break is in it.",
+        f"{line} has that quote. It is in a value in quotes, and text is after it in the "
+        "value. Or an earlier quote does not close, and this one is the first that shows "
+        f"it. {repair}",
+    )
+
+
+def _without(text: bytes, runs: tuple) -> bytes:
+    """``text`` without the bytes of each of ``runs``, a pair of starts and ends."""
+    starts, ends = runs
+    if not len(starts):
+        return text
+    change = np.zeros(len(text) + 1, dtype=np.int8)
+    np.add.at(change, starts, 1)
+    np.add.at(change, ends, -1)
+    return np.frombuffer(text, dtype=np.uint8)[np.cumsum(change[:-1]) == 0].tobytes()
+
+
+def _rows_of_other_widths(text: bytes, edges) -> tuple:
+    """The rows of CSV text with fewer and with more cells than its header.
+
+    The answer is the number of cells of the header, and the numbers of the rows of
+    each of the two kinds, counted from the first row below the header. ``edges`` is
+    that of :func:`_csv_quotes` for ``text``, so a comma or a line break in a value in
+    quotes is none here. The rows are counted as the reader counts them: a line that is
+    empty, or has only spaces or tabs, is a row only below a header of one cell.
+    """
+    cells = np.frombuffer(text, dtype=np.uint8)
+    nothing = np.empty(0, dtype=np.int64)
+
+    def outside(at):
+        return at if not edges.size else at[np.searchsorted(edges, at) % 2 == 0]
+
+    # A carriage return directly before a line feed is a part of that line end.
+    returns = np.flatnonzero(cells == _RETURN)
+    if returns.size:
+        last = returns == cells.size - 1
+        returns = returns[last | (cells[np.minimum(returns + 1, cells.size - 1)] != _FEED)]
+    breaks = outside(np.sort(np.concatenate((np.flatnonzero(cells == _FEED), returns))))
+    commas = outside(np.flatnonzero(cells == _COMMA))
+    width = np.bincount(np.searchsorted(breaks, commas), minlength=breaks.size + 1) + 1
+    starts, ends = np.concatenate(([0], breaks + 1)), np.concatenate((breaks, [cells.size]))
+    if ends[-1] == starts[-1]:
+        # Nothing is after the last line end, so no line is there.
+        width, starts, ends = width[:-1], starts[:-1], ends[:-1]
+
+    def is_blank(line: int) -> bool:
+        return width[line] == 1 and not text[starts[line]:ends[line]].strip(b" \t\r")
+
+    header = next((line for line in range(width.size) if not is_blank(line)), None)
+    if header is None:
+        return 0, nothing, nothing
+    columns = int(width[header])
+    is_row = np.arange(width.size) > header
+    if columns > 1:
+        for line in np.flatnonzero(is_row & (width == 1)).tolist():
+            is_row[line] = not is_blank(line)
+    number = np.cumsum(is_row)
+    return columns, number[is_row & (width < columns)], number[is_row & (width > columns)]
+
+
+def _row_numbers(rows) -> str:
+    """The first five of the row numbers ``rows``, as a message lists them."""
+    return ", ".join(str(row) for row in rows[:5]) + (", and more" if len(rows) > 5 else "")
+
+
+def _warn_short_rows(path, columns: int, rows) -> None:
+    """One warning for the rows with fewer cells than the header (hub item B-664).
+
+    Mirrors ``.ms_warn_csv_short_rows()``. Their missing cells are missing values, which
+    is right for a file whose writer left out the commas at the end of a row.
+    """
+    if not len(rows):
+        return
+    warnings.warn(
+        f"{path} has {len(rows)} row{'s' if len(rows) > 1 else ''} with fewer cells than "
+        "the header. The cells that are not there are read as missing values. The header "
+        f"has {columns} cells. The numbers of the rows, counted from the first row below "
+        f"the header: {_row_numbers(rows)}.",
+        UserWarning,
+        stacklevel=4,
+    )
+
+
 # The arguments with which pandas leaves out the cells after the last column of the
 # header, in every row and with no message.
 EXTRA_CELLS_LEFT_OUT = {"index_col": False, "usecols": lambda name: True}
@@ -322,7 +617,53 @@ def _refuse_values_with_no_column(path, data: Optional[bytes] = None) -> None:
     )
 
 
-def _read_cells(path, **options) -> pd.DataFrame:
+# The arguments of ``pd.read_csv()`` with which a read has the cells of a read with none.
+# With another one, such as ``sep`` or ``index_col``, the caller has rules of its own.
+_SAME_CELLS = {"usecols", "encoding_errors", "header", "names", "skip_blank_lines"}
+
+
+def _csv_text(path, ruled: bool) -> tuple:
+    """The bytes of a CSV file as pandas gets them, and what the reader knows of them.
+
+    The answer has four parts. The first is the bytes for pandas, or ``None`` where
+    pandas reads the file from its path. The second is the character that
+    :func:`_hide_cell_returns` put in them. The third is the bytes for
+    :func:`_csv_rows`, or ``None``. The last is the text and the quotes that
+    :func:`_rows_of_other_widths` counts the cells with, or ``None``.
+
+    With ``ruled``, this is the reader of hub item B-664: the file is unpacked, a NUL
+    byte and a quote that no cell has stop the read (:func:`_csv_quotes`), and the
+    spaces and tabs before a quote that opens a cell are left out where one of them is
+    a tab. pandas opens a cell in quotes only at its first byte, or after spaces, so a
+    tab before the quote kept the quotes in the value, and a comma in it then ended the
+    cell.
+    """
+    if not ruled:
+        if Path(path).suffix.lower() in _PACKED_SUFFIXES:
+            return None, "", None, None
+        data, mark = _hide_cell_returns(Path(path).read_bytes())
+        return (data if mark else None), mark, None, None
+    data = _csv_bytes(path)
+    if data is None:
+        return None, "", None, None
+    _refuse_nul_bytes(path, data)
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        # UTF-16 with its mark: pandas says that it is not UTF-8, and the reader names it.
+        return data, "", data, None
+    bom = b"\xef\xbb\xbf" if data.startswith(b"\xef\xbb\xbf") else b""
+    text, mark = _hide_cell_returns(data[len(bom):])
+    edges, (starts, ends), damage = _csv_quotes(text)
+    _refuse_damaged_quotes(path, text, damage)
+    # pandas skips the spaces before a quote by itself, so only a run with a tab goes:
+    # a file with none is read from the bytes that it has.
+    tabs = np.flatnonzero(np.frombuffer(text, dtype=np.uint8) == _TAB) if len(starts) else starts
+    with_tab = np.searchsorted(tabs, ends) > np.searchsorted(tabs, starts)
+    for_pandas = bom + _without(text, (starts[with_tab], ends[with_tab]))
+    plain = for_pandas.replace(mark.encode(), b"\r") if mark else for_pandas
+    return for_pandas, mark, plain, (text, edges)
+
+
+def _read_cells(path, data, mark: str, plain, **options) -> tuple:
     """``pd.read_csv()``, with each value under its own column (hub item B-650).
 
     Where the first row has more cells than the header, such as with a comma at the end
@@ -331,10 +672,10 @@ def _read_cells(path, **options) -> pd.DataFrame:
     file. Here the cells with no column are left out where all of them are empty, and
     the read stops where one has a value. A caller that gives ``index_col`` has a rule
     of its own for such a row.
+
+    ``data``, ``mark`` and ``plain`` are the first three parts of :func:`_csv_text`. The
+    answer is the table, and whether cells with no column were left out.
     """
-    data, mark = b"", ""
-    if Path(path).suffix.lower() not in _PACKED_SUFFIXES:
-        data, mark = _hide_cell_returns(Path(path).read_bytes())
 
     def read(**options) -> pd.DataFrame:
         # The caller names a column as the file does.
@@ -348,8 +689,7 @@ def _read_cells(path, **options) -> pd.DataFrame:
                 options[key] = [
                     name.replace("\r", mark) if isinstance(name, str) else name for name in given
                 ]
-        # A path stays a path where nothing is hidden, because pandas unpacks by its name.
-        frame = pd.read_csv(io.BytesIO(data) if mark else path, **options)
+        frame = pd.read_csv(path if data is None else io.BytesIO(data), **options)
         if mark:
             frame.columns = [_show_cell_returns(name, mark) for name in frame.columns]
             frame = frame.apply(lambda column: column.map(lambda cell: _show_cell_returns(cell, mark)))
@@ -360,18 +700,18 @@ def _read_cells(path, **options) -> pd.DataFrame:
         return frame
 
     if "index_col" in options:
-        return read(**options)
+        return read(**options), False
     try:
         # Where pandas before 3 reads a file in parts, it does not see that the first row
         # of a part is too long. Retires when: this package needs pandas 3.
         frame = read(**{"low_memory": False, **options})
         if frame.empty or isinstance(frame.index, pd.RangeIndex):
-            return frame
+            return frame, False
     except pd.errors.ParserError as error:
         if "fields in line" not in str(error):
             raise
-    _refuse_values_with_no_column(path)
-    return read(**{**EXTRA_CELLS_LEFT_OUT, **options})
+    _refuse_values_with_no_column(path, plain)
+    return read(**{**EXTRA_CELLS_LEFT_OUT, **options}), True
 
 
 def decode_utf8(data: bytes, path) -> str:
@@ -424,21 +764,43 @@ def read_sdp_csv(
     row, they are left out. A carriage return in a cell with no quotes is part of the
     cell where the lines of the file end with a line feed (hub item B-673). With ``**EXTRA_CELLS_LEFT_OUT``, such a value is left out
     too, and the caller must say so where it matters.
+
+    A damaged file stops the read with ``pandas.errors.ParserError``, and the message
+    names the file (hub item B-664): a NUL byte, which a file in UTF-16 has, a quote
+    that does not close, and a packed file that is cut short. So does a value in quotes
+    with a quote that is not written twice, where a comma or a line break is in it. A
+    file with no header line stops it with ``pandas.errors.EmptyDataError``. A row with
+    fewer cells than the header has missing values, and one warning names the file and
+    the rows. A file whose name ends with ``.gz``, ``.bz2``, ``.xz`` or ``.zip`` is
+    unpacked and then read by the same rules. A caller that gives pandas an argument
+    that changes what a cell is, such as ``sep`` or ``index_col``, has none of this.
     """
     options = dict(
         dtype=str, keep_default_na=False, na_values=[], skipinitialspace=True, **kwargs
     )
+    *source, counted = _csv_text(path, ruled=not set(kwargs) - _SAME_CELLS)
     try:
-        frame = _read_cells(path, **options)
-    except UnicodeDecodeError:
-        cells = _invalid_utf8_cells(path)
-        stops = [
-            place for column, place in cells
-            if utf8_columns is None or column in utf8_columns
-        ]
-        if stops or not cells:
-            raise InvalidUTF8Error(path, stops[0] if stops else "") from None
-        frame = _read_cells(path, encoding_errors="replace", **options)
+        try:
+            frame, left_out = _read_cells(path, *source, **options)
+        except UnicodeDecodeError:
+            cells = _invalid_utf8_cells(path)
+            stops = [
+                place for column, place in cells
+                if utf8_columns is None or column in utf8_columns
+            ]
+            if stops or not cells:
+                raise InvalidUTF8Error(path, stops[0] if stops else "") from None
+            frame, left_out = _read_cells(path, *source, encoding_errors="replace", **options)
+    except pd.errors.EmptyDataError:
+        # The class of pandas, whose message named no file.
+        raise pd.errors.EmptyDataError(
+            f"{path} has no header line, so it cannot be read: the file is empty, or it "
+            "has only blank lines. Take the file from a backup, or write it again from "
+            "its source, then try again."
+        ) from None
+    if counted is not None and not {"header", "names"}.intersection(kwargs):
+        columns, short, _ = _rows_of_other_widths(*counted)
+        _warn_short_rows(path, columns, short)
     frame.columns = [_trim_cell(column) for column in frame.columns]
     if not frame.empty:
         frame = frame.apply(lambda column: column.map(_trim_cell))
