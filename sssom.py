@@ -1825,9 +1825,13 @@ def write_sdp_sssom(
     of them. With ``overwrite=True``, a mapping set that this file lists and that
     the call does not write again stays in the list, and its file is not changed.
     One message names the mapping sets that stay. A mapping set of the call
-    replaces the one that has the same ``mapping_set_id``. To take a mapping set
-    out of a package, delete its file and ``mapping-sets.json``, then write each
-    mapping set that stays. The call stops and changes no file where
+    replaces the one that has the same ``mapping_set_id``. Where its source file
+    has another name than before, the mapping set gets a new file, and its old
+    file stays in ``metadata/semantic/`` with no entry in ``mapping-sets.json``.
+    You can delete that file. To take a mapping set out of a package, delete its
+    file and ``mapping-sets.json``, then write each mapping set that stays. That
+    call needs ``overwrite=True``, because the files of those mapping sets are
+    there. The call stops and changes no file where
     ``mapping-sets.json`` cannot be read, and where the file of a mapping set
     that stays is missing or is not the file that ``mapping-sets.json`` records.
 
@@ -1878,6 +1882,16 @@ def write_sdp_sssom(
         raise ValueError(
             "mapping_sets resolves to duplicate output filenames; use "
             "distinct safe source filenames."
+        )
+    # Two names that differ only in case are one file on a disk that ignores case,
+    # so they are one name here on every system.
+    folded = [name.lower() for name in filenames]
+    same_file = [name for name in filenames if folded.count(name.lower()) > 1]
+    if same_file:
+        raise ValueError(
+            "mapping_sets resolves to duplicate output filenames; use distinct safe "
+            f"source filenames. The file names {', '.join(same_file)} differ only in "
+            "case, and a disk that ignores case has one file for them."
         )
     if any(_SAFE_FILENAME_RE.match(name) is None for name in filenames):
         raise ValueError("A generated SSSOM output filename is unsafe.")
@@ -2002,7 +2016,12 @@ def _kept_entries(
         )
 
     kept: List[Dict[str, object]] = []
-    new_paths = [entry["path"] for entry in entries]
+    # Where the call writes each new set, with each link resolved. The folder is
+    # there, because the manifest is in it. A new file that is a link stopped the
+    # call before this.
+    new_paths = [str(entry["path"]) for entry in entries]
+    folder = os.path.realpath(str(manifest_path.parent))
+    new_files = [os.path.join(folder, os.path.basename(path)) for path in new_paths]
     for index, entry in enumerate(manifest["mapping_sets"], start=1):
         mapping_set_id = entry.get("mapping_set_id") if isinstance(entry, dict) else None
         if not isinstance(mapping_set_id, str) or not mapping_set_id:
@@ -2017,22 +2036,78 @@ def _kept_entries(
         try:
             payload, mapping_set = _validate_manifest_entry(root, entry, index)
         except (ValueError, OSError) as error:
+            if _kept_file_is_refused(root, entry):
+                # The file is the one that the manifest records, so a copy of it and
+                # a second write of it are refused too.
+                remedy = "Correct that mapping set and write it with this function, or take it out."
+            else:
+                remedy = (
+                    "Put the file back as the manifest records it, or write that mapping "
+                    "set in the same call."
+                )
             raise stop_unchanged(
                 f"Entry {index} of {manifest_path} is the mapping set {mapping_set_id}, "
                 f"which this call does not write and so must keep. {error}",
-                "Put the file back as the manifest records it, or write that mapping "
-                f"set in the same call. {take_out}",
+                f"{remedy} {take_out}",
             ) from None
-        if entry["path"] in new_paths:
+        # The file of a set that stays must not be a file that the call writes. The
+        # comparison is of the resolved paths, because the file can be a link to
+        # another file of the package, and without case, because a disk that ignores
+        # case has one file for two names that differ only in case. The stage cannot
+        # find this: it is another folder, on a disk with its own rule.
+        kept_file = root / entry["path"]
+        resolved = os.path.realpath(str(kept_file))
+        taken = [
+            position
+            for position, new_file in enumerate(new_files)
+            if new_file.lower() == resolved.lower()
+        ]
+        if taken:
+            new_file = new_files[taken[0]]
+            remedy = "Give the new mapping set from a source file with another name."
+            if new_paths[taken[0]] == entry["path"]:
+                how = ""
+                remedy = (
+                    "Give the new mapping set from a source file with another name, or "
+                    "write the two mapping sets in one call."
+                )
+            elif new_file == resolved:
+                how = f" {kept_file} is a link to {resolved}."
+            else:
+                how = (
+                    f" The names {os.path.basename(resolved)} and "
+                    f"{os.path.basename(new_file)} differ only in case, and a disk that "
+                    "ignores case has one file for them."
+                )
             raise stop_unchanged(
-                f"{root / entry['path']} has the mapping set {mapping_set_id}, which "
-                "this call does not write, and the call would write the mapping set "
-                f"{ids[new_paths.index(entry['path'])]} to the same file.",
-                "Give the new mapping set from a source file with another name, or "
-                f"write the two mapping sets in one call. {take_out}",
+                f"{kept_file} has the mapping set {mapping_set_id}, which this call "
+                "does not write, and the call would write the mapping set "
+                f"{ids[taken[0]]} to the same file.{how}",
+                f"{remedy} {take_out}",
             )
         kept.append(_manifest_entry(entry["path"], payload, mapping_set))
     return kept
+
+
+def _kept_file_is_refused(root: Path, entry: object) -> bool:
+    """Mirror ``.ms_sssom_kept_file_is_refused``.
+
+    True where the file of an entry is the file that the manifest records, by its
+    hash, and the reader refuses it. Then the fault is in the content of the set,
+    and not in a file that is missing or changed.
+    """
+    if not isinstance(entry, dict) or not _manifest_safe_path(entry.get("path")):
+        return False
+    mapping_path = root / entry["path"]
+    if not mapping_path.exists() or mapping_path.is_dir():
+        return False
+    if hashlib.sha256(mapping_path.read_bytes()).hexdigest() != entry.get("sha256"):
+        return False
+    try:
+        read_sssom_mapping_set(mapping_path)
+    except (ValueError, OSError):
+        return True
+    return False
 
 
 # --- SDP-level validation ------------------------------------------------------
