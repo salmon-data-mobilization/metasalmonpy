@@ -28,7 +28,7 @@ from .metadata import (
     parse_logical,
     values_form_code_list,
 )
-from .resource_types import parse_logical_token
+from .resource_types import format_number_token, parse_logical_token
 from .sdp_schema import _run_sdp_rule_checks
 from .semantic_review_deprecation import deprecated_llm_entry_point
 
@@ -1023,6 +1023,30 @@ def _report_unlisted_code_values(column: str, series: pd.Series, code_values: Se
     return listed
 
 
+def _plain_number_text(text: pd.Series, code_values: Sequence) -> pd.Series:
+    """The plain text of each number in a column of decimals that became text (hub item B-578).
+
+    ``text`` is such a column as pandas writes it: ``1.0`` for 1, and ``1e+16`` for
+    10000000000000000. A code has the plain text of its number, ``1``, which is the
+    text that the writer gives the number in the data file and in ``codes.csv``. So
+    each value found no code and became missing. pandas makes decimals of whole
+    numbers where one cell of a column is blank. Mirrors the comparison of metasalmon
+    (hub item B-577), which has ``1e+05`` as its second text for 100000.
+
+    A value whose plain text is no code keeps the text of pandas where that text is
+    one: a code list in memory can have ``1.0``, and such a value had its label.
+    """
+    codes = {value for value in code_values if isinstance(value, str)}
+
+    def plain(value):
+        if pd.isna(value):
+            return value
+        token = format_number_token(float(value))
+        return value if token is None or (token not in codes and value in codes) else token
+
+    return text.map(plain).astype("string")
+
+
 def _apply_code_labels(series: pd.Series, code_values: Sequence, code_labels: Sequence) -> pd.Categorical:
     """R's ``factor(x, levels = code_value, labels = code_label)``, for the codes step.
 
@@ -1099,6 +1123,10 @@ def apply_salmon_dictionary(
     ``strict`` is, because ``strict`` governs type coercion. Missing and blank
     values are not reported. As in metasalmon, a code list applies to a text or
     Categorical column; a numeric, logical or date column keeps its values.
+    A number in a column of decimals whose ``value_type`` is ``string`` is compared
+    with ``code_value`` by its plain text, so 1 is the code ``1`` and not ``1.0``
+    (hub item B-578). pandas reads whole-number codes as decimals where one cell of
+    the column is blank.
     A matching codes row with a nonblank ``vocabulary_iri`` and a missing or
     blank ``code_value`` backs the whole column with a vocabulary instead of
     an enumerated code list. Such a column skips code labels and the unlisted
@@ -1140,6 +1168,8 @@ def apply_salmon_dictionary(
             continue
 
         series = result[new_name] if new_name in result.columns else data[original_name]
+        # A column of decimals, as the caller gave it, which can become text below.
+        decimals = isinstance(series, pd.Series) and pd.api.types.is_float_dtype(series.dtype)
 
         if pd.notna(target_type):
             series = _coerce_series(series, target=str(target_type), strict=strict)
@@ -1183,6 +1213,8 @@ def apply_salmon_dictionary(
                 # item B-397, when a repeated column name is refused, or read
                 # as R's ``[[`` reads it.
                 if isinstance(result[new_name], pd.Series):
+                    if decimals and pd.api.types.is_string_dtype(result[new_name].dtype):
+                        result[new_name] = _plain_number_text(result[new_name], code_values)
                     listed = _report_unlisted_code_values(original_name, result[new_name], code_values)
                     result[new_name] = result[new_name].where(listed)
                 # The labels, as R's factor(levels = code_value, labels =

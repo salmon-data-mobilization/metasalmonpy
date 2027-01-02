@@ -11,6 +11,7 @@ import datetime as dt
 import gzip
 import json
 import pickle
+import shutil
 import warnings
 from pathlib import Path
 
@@ -583,6 +584,19 @@ def test_a_byte_that_review_metadata_needs_stops_it_and_is_named(with_a_gap, fie
     assert files(with_a_gap) == before
 
 
+def test_a_decisions_file_in_utf_16_stops_review_metadata(with_a_gap):
+    # UTF-16 with a byte order mark and only ASCII text: the only bytes that are not UTF-8
+    # are the mark, in the name of the first column, which review_metadata() does not
+    # use. It read the file as one with no decision, and the recorded reason was not shown.
+    path = _with_suggestions(with_a_gap, decision_reason="none of these fits")
+    path.write_bytes(path.read_bytes().decode("ascii").encode("utf-16"))
+    before = files(with_a_gap)
+    said = refused(ms.review_metadata, with_a_gap)
+    assert said.startswith(f"{path} has text that is not valid UTF-8")
+    assert "Save the file as UTF-8" in said
+    assert files(with_a_gap) == before
+
+
 def test_a_prune_names_the_decisions_of_a_file_that_is_not_utf_8(with_a_gap):
     path = _with_suggestions(with_a_gap, label="Rivière")
     package, _ = read(with_a_gap)
@@ -725,6 +739,9 @@ def two_columns(tmp_path) -> Path:
     return root
 
 
+LEFT_OUT = "with more cells than the header. The cells with no column are blank, and they are left out."
+
+
 @pytest.mark.parametrize("rows", [
     "A,5,\nB,6,\n",  # a comma at the end of each row
     "A,5,,\nB,6,,\n",
@@ -743,7 +760,8 @@ def test_empty_cells_with_no_column_are_left_out(tmp_path, rows):
     path = tmp_path / "x.csv"
     path.write_bytes(b"site,count\n" + rows.encode())
     frame, said = call(read_sdp_csv, path)
-    assert said == []
+    # One warning says which rows have such cells (metasalmonpy issue #167).
+    assert len(said) == 1 and said[0].startswith(f"{path} has ") and LEFT_OUT in said[0]
     assert list(frame.columns) == ["site", "count"]
     assert frame.values.tolist() == [["A", "5"], ["B", "6"]]
     assert isinstance(frame.index, pd.RangeIndex)
@@ -784,7 +802,7 @@ def test_the_second_read_of_a_file_that_is_not_utf8_moves_no_value(tmp_path):
     path = tmp_path / "x.csv"
     path.write_bytes("a,label,b\n1,Rivière,x,\n2,B,y,\n".encode("windows-1252"))
     frame, said = call(read_sdp_csv, path, ("a", "b"))
-    assert said == []
+    assert len(said) == 1 and LEFT_OUT in said[0]
     assert frame.values.tolist() == [["1", "Rivi\ufffdre", "x"], ["2", "B", "y"]]
 
 
@@ -812,24 +830,24 @@ def test_the_columns_that_a_caller_asks_for_are_read_from_a_long_row(tmp_path):
     assert read_sdp_csv(path, usecols=["a"]).to_dict("list") == {"a": ["1"]}
 
 
-def test_a_packed_file_with_a_row_that_is_too_long_stops_the_read(tmp_path):
-    # Its cells are not looked at, so an empty one stops the read too.
+def test_a_packed_file_with_a_row_that_is_too_long_is_read_as_a_plain_file(tmp_path):
+    # Until hub item B-664 its cells were not looked at, so an empty one stopped the read.
     path = tmp_path / "x.csv.gz"
-    for rows, fits in ((b"A,5\nB,6\n", True), (b"A,5,\nB,6,\n", False), (b"A,5\nB,6,y\n", False)):
+    for rows in (b"A,5\nB,6\n", b"A,5,\nB,6,\n"):
         path.write_bytes(gzip.compress(b"site,count\n" + rows))
-        if fits:
-            assert read_sdp_csv(path).values.tolist() == [["A", "5"], ["B", "6"]]
-        else:
-            said = too_long(read_sdp_csv, path)
-            assert said.startswith(f"{path} has a row with more cells")
-            assert "The row is not known" in said and "comma at the end of a row" in said
+        frame, _ = call(read_sdp_csv, path)
+        assert frame.values.tolist() == [["A", "5"], ["B", "6"]]
+    path.write_bytes(gzip.compress(b"site,count\nA,5\nB,6,y\n"))
+    said = too_long(read_sdp_csv, path)
+    assert said.startswith(f"{path} has a row with more cells")
+    assert "Row 2 below the header has 3 cells" in said and "the value 'y' has no column" in said
 
 
-def test_another_fault_of_a_file_keeps_its_message(tmp_path):
+def test_another_fault_of_a_file_has_its_own_message(tmp_path):
     path = tmp_path / "x.csv"
     path.write_text('site,count\nA,5\n"B,6\n', encoding="utf-8")
     said = too_long(read_sdp_csv, path)
-    assert "EOF inside string" in said and "more cells" not in said
+    assert "a double quote that does not close" in said and "more cells" not in said
 
 
 @pytest.mark.parametrize("commas", [",", ",,"])
@@ -839,7 +857,10 @@ def test_a_comma_at_the_end_of_each_row_loses_no_column_of_a_package(two_columns
         header, *rows = path.read_text(encoding="utf-8").splitlines()
         path.write_text("\n".join([header, *(row + commas for row in rows), ""]), encoding="utf-8")
     package, said = read(two_columns)
-    assert said == []
+    # One warning for each file, and nothing else (metasalmonpy issue #167).
+    changed = [*two_columns.glob("data/*.csv"), *two_columns.glob("metadata/*.csv")]
+    assert sorted(one.split(" has ")[0] for one in said) == sorted(map(str, changed))
+    assert all(LEFT_OUT in one for one in said)
     for part in ("dataset", "tables", "dictionary", "codes"):
         pd.testing.assert_frame_equal(package[part], before[part])
     assert list(package["resources"]) == list(before["resources"])
@@ -887,7 +908,8 @@ def test_a_carriage_return_in_a_cell_does_not_end_the_row(tmp_path, data, rows):
     path = tmp_path / "x.csv"
     path.write_bytes(data)
     frame, said = call(read_sdp_csv, path)
-    assert said == []
+    # The row with a comma at its end gets the warning of metasalmonpy issue #167.
+    assert [LEFT_OUT in one for one in said] == [True] * data.endswith(b",1,\n")
     assert list(frame.columns) == ["site", "note", "n"]
     assert frame.values.tolist() == rows
 
@@ -938,3 +960,358 @@ def test_a_carriage_return_in_a_row_name_is_the_one_of_the_file(tmp_path, index)
     assert list(frame.reset_index().columns) == list(expected.columns)
     for columns in (["n\rb"], lambda name: name == "n\rb"):
         assert read_sdp_csv(path, usecols=columns).to_dict("list") == {"n\rb": ["1", "2"]}
+
+
+# --- a data file that the reader did not read (B-585) ---------------------------------
+#
+# The metasalmonpy half of metasalmon's B-542, B-588 and B-652. In each package here
+# ``read_salmon_datapackage()`` does not give the rows of ``data/b.csv``, so a rewrite of
+# what it gave must not delete that file, and must not write another table over it.
+
+
+def no_id(rows):
+    rows.loc[1, "table_id"] = ""
+    return rows
+
+
+def descriptor_resources(root: Path, change) -> None:
+    path = root / "datapackage.json"
+    descriptor = json.loads(path.read_text(encoding="utf-8"))
+    descriptor["resources"] = change(descriptor["resources"])
+    path.write_text(json.dumps(descriptor, indent=2), encoding="utf-8")
+
+
+def without_resource_b(resources):
+    return [one for one in resources if one.get("name") != "b"]
+
+
+def resource_b_with_no_name(resources):
+    return [{key: value for key, value in one.items() if key != "name" or value != "b"} for one in resources]
+
+
+def dictionary_is_missing(root: Path, change) -> None:
+    """So the reader takes the tables from ``datapackage.json``, and not from ``tables.csv``."""
+    (root / "metadata" / "column_dictionary.csv").unlink()
+    descriptor_resources(root, change)
+
+
+def backslash(root: Path) -> None:
+    tables = root / TABLES
+    tables.write_bytes(tables.read_bytes().replace(b"data/b.csv", b"data\\b.csv"))
+
+
+NOT_READ = {
+    "a row with no table_id": lambda root: edit(root, TABLES, no_id),
+    "tables.csv is not read, and its row has no table_id": lambda root: (
+        edit(root, TABLES, no_id), dictionary_is_missing(root, without_resource_b),
+    ),
+    "tables.csv is not read, and its row has a table_id": lambda root: dictionary_is_missing(
+        root, without_resource_b
+    ),
+    "a resource with no name": lambda root: dictionary_is_missing(root, resource_b_with_no_name),
+    # As a program on Windows can write it. On Linux and macOS this names no file.
+    "a file_name that the reader does not find": backslash,
+}
+STAYS = (
+    "1 data file stays on disk, and the new tables.csv does not list it: data/b.csv. "
+    "read_salmon_datapackage() does not give the rows of this file, so this call did not "
+    "have them. To read it, add a row with a table_id of its own and this file_name to "
+    "tables.csv, then read the package again."
+)
+needs_a_backslash_that_is_no_separator = pytest.mark.skipif(
+    Path("data\\b.csv") == Path("data/b.csv"), reason="a backslash is a separator here"
+)
+
+
+def as_given(package: dict) -> dict:
+    """The rows of the tables that the reader gave, and nothing of the others."""
+    held = list(package["resources"])
+    return {
+        **package,
+        "tables": package["tables"][package["tables"]["table_id"].isin(held)],
+        "dictionary": package["dictionary"][package["dictionary"]["table_id"].isin(held)],
+    }
+
+
+@pytest.mark.parametrize(("kind", "said"), [
+    ("a row with no table_id",
+     "metadata/tables.csv has 1 row with a file_name and no table_id, so data/b.csv was not "
+     "read. Give each of these rows a table_id in metadata/tables.csv, then read the package again."),
+    ("a resource with no name",
+     "datapackage.json has 1 resource with a path and no name, so data/b.csv was not read. "
+     "Give each of these resources a name in datapackage.json, then read the package again."),
+])
+def test_the_reader_names_a_file_that_it_does_not_read_for_want_of_an_id(two_tables, kind, said):
+    NOT_READ[kind](two_tables)
+    package, warned = read(two_tables)
+    assert list(package["resources"]) == ["a"]
+    assert warned == [said]
+
+
+def test_the_reader_names_each_file_with_no_table_id_in_one_warning(two_tables):
+    edit(two_tables, TABLES, lambda rows: rows.assign(table_id=["", ""]))
+    package, warned = read(two_tables)
+    assert package["resources"] == {}
+    assert warned == [
+        "metadata/tables.csv has 2 rows with a file_name and no table_id, so data/a.csv and "
+        "data/b.csv were not read. Give each of these rows a table_id in metadata/tables.csv, "
+        "then read the package again."
+    ]
+    # A row with no table_id and no file_name, such as a spreadsheet leaves, names no file.
+    edit(two_tables, TABLES, lambda rows: rows.assign(table_id=["a", ""], file_name=["data/a.csv", ""]))
+    assert read(two_tables)[1] == []
+
+
+@pytest.mark.parametrize("kind", NOT_READ)
+@pytest.mark.parametrize("given", ["what was read", "the rows of the tables that were read", "create_sdp()"])
+def test_a_rewrite_keeps_a_file_that_the_reader_did_not_read(two_tables, kind, given):
+    if kind == "a file_name that the reader does not find" and Path("data\\b.csv") == Path("data/b.csv"):
+        pytest.skip("a backslash is a separator here")
+    NOT_READ[kind](two_tables)
+    package, _ = read(two_tables)
+    assert list(package["resources"]) == ["a"]
+    before = files(two_tables)["data/b.csv"]
+    if given == "create_sdp()":
+        answer, said = call(
+            ms.create_sdp, {"a": pd.DataFrame({"n": [1]})}, path=str(two_tables), dataset_id="d",
+            seed_semantics=False, overwrite=True,
+        )
+    else:
+        answer, said = rewrite(package if given == "what was read" else as_given(package), two_tables)
+    assert not isinstance(answer, Exception), answer
+    # Release 0.6.4 removed the file as one that tables.csv no longer declared.
+    assert files(two_tables)["data/b.csv"] == before
+    assert not any("Removed data resource" in one for one in said)
+    # A row that is still in table_meta keeps its file, as before, and then the new
+    # tables.csv lists the file, so nothing is said.
+    listed = "b.csv" in (two_tables / TABLES).read_text(encoding="utf-8")
+    assert [one for one in said if "on disk" in one] == ([] if listed else [STAYS])
+    assert listed == (given == "what was read" and kind in (
+        "a row with no table_id", "a resource with no name", "a file_name that the reader does not find",
+    ))
+
+
+PRUNE_STOPS = {
+    "a row with no table_id": (
+        "prune=True would delete 1 data file that tables.csv on disk lists in a row with no "
+        "table_id: data/b.csv. read_salmon_datapackage() does not read such a file, so this "
+        "call does not have its rows. To keep the rows, give the row a table_id in tables.csv, "
+        "then read the package again. If you do not want the rows, delete the row from "
+        "tables.csv, or delete the file. No file was changed."
+    ),
+    "tables.csv is not read, and its row has no table_id": (
+        "prune=True would delete 1 data file that tables.csv on disk lists in a row with no "
+        "table_id: data/b.csv. read_salmon_datapackage() takes the tables of this package "
+        "from datapackage.json, because a metadata CSV is missing. So it does not read "
+        "tables.csv, and this call does not have the rows of such a file. To keep the rows, "
+        "list the file in datapackage.json as a resource with a name, then read the package "
+        "again. If you do not want the rows, delete the row from tables.csv, or delete the "
+        "file. No file was changed."
+    ),
+    "a resource with no name": (
+        "prune=True would delete 1 data file that datapackage.json lists in a resource with no "
+        "name: data/b.csv. read_salmon_datapackage() does not read such a file, so this call "
+        "does not have its rows. To keep the rows, give the resource a name in "
+        "datapackage.json, then read the package again. If you do not want the rows, delete "
+        "the resource from datapackage.json, or delete the file. No file was changed."
+    ),
+    "a file_name that the reader does not find": (
+        "prune=True would delete 1 data file that tables.csv on disk lists with a file_name "
+        "at which read_salmon_datapackage() finds no file: data/b.csv. So this call does not "
+        "have its rows. To keep the rows, write the file_name in tables.csv as the path of "
+        "the file, with a slash after each folder, then read the package again. If you do not "
+        "want the rows, delete the row from tables.csv, or delete the file. No file was changed."
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", PRUNE_STOPS)
+def test_prune_stops_before_it_deletes_a_file_that_the_reader_did_not_read(two_tables, kind):
+    if kind == "a file_name that the reader does not find" and Path("data\\b.csv") == Path("data/b.csv"):
+        pytest.skip("a backslash is a separator here")
+    NOT_READ[kind](two_tables)
+    package, _ = read(two_tables)
+    assert list(package["resources"]) == ["a"]
+    before = files(two_tables)
+
+    # The rewrite of what was read reported success, and data/b.csv was gone.
+    for parts in (package, as_given(package)):
+        error, _ = rewrite(parts, two_tables, prune=True)
+        assert isinstance(error, ValueError) and str(error) == PRUNE_STOPS[kind]
+        assert files(two_tables) == before
+    # create_sdp() writes with the same code.
+    error, _ = call(
+        ms.create_sdp, {"a": pd.DataFrame({"n": [1]})}, path=str(two_tables), dataset_id="d",
+        seed_semantics=False, overwrite=True, prune=True,
+    )
+    assert isinstance(error, ValueError) and str(error) == PRUNE_STOPS[kind]
+    assert files(two_tables) == before
+
+    # A call that writes the file itself, at a path that the caller gave, has its rows.
+    in_place = two_tables.parent / "in-place"
+    shutil.copytree(two_tables, in_place)
+    own = as_given(package)
+    row = own["tables"].assign(table_id="b", file_name="data/b.csv")
+    columns = own["dictionary"].assign(table_id="b")
+    answer, _ = rewrite(
+        own, in_place, prune=True, tables=pd.concat([own["tables"], row], ignore_index=True),
+        dictionary=pd.concat([own["dictionary"], columns], ignore_index=True),
+        resources={**own["resources"], "b": pd.DataFrame({"n": [5]})},
+    )
+    assert not isinstance(answer, Exception), answer
+    assert (in_place / "data" / "b.csv").read_text(encoding="utf-8").split() == ["n", "5"]
+
+    # With the file deleted, as the message says, there is nothing to lose.
+    (two_tables / "data" / "b.csv").unlink()
+    answer, _ = rewrite(as_given(package), two_tables, prune=True)
+    assert not isinstance(answer, Exception), answer
+    assert sorted(path.name for path in (two_tables / "data").iterdir()) == ["a.csv"]
+
+
+def test_prune_deletes_the_file_of_a_row_with_an_id_in_a_tables_csv_that_is_not_read(two_tables):
+    # As in metasalmon: prune=True deletes what the call does not write, and it stops only
+    # for a file whose row or resource has no id, or names no file to the reader.
+    NOT_READ["tables.csv is not read, and its row has a table_id"](two_tables)
+    package, _ = read(two_tables)
+    answer, _ = rewrite(package, two_tables, prune=True)
+    assert not isinstance(answer, Exception), answer
+    assert sorted(path.name for path in (two_tables / "data").iterdir()) == ["a.csv"]
+
+
+def with_a_new_table_b(root: Path, file_name) -> dict:
+    """What was read of a package whose row of ``data/b.csv`` has no id, and a new table ``b``."""
+    NOT_READ["a row with no table_id"](root)
+    package = as_given(read(root)[0])
+    row = package["tables"].assign(table_id="b", file_name=file_name)
+    return {
+        **package,
+        "tables": pd.concat([package["tables"], row], ignore_index=True),
+        "dictionary": pd.concat(
+            [package["dictionary"], package["dictionary"].assign(table_id="b")], ignore_index=True
+        ),
+        "resources": {**package["resources"], "b": pd.DataFrame({"n": [99]})},
+    }
+
+
+@pytest.mark.parametrize("file_name", [
+    None, "", "b.csv", "exports/b.csv",
+    pytest.param("data\\b.csv", marks=needs_a_backslash_that_is_no_separator),
+])
+def test_the_writer_replaces_no_file_that_was_not_read_where_it_chose_the_path(two_tables, file_name):
+    # The case of B-588. Each of these wrote the rows of the new table over data/b.csv,
+    # which nobody read, and reported success.
+    package = with_a_new_table_b(two_tables, file_name)
+    before = files(two_tables)
+    error, _ = rewrite(package, two_tables)
+    assert isinstance(error, ValueError), error
+    assert str(error).startswith(
+        "Table 'b' would be written to data/b.csv, and that would replace a file there. The "
+        "tables.csv on disk lists that file, and read_salmon_datapackage() does not give its "
+        "rows, so this call did not have them."
+    )
+    assert str(error).endswith("No file was changed.")
+    assert files(two_tables) == before
+
+
+@pytest.mark.parametrize("file_name", ["data/b.csv", "./data//b.csv"])
+def test_the_writer_replaces_a_file_that_was_not_read_where_the_caller_gave_its_path(two_tables, file_name):
+    package = with_a_new_table_b(two_tables, file_name)
+    answer, said = rewrite(package, two_tables)
+    assert not isinstance(answer, Exception), answer
+    assert (two_tables / "data" / "b.csv").read_text(encoding="utf-8").split() == ["n", "99"]
+    assert not any("on disk" in one for one in said)
+
+
+def test_a_blank_file_name_for_a_table_whose_file_the_reader_holds_is_no_stop(two_tables):
+    package, _ = read(two_tables)
+    tables = package["tables"].assign(file_name=["data/a.csv", None])
+    answer, _ = rewrite(
+        package, two_tables, tables=tables,
+        resources={**package["resources"], "b": pd.DataFrame({"n": [99]})},
+    )
+    assert not isinstance(answer, Exception), answer
+    assert (two_tables / "data" / "b.csv").read_text(encoding="utf-8").split() == ["n", "99"]
+
+
+def test_a_rewrite_keeps_a_file_whose_rows_a_later_row_with_the_same_id_replaced(two_tables):
+    # A case of B-652. The reader holds the rows of data/b.csv for the id b, and not those
+    # of data/b1.csv. The caller keeps one row for the id, and the other file was removed.
+    (two_tables / "data" / "b1.csv").write_text("n\n7\n", encoding="utf-8")
+
+    def two_rows(rows):
+        rows = rows.iloc[[0, 1, 1]].reset_index(drop=True)
+        rows.loc[1, "file_name"] = "data/b1.csv"
+        return rows
+
+    edit(two_tables, TABLES, two_rows)
+    package, _ = read(two_tables)
+    assert package["resources"]["b"]["n"].tolist() == [2]
+    before = files(two_tables)
+    answer, said = rewrite(package, two_tables, tables=package["tables"].iloc[[0, 2]])
+    assert not isinstance(answer, Exception), answer
+    assert [one for one in said if "on disk" in one] == [STAYS.replace("data/b.csv", "data/b1.csv")]
+    assert not any("Removed data resource" in one for one in said)
+    for name in ("data/a.csv", "data/b.csv", "data/b1.csv"):
+        assert files(two_tables)[name] == before[name]
+    assert read(two_tables)[0]["tables"]["file_name"].tolist() == ["data/a.csv", "data/b.csv"]
+
+
+@pytest.mark.parametrize("source", ["metadata CSVs", "datapackage.json"])
+def test_a_table_that_the_caller_takes_out_of_a_package_is_still_removed(two_tables, source):
+    if source == "datapackage.json":
+        # A package without column_dictionary.csv: the reader takes datapackage.json.
+        (two_tables / "metadata" / "column_dictionary.csv").unlink()
+    package, warned = read(two_tables)
+    assert list(package["resources"]) == ["a", "b"] and warned == []
+    taken_out = {**package, "resources": {"a": package["resources"]["a"]}}
+    taken_out = as_given(taken_out)
+    answer, said = rewrite(taken_out, two_tables)
+    assert not isinstance(answer, Exception), answer
+    assert "Removed data resource(s) no longer declared in tables.csv: data/b.csv" in said
+    assert not any("on disk" in one for one in said)
+    assert sorted(path.name for path in (two_tables / "data").iterdir()) == ["a.csv"]
+
+
+def test_the_old_file_of_a_table_that_the_caller_moves_is_still_removed(two_tables):
+    package, _ = read(two_tables)
+    tables = package["tables"].assign(file_name=["data/a.csv", "data/moved.csv"])
+    answer, said = rewrite(package, two_tables, tables=tables)
+    assert not isinstance(answer, Exception), answer
+    assert "Removed data resource(s) no longer declared in tables.csv: data/b.csv" in said
+    assert sorted(path.name for path in (two_tables / "data").iterdir()) == ["a.csv", "moved.csv"]
+
+
+def test_the_messages_name_each_file_that_was_not_read(tmp_path):
+    root = tmp_path / "package"
+    call(
+        ms.create_sdp, {name: pd.DataFrame({"n": [1]}) for name in "abc"}, path=str(root),
+        dataset_id="d", seed_semantics=False,
+    )
+    edit(root, TABLES, lambda rows: rows.assign(table_id=["a", "", ""]))
+    package = as_given(read(root)[0])
+    before = files(root)
+    error, _ = rewrite(package, root, prune=True)
+    assert str(error).startswith(
+        "prune=True would delete 2 data files that tables.csv on disk lists in a row with no "
+        "table_id: data/b.csv, data/c.csv. "
+    )
+    # A new table with no file_name would go to data/b.csv, and that is no deletion.
+    row = package["tables"].assign(table_id="b", file_name=None)
+    error, _ = rewrite(
+        package, root, prune=True, tables=pd.concat([package["tables"], row], ignore_index=True),
+        dictionary=pd.concat([package["dictionary"], package["dictionary"].assign(table_id="b")]),
+        resources={**package["resources"], "b": pd.DataFrame({"n": [5]})},
+    )
+    assert str(error).startswith("prune=True would delete or replace 2 data files that tables.csv")
+    assert files(root) == before
+    answer, said = rewrite(package, root)
+    assert not isinstance(answer, Exception), answer
+    assert [one for one in said if "on disk" in one] == [
+        "2 data files stay on disk, and the new tables.csv does not list them: data/b.csv, "
+        "data/c.csv. read_salmon_datapackage() does not give the rows of these files, so this "
+        "call did not have them. To read such a file, add a row with a table_id of its own and "
+        "this file_name to tables.csv, then read the package again."
+    ]
+    assert {name: files(root)[name] for name in ("data/b.csv", "data/c.csv")} == {
+        name: before[name] for name in ("data/b.csv", "data/c.csv")
+    }

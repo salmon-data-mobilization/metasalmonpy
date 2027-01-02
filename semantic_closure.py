@@ -418,6 +418,14 @@ def _read_decisions(path: Union[str, Path]) -> pd.DataFrame:
     the user to restate what review already recorded. Every column access is
     guarded because the file is optional and its shape has grown across
     releases.
+
+    A file that cannot be read as it is stops the producer, and the error of
+    :func:`read_sdp_csv` names the file, the row and the column (hub item B-627): a
+    byte that is not UTF-8 in a column that is used here, a cell with no column, or
+    other damage. The function read nothing from such a file and said nothing, so each
+    recorded reason became ``REVIEW REQUIRED``, and a term that only the recorded
+    search text finds became a gap. A byte that is not UTF-8 in another column, such
+    as ``label``, stops nothing. A file with no line has no decision.
     """
     columns = [
         "iri",
@@ -433,8 +441,8 @@ def _read_decisions(path: Union[str, Path]) -> pd.DataFrame:
     if not suggestions_path.is_file():
         return empty
     try:
-        suggestions = read_sdp_csv(suggestions_path)
-    except Exception:
+        suggestions = read_sdp_csv(suggestions_path, utf8_columns=[*columns, "decision"])
+    except pd.errors.EmptyDataError:
         return empty
     if len(suggestions) == 0 or "iri" not in suggestions.columns:
         return empty
