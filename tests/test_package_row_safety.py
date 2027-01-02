@@ -584,6 +584,19 @@ def test_a_byte_that_review_metadata_needs_stops_it_and_is_named(with_a_gap, fie
     assert files(with_a_gap) == before
 
 
+def test_a_decisions_file_in_utf_16_stops_review_metadata(with_a_gap):
+    # UTF-16 with a byte order mark and only ASCII text: the only bytes that are not UTF-8
+    # are the mark, in the name of the first column, which review_metadata() does not
+    # use. It read the file as one with no decision, and the recorded reason was not shown.
+    path = _with_suggestions(with_a_gap, decision_reason="none of these fits")
+    path.write_bytes(path.read_bytes().decode("ascii").encode("utf-16"))
+    before = files(with_a_gap)
+    said = refused(ms.review_metadata, with_a_gap)
+    assert said.startswith(f"{path} has text that is not valid UTF-8")
+    assert "Save the file as UTF-8" in said
+    assert files(with_a_gap) == before
+
+
 def test_a_prune_names_the_decisions_of_a_file_that_is_not_utf_8(with_a_gap):
     path = _with_suggestions(with_a_gap, label="Rivière")
     package, _ = read(with_a_gap)

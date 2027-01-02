@@ -271,12 +271,17 @@ def _csv_rows(path, data: Optional[bytes] = None) -> list[list[str]]:
     return rows
 
 
-def _invalid_utf8_cells(path) -> list[tuple[str, str]]:
+def _invalid_utf8_cells(path, data: Optional[bytes] = None) -> list[tuple[str, str]]:
     """The column and the place of each CSV cell with text that is not UTF-8.
 
-    It is empty where the cells cannot be told apart (see :func:`_csv_rows`).
+    It is empty where the cells cannot be told apart (see :func:`_csv_rows`). ``data``
+    is the bytes that the table is read from, the third part of :func:`_csv_text`, so
+    that a cell here is a cell of the table. The bytes of the file can have a tab before
+    a quote that opens a cell, and then a comma in that cell was one cell more here: a
+    byte after it was found in a column with no name.
     """
-    rows, cells = _csv_rows(path), []
+    packed = Path(path).suffix.lower() in _PACKED_SUFFIXES
+    rows, cells = ([] if packed else _csv_rows(path, data)), []
     header = rows[0] if rows else []
     for number, row in enumerate(rows):
         for at, cell in enumerate(row):
@@ -361,7 +366,8 @@ def _refuse_nul_bytes(path, data: bytes) -> None:
 
     A file in UTF-16 has one beside each ASCII character, and with no byte order mark
     it was read as text with those bytes in each name and each value. A file that
-    starts with the mark of UTF-16 is not UTF-8, and the reader says so.
+    starts with the mark of UTF-16 is not UTF-8, and :func:`read_sdp_csv` says so,
+    also for a caller that uses only some of the columns.
     """
     at = data.find(b"\0")
     if at < 0 or data.startswith((b"\xff\xfe", b"\xfe\xff")):
@@ -371,6 +377,20 @@ def _refuse_nul_bytes(path, data: bytes) -> None:
         f"{_line_name(data, at)} has the first NUL byte. A file in UTF-16 has such bytes. "
         "Save the file as UTF-8, or take the NUL bytes out, then try again.",
     )
+
+
+def _has_utf16_mark(path, data: Optional[bytes]) -> bool:
+    """Whether a CSV file starts with the byte order mark of UTF-16.
+
+    ``data`` is the first part of :func:`_csv_text`: the bytes of the file, or ``None``
+    where pandas reads the file from its path.
+    """
+    if data is None:
+        if Path(path).suffix.lower() in _PACKED_SUFFIXES:
+            return False
+        with open(path, "rb") as file:
+            data = file.read(2)
+    return data.startswith((b"\xff\xfe", b"\xfe\xff"))
 
 
 _COMMA, _FEED, _RETURN, _QUOTE, _SPACE, _TAB = b',\n\r" \t'
@@ -413,7 +433,10 @@ def _csv_quotes(text: bytes) -> tuple:
     cells = np.frombuffer(text, dtype=np.uint8)
     # The byte at each place. A place before the first byte or after the last one is an
     # edge of a cell, as a comma is.
-    padded = np.concatenate(([_COMMA], cells, [_COMMA, _COMMA])).astype(np.uint8)
+    # Each edge is an array of bytes too: with a list, the three made an array of eight
+    # bytes for each byte of the file.
+    edge = np.array([_COMMA], dtype=np.uint8)
+    padded = np.concatenate((edge, cells, edge, edge))
     runs_of_blanks: list = []
 
     def past_blank(at, step: int):
@@ -781,7 +804,8 @@ def read_sdp_csv(
     A file that is not UTF-8 stops the read with :class:`InvalidUTF8Error`. With
     ``utf8_columns``, only such text in one of those columns does, and elsewhere it is
     read as the replacement character U+FFFD. That is for a file of which the caller
-    uses those columns only.
+    uses those columns only. A file that starts with the byte order mark of UTF-16
+    stops the read with any ``utf8_columns``, because no column of it is text.
 
     A row with more cells than the header stops the read where one of the cells with no
     column has a value. Where all are empty, such as after a comma at the end of each
@@ -808,11 +832,16 @@ def read_sdp_csv(
         try:
             frame, left_out = _read_cells(path, *source, **options)
         except UnicodeDecodeError:
-            cells = _invalid_utf8_cells(path)
+            cells = _invalid_utf8_cells(path, source[2])
             stops = [
                 place for column, place in cells
                 if utf8_columns is None or column in utf8_columns
             ]
+            if not stops and _has_utf16_mark(path, source[0]):
+                # No column of such a file is text, whatever the caller uses. With only
+                # ASCII text, the mark in the name of the first column is the one place
+                # that is not UTF-8, and each name and value has NUL bytes.
+                stops = [place for _, place in cells]
             if stops or not cells:
                 raise InvalidUTF8Error(path, stops[0] if stops else "") from None
             frame, left_out = _read_cells(path, *source, encoding_errors="replace", **options)

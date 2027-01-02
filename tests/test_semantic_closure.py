@@ -2045,6 +2045,37 @@ def test_a_decisions_file_with_a_cell_that_has_no_column_stops_the_closure(tmp_p
 
 
 @_REQUIRES_YAML
+def test_a_decisions_file_in_utf_16_stops_the_closure(tmp_path):
+    # As Notepad saves "Unicode", with a byte order mark. All of the text is ASCII, so no
+    # column that the producer uses has a byte that is not UTF-8, and the file was read as
+    # one with no decision.
+    path = _sdp(tmp_path)
+    file = _recorded_decision(
+        path, encoding="utf-16", decision_reason='"Chosen in review: the grain is a rate."'
+    )
+    assert file.read_bytes().startswith((b"\xff\xfe", b"\xfe\xff"))
+    before = _bytes_of(path)
+    with pytest.raises(InvalidUTF8Error) as stop:
+        _closure_of_the_recorded_decision(path)
+    message = str(stop.value)
+    assert message.startswith(f"{file} has text that is not valid UTF-8, so it cannot be read.")
+    assert "Save the file as UTF-8, then try again." in message
+    assert _bytes_of(path) == before
+
+
+@_REQUIRES_YAML
+def test_a_byte_after_a_tab_before_a_quote_stops_the_closure_in_the_reason(tmp_path):
+    path = _sdp(tmp_path)
+    file = _recorded_decision(
+        path, encoding="cp1252", label='\t"Rate, observed"', decision_reason="René chose it"
+    )
+    with pytest.raises(InvalidUTF8Error) as stop:
+        _closure_of_the_recorded_decision(path)
+    assert "Column decision_reason, row 1 below the header, has 'Ren<e9> chose it'." in str(stop.value)
+    assert str(stop.value).startswith(f"{file} has text")
+
+
+@_REQUIRES_YAML
 def test_a_decisions_file_with_no_line_has_no_decision(tmp_path):
     path = _sdp(tmp_path)
     (Path(path) / "semantic_suggestions.csv").write_bytes(b"")

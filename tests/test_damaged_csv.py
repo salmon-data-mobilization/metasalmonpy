@@ -284,6 +284,42 @@ def test_a_tab_before_a_quote_does_not_move_values(package):
     assert said == []
 
 
+def test_a_byte_that_is_not_utf_8_is_named_in_its_column_after_a_tab_before_a_quote(tmp_path):
+    # The cell with the byte was found in the bytes of the file, which have the tab, and
+    # the table was read from bytes that do not. So the comma in the quotes made one cell
+    # more, the byte was in a column with no name, and a caller that uses only some of the
+    # columns read it as U+FFFD in a column that it uses.
+    path = tmp_path / "semantic_suggestions.csv"
+    path.write_bytes(b'iri,label,decision_reason\nhttps://example.org/t,\t"x,y",caf\xe9\n')
+    place = "Column decision_reason, row 1 below the header, has 'caf<e9>'."
+    for columns in (None, ("iri", "decision_reason")):
+        error, said = call(lambda: read_sdp_csv(path, utf8_columns=columns))
+        assert isinstance(error, ms.InvalidUTF8Error), repr(error)
+        assert place in str(error) and said == []
+    # In a column that the caller does not use, it stops nothing.
+    frame, said = call(lambda: read_sdp_csv(path, utf8_columns=("iri", "label")))
+    assert frame.values.tolist() == [["https://example.org/t", "x,y", "caf\ufffd"]] and said == []
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-16-le", "utf-16-be"])
+def test_utf_16_with_a_byte_order_mark_stops_a_read_of_some_columns_too(tmp_path, encoding):
+    # As Notepad saves "Unicode", and as PowerShell 5 writes a file. The text is ASCII,
+    # so the only bytes that are not UTF-8 are the mark, in the name of the first column.
+    # A caller that does not use that column got a table with no column that it knows.
+    from metasalmonpy.metadata import EXTRA_CELLS_LEFT_OUT
+
+    text = "label,iri,decision_reason\nTerm,https://example.org/t,it fits\n"
+    mark = {"utf-16": b"", "utf-16-le": b"\xff\xfe", "utf-16-be": b"\xfe\xff"}[encoding]
+    path = tmp_path / "semantic_suggestions.csv"
+    path.write_bytes(mark + text.encode(encoding))
+    for options in ({}, {"utf8_columns": ("iri", "decision_reason")}, {"utf8_columns": ()},
+                    {"utf8_columns": (), **EXTRA_CELLS_LEFT_OUT}):
+        error, said = call(lambda: read_sdp_csv(path, **options))
+        assert isinstance(error, ms.InvalidUTF8Error), (options, repr(error))
+        assert str(error).startswith(f"{path} has text that is not valid UTF-8, so it cannot be read.")
+        assert "Save the file as UTF-8, then try again." in str(error) and said == []
+
+
 # --- a packed file ----------------------------------------------------------------------
 
 
