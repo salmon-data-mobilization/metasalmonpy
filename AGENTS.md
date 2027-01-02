@@ -20,10 +20,12 @@ violation like a failing test.
    100% API mimicry where it would be unintuitive for Python users, and
    simple language differences that do not materially change behaviour or
    capability are fine — raise exceptions instead of R conditions, accept
-   snake_case/keyword idioms, use extras instead of Suggests. Every such
-   difference is recorded in [PARITY.md](PARITY.md) here **and** in the hub's
-   `knowledge/parity-deviations.md`; an undocumented difference is a contract
-   violation even when the difference itself is fine.
+   snake_case/keyword idioms, use extras instead of Suggests. A
+   deliberate difference that a user would notice (a different result, file,
+   function, or message they must act on) is recorded in [PARITY.md](PARITY.md)
+   here **and** in the hub's `knowledge/parity-deviations.md`, and an
+   undocumented one is a contract violation. Any other difference needs no row
+   (Brett, 2027-01-01).
 2. **Version lockstep.** metasalmonpy's version number is a *parity claim*: it
    matches the metasalmon version whose functionality it actually delivers.
    When a metasalmon release ships, mirror the work and bump this package to
