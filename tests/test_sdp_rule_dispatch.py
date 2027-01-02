@@ -1319,11 +1319,20 @@ def test_a_table_that_moves_into_data_does_not_replace_an_unlisted_file(tmp_path
     assert (root / "data" / "a.csv").read_text() == "n\n2\n"
     assert own.read_text() == "the person's own file"
     # The caller names the file, or asks for the deletion.
-    for given in ("data/own.csv", "./data/own.csv", "data\\own.csv"):
+    for given in ("data/own.csv", "./data/own.csv"):
         rewrite(["data/a.csv", "data/b.csv"])
         own.write_text("the person's own file")
         rewrite([given, "data/b.csv"])
         assert own.read_text() == "n\n1\n"
+    # ``data\own.csv`` names that file only where a backslash is a separator. On Linux and
+    # macOS it is the name of no file in ``data/``, so the caller did not name the file
+    # with it (hub item B-585, as metasalmon since B-588).
+    if Path("data\\own.csv") != Path("data/own.csv"):
+        rewrite(["data/a.csv", "data/b.csv"])
+        own.write_text("the person's own file")
+        with pytest.raises(ValueError, match="made this path from the file_name data.own.csv"):
+            rewrite(["data\\own.csv", "data/b.csv"])
+        assert own.read_text() == "the person's own file"
     (root / "data" / "more.csv").write_text("the person's own file")
     rewrite(["raw/more.csv", "data/b.csv"], prune=True)
     assert (root / "data" / "more.csv").read_text() == "n\n1\n"
@@ -1506,6 +1515,11 @@ def test_a_table_that_the_call_has_no_data_for_keeps_its_file(ids, tmp_path, cap
 
     # A table that is no longer listed loses its file, and so does each with ``prune``.
     both = {ids[0]: a, ids[1]: pd.DataFrame({"n": [2]})}
+    # Not while the row of data/b.csv on disk has no id: the reader gives no rows of such
+    # a file, so it stays (hub item B-585).
+    said = rewrite(["data/a.csv", "data/c.csv"], both, table_ids=ids)
+    assert "Removed" not in said and "1 data file stays on disk" in said
+    rewrite(paths, both, table_ids=ids)
     assert "tables.csv: data/b.csv" in rewrite(["data/a.csv", "data/c.csv"], both, table_ids=ids)
     rewrite(paths, both, table_ids=ids)
     rewrite(["data/b.csv", "data/b.csv"], {ids[0]: a}, table_ids=ids, prune=True)

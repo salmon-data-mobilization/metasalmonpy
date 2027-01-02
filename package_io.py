@@ -651,6 +651,219 @@ def _stop_pruning_unread_files(target: Path, given) -> None:
         )
 
 
+def _read_name(target: Path, file_name) -> str:
+    """The path inside the package that ``read_salmon_datapackage()`` opens for a ``file_name``.
+
+    Mirrors ``.ms_read_path()``. It is the text as it is where something is there, or where
+    the text starts with ``data/``. Else it is the file of that name in ``data/``.
+    """
+    if os.path.exists(f"{target}/{file_name}") or str(file_name).startswith("data/"):
+        return str(file_name)
+    return f"data/{file_name}"
+
+
+def _rows_as_read(target: Path, table_ids, file_names) -> list:
+    """What ``read_salmon_datapackage()`` does with each row of the table metadata.
+
+    Mirrors ``.ms_rows_as_read()`` (hub item B-585, the other half of B-542). The reader
+    and the writer ask this one rule.
+
+    * ``"no file"``: the row names no file.
+    * ``"no id"``: the row has no id, so its file is not read.
+    * ``"missing"``: the path that the reader opens is no file. On Linux and macOS
+      ``data\\b.csv`` is no file in ``data/``.
+    * ``"replaced"``: the file is read, and a later row with the same id replaces its
+      rows, because ``resources`` has one table for each id.
+    * ``"held"``: the file is read, and the reader holds its rows.
+    """
+    reading = []
+    for table_id, file_name in zip(table_ids, file_names):
+        if not _has_value(file_name):
+            reading.append("no file")
+        elif not _has_value(table_id):
+            reading.append("no id")
+        elif not os.path.isfile(f"{target}/{_read_name(target, file_name)}"):
+            reading.append("missing")
+        else:
+            reading.append("held")
+    last: Dict[str, int] = {}
+    for row, (table_id, how) in enumerate(zip(table_ids, reading)):
+        if how == "held":
+            if str(table_id) in last:
+                reading[last[str(table_id)]] = "replaced"
+            last[str(table_id)] = row
+    return reading
+
+
+def _descriptor_tables(target: Path) -> list:
+    """The name and the path of each data resource in ``datapackage.json``, as they are there.
+
+    Nothing where the file is not there or cannot be read: a reader has no table then
+    either, and a broken file must not stop the rewrite that repairs it.
+    """
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        descriptor = _load_descriptor(target / "datapackage.json")
+    entries = descriptor.get("resources") if isinstance(descriptor, dict) else None
+    if isinstance(entries, dict):
+        entries = list(entries.values())
+    return [
+        (entry.get("name") if isinstance(entry.get("name"), _JSON_SCALAR) else None, entry["path"])
+        for entry in (entries if isinstance(entries, list) else [])
+        if isinstance(entry, dict)
+        and isinstance(entry.get("path"), str)
+        and not entry["path"].startswith("metadata/")
+    ]
+
+
+def _is_held(target: Path, file: Path, held) -> bool:
+    """Whether ``file`` is one of ``held``, by its path or by where the path leads."""
+    return any(_same_file(target, file, other) for other in held) or os.path.realpath(file) in {
+        os.path.realpath(other) for other in held
+    }
+
+
+def _reader_files(target: Path) -> dict:
+    """What ``read_salmon_datapackage()`` does with the data files of the package on disk.
+
+    Mirrors ``.ms_reader_files()`` and ``.ms_unread_files()``. A caller cannot know of a
+    file that the reader did not give, so a rewrite does not delete one (hub item B-585).
+
+    * ``source``: the file that the reader takes the tables from, ``tables.csv`` or
+      ``datapackage.json``. It takes the second where one of the three metadata CSVs is
+      missing.
+    * ``held``: the files whose rows the reader holds.
+    * ``unread``: the files on disk that are listed and not held, each with the file that
+      lists it and with the reason. That is ``"no id"``, ``"missing"`` or ``"replaced"``
+      as :func:`_rows_as_read` has them, or ``"not asked"`` for a row with an id in a
+      ``tables.csv`` that the reader does not ask, because it takes ``datapackage.json``.
+    """
+    tables = []
+    tables_path = _metadata_path(target, "tables.csv")
+    if tables_path.is_file():
+        try:
+            # ``_previous_tables()`` has read the file for this call, and has said what
+            # there is to say about it.
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                previous = read_sdp_csv(tables_path)
+        except Exception:  # noqa: BLE001 - as there: a file that cannot be read lists nothing
+            previous = pd.DataFrame()
+        if "file_name" in previous.columns:
+            ids = previous["table_id"] if "table_id" in previous.columns else [None] * len(previous)
+            tables = list(zip(ids, previous["file_name"]))
+    needed = ("dataset.csv", "tables.csv", "column_dictionary.csv")
+    from_descriptor = (
+        not all(_metadata_path(target, name).exists() for name in needed)
+        and (target / "datapackage.json").is_file()
+    )
+
+    def rows_of(rows):
+        """Each row with what the reader does with it, the file that it lists and the one opened."""
+        ids, names = [one for one, _ in rows], [name for _, name in rows]
+        every = _named_paths(ids, names)
+        out = []
+        for table_id, name, how in zip(ids, names, _rows_as_read(target, ids, names)):
+            named = _named_paths([table_id], [name])
+            listed = _listed_file(target, named[0][1], every) if named else None
+            opened = None
+            if how == "held":
+                opened = target / os.path.normpath(_read_name(target, name)).lstrip("/" + os.sep)
+            out.append((how, listed, opened))
+        return out
+
+    asked = rows_of(_descriptor_tables(target) if from_descriptor else tables)
+    held = [opened for how, _, opened in asked if how == "held"]
+    source = "datapackage.json" if from_descriptor else "tables.csv"
+    listed = [(file, source, how) for how, file, _ in asked]
+    if from_descriptor:
+        listed += [
+            (file, "tables.csv", "no id" if how == "no id" else "not asked")
+            for how, file, _ in rows_of(tables)
+        ]
+    unread: list = []
+    for file, lists, how in listed:
+        if (
+            file is not None
+            and file.is_file()
+            and not _is_held(target, file, held)
+            and not any(lists == other and _same_file(target, file, path) for path, other, _ in unread)
+        ):
+            unread.append((file, lists, how))
+    return {"source": source, "held": held, "unread": unread}
+
+
+def _stop_pruning_files_not_read(target: Path, given, chosen) -> None:
+    """Stop ``prune=True`` before it deletes a data file that the reader did not read.
+
+    Mirrors ``.ms_abort_pruning_unread_files()`` (hub item B-585). ``prune=True`` deletes
+    each file that the call does not write. A caller cannot know of a file that
+    ``read_salmon_datapackage()`` did not give: one that a row with no ``table_id`` lists,
+    or a resource with no ``name``, or a row with a ``file_name`` at which the reader
+    finds no file. A row with an id in a ``tables.csv`` that the reader does not ask does
+    not stop the call, and a file whose rows a later row with the same id replaced does
+    not: that option deletes what the call does not write.
+
+    ``given`` has the files of this call whose path the caller gave, which are not lost.
+    ``chosen`` has its other files, at the paths that the writer chose: the caller did not
+    ask for such a file to be replaced. The message names one file that lists them and one
+    reason, and a second stop names what is left.
+    """
+    files = _reader_files(target)
+    stops = [
+        (path, lists, how)
+        for path, lists, how in files["unread"]
+        if (how == "no id" or (how == "missing" and lists == files["source"]))
+        and not any(_same_file(target, path, target / name) for name in given)
+    ]
+    if not stops:
+        return
+    _, lists, how = stops[0]
+    lost = [path for path, other, why in stops if (other, why) == (lists, how)]
+    named = ", ".join(path.relative_to(target).as_posix() for path in lost)
+    replaced = any(_same_file(target, path, target / name) for path in lost for name in chosen)
+    loss = "delete or replace" if replaced else "delete"
+    count = f"{len(lost)} data file{'' if len(lost) == 1 else 's'}"
+    in_json = lists == "datapackage.json"
+    where, entry, field = (
+        ("datapackage.json", "resource", "path") if in_json else ("tables.csv", "row", "file_name")
+    )
+    not_wanted = (
+        f"If you do not want the rows, delete the {entry} from {where}, or delete the file. "
+        "No file was changed."
+    )
+    if how == "missing":
+        raise ValueError(
+            f"prune=True would {loss} {count} that {where}{'' if in_json else ' on disk'} lists "
+            f"with a {field} at which read_salmon_datapackage() finds no file: {named}. So this "
+            f"call does not have its rows. To keep the rows, write the {field} in {where} as "
+            "the path of the file, with a slash after each folder, then read the package "
+            f"again. {not_wanted}"
+        )
+    if in_json:
+        raise ValueError(
+            f"prune=True would {loss} {count} that datapackage.json lists in a resource with no "
+            f"name: {named}. read_salmon_datapackage() does not read such a file, so this call "
+            "does not have its rows. To keep the rows, give the resource a name in "
+            f"datapackage.json, then read the package again. {not_wanted}"
+        )
+    if files["source"] == "datapackage.json":
+        raise ValueError(
+            f"prune=True would {loss} {count} that tables.csv on disk lists in a row with no "
+            f"table_id: {named}. read_salmon_datapackage() takes the tables of this package "
+            "from datapackage.json, because a metadata CSV is missing. So it does not read "
+            "tables.csv, and this call does not have the rows of such a file. To keep the "
+            "rows, list the file in datapackage.json as a resource with a name, then read the "
+            f"package again. {not_wanted}"
+        )
+    raise ValueError(
+        f"prune=True would {loss} {count} that tables.csv on disk lists in a row with no "
+        f"table_id: {named}. read_salmon_datapackage() does not read such a file, so this "
+        "call does not have its rows. To keep the rows, give the row a table_id in tables.csv, "
+        f"then read the package again. {not_wanted}"
+    )
+
+
 def _ids_as_written(table_ids: pd.Series) -> list:
     """The ids as a reader of their CSV gives them; a missing id is an empty cell.
 
@@ -2008,9 +2221,19 @@ def write_salmon_datapackage(
     warning. So is a ``resources`` entry you added that is not a table, because
     the SDP profile accepts only tables there.
 
+    A data file that :func:`read_salmon_datapackage` did not read stays on disk, and a
+    warning names it where the new ``tables.csv`` does not list it (hub item B-585). That
+    is the file of a ``tables.csv`` row with no ``table_id``, of a resource with no
+    ``name`` in ``datapackage.json``, or of a row at whose ``file_name`` the reader finds
+    no file. The caller did not get its rows, so a ``table_meta`` without the row does not
+    ask for the file to be removed. No table is written over such a file either, unless
+    the caller gives its path as the ``file_name``.
+
     ``prune=True`` deletes every entry in the directory that this call does not
     write, after the new package is in place. It requires ``overwrite=True``. It stops
     where the old ``tables.csv`` cannot be read and data files would go, and names them.
+    It stops too, and changes no file, before it deletes a data file that the reader did
+    not read for one of those three reasons.
 
     macOS and Windows take ``data/Sub`` and ``data/sub`` for one folder. There a
     folder under ``data/`` keeps the name that it has on disk, and ``tables.csv``
@@ -2081,6 +2304,7 @@ def write_salmon_datapackage(
     table_meta["file_name"] = table_meta["file_name"].astype(object)
     # Whose path the caller did not give: ``file_name`` is blank or outside ``data/``.
     path_not_given = set()
+    texts_not_given: dict = {}
     for resource_name in resources:
         table_rows = table_meta["table_id"] == resource_name
         if not table_rows.any():
@@ -2088,8 +2312,11 @@ def write_salmon_datapackage(
         given = table_meta.loc[table_rows, "file_name"].iloc[0]
         file_name = _force_data_path(given, resource_name, format)
         table_meta.loc[table_rows, "file_name"] = file_name
-        if not _has_value(given) or Path(str(given).replace("\\", "/").strip()) != Path(file_name):
+        # As a path of this system: on Linux and macOS ``data\b.csv`` names no file in
+        # ``data/``, so the caller did not name ``data/b.csv`` with it (B-585).
+        if not _has_value(given) or Path(str(given).strip()) != Path(file_name):
             path_not_given.add(resource_name)
+            texts_not_given[resource_name] = given
 
     target = Path(path)
 
@@ -2181,9 +2408,38 @@ def write_salmon_datapackage(
         )
     ]
 
+    # A file whose rows the reader does not hold stays on disk, unless this call writes
+    # it (B-585). That is the file of a row with no id, and also one of a row with an id
+    # whose file the reader does not find, or whose rows a later row with the same id
+    # replaced: the caller did not get its rows, so a ``table_meta`` without the row does
+    # not ask for the file to be removed. ``unlisted`` is those that no row of the new
+    # ``tables.csv`` lists.
+    on_disk = None if prune else _reader_files(target)
+    unread, unlisted = [], []
+    if on_disk is not None:
+        for file, _, _ in on_disk["unread"]:
+            if not any(
+                _same_file(target, file, other)
+                for other in unread + [target / name for name in resolved_file_names]
+            ):
+                unread.append(file)
+        rows = [
+            _listed_file(target, name, previous_tables)
+            for _, name in _named_paths(
+                [""] * len(table_meta), table_meta["file_name"].where(~has_data, None)
+            )
+        ]
+        unlisted = [
+            file.relative_to(target).as_posix()
+            for file in unread
+            if not any(_same_file(target, file, row) for row in rows)
+        ]
+
     # A new id for a table, with no data and another path, looks like one table that is
     # gone and one that is new. The rows would be deleted.
-    kept_or_written = [file for _, file in keep] + [target / name for name in resolved_file_names]
+    kept_or_written = (
+        [file for _, file in keep] + unread + [target / name for name in resolved_file_names]
+    )
     gone = [
         (table_id, file)
         for table_id, file in listed
@@ -2213,6 +2469,11 @@ def write_salmon_datapackage(
         _stop_pruning_unread_files(
             target,
             given=[name for table, name in by_table.items() if table not in path_not_given],
+        )
+        _stop_pruning_files_not_read(
+            target,
+            given=[name for table, name in by_table.items() if table not in path_not_given],
+            chosen=[name for table, name in by_table.items() if table in path_not_given],
         )
 
     # Keyed by absolute target path.
@@ -2281,20 +2542,34 @@ def write_salmon_datapackage(
                 "was changed."
             )
         # A file that the person put there is not this package's to replace, unless
-        # the caller names it, or asks with ``prune=True`` to delete what is there.
-        if (
-            resource_name in path_not_given
-            and not prune
-            and _would_replace(file_path, data)
-            and not any(_same_file(target, listed_path, file_path) for _, listed_path in listed)
-        ):
-            raise ValueError(
-                f"Table {resource_name!r} would be written to {file_name}, and that would "
-                "replace a file there. The tables.csv on disk does not list that file, or "
-                "cannot be read. The writer chose this path, because the file_name of the "
-                "table is blank or outside data/. Give the table a file_name under data/ "
-                "that is free, or move the other file. No file was changed."
+        # the caller names it, or asks with ``prune=True`` to delete what is there. A
+        # file that ``tables.csv`` lists is not this call's to replace either, where the
+        # reader does not hold its rows (B-585, the case of metasalmon's B-588).
+        if resource_name in path_not_given and not prune and _would_replace(file_path, data):
+            text = texts_not_given[resource_name]
+            why = (
+                f"The writer made this path from the file_name {text}, which is not the "
+                "path of that file on this system."
+                if _has_value(text) and "\\" in str(text)
+                else "The writer chose this path, because the file_name of the table is "
+                "blank or outside data/."
             )
+            if not any(_same_file(target, listed_path, file_path) for _, listed_path in listed):
+                raise ValueError(
+                    f"Table {resource_name!r} would be written to {file_name}, and that would "
+                    "replace a file there. The tables.csv on disk does not list that file, or "
+                    f"cannot be read. {why} Give the table a file_name under data/ "
+                    "that is free, or move the other file. No file was changed."
+                )
+            if not _is_held(target, file_path, on_disk["held"]):
+                raise ValueError(
+                    f"Table {resource_name!r} would be written to {file_name}, and that would "
+                    "replace a file there. The tables.csv on disk lists that file, and "
+                    "read_salmon_datapackage() does not give its rows, so this call did not "
+                    f"have them. {why} Give the table a file_name under data/ that is free, "
+                    f"or move the other file. To replace the file, give {file_name} as the "
+                    "file_name. No file was changed."
+                )
 
         described.append((table_info.iloc[0], table_info["table_id"].iloc[0], file_name))
         cut = cut_seconds_columns(resource_df)
@@ -2420,7 +2695,7 @@ def write_salmon_datapackage(
         target,
         writes,
         managed_paths=managed_paths,
-        keep=[path for _, path in keep],
+        keep=[path for _, path in keep] + unread,
         prune=prune,
     )
     # A relative path from a folder that ``prune`` has deleted leads nowhere.
@@ -2435,6 +2710,18 @@ def write_salmon_datapackage(
         warnings.warn(
             "Removed data resource(s) no longer declared in tables.csv: "
             + ", ".join(sorted(orphaned)),
+            UserWarning,
+            stacklevel=2,
+        )
+    if unlisted:
+        one = len(unlisted) == 1
+        warnings.warn(
+            f"{len(unlisted)} data file{' stays' if one else 's stay'} on disk, and the new "
+            f"tables.csv does not list {'it' if one else 'them'}: {', '.join(unlisted)}. "
+            f"read_salmon_datapackage() does not give the rows of {'this file' if one else 'these files'}, "
+            f"so this call did not have them. To read {'it' if one else 'such a file'}, add a row "
+            "with a table_id of its own and this file_name to tables.csv, then read the package "
+            "again.",
             UserWarning,
             stacklevel=2,
         )
@@ -2580,6 +2867,10 @@ def read_salmon_datapackage(path: str) -> Dict[str, object]:
 
     A ``tables.csv`` that has rows and no ``table_id`` or no ``file_name`` column stops the
     read, and the error names the column (metasalmonpy issue #168).
+
+    A row of ``tables.csv`` with a ``file_name`` and no ``table_id`` gives no table, and
+    one warning names the files of such rows (hub item B-585). So does a resource with a
+    ``path`` and no ``name``, where the tables come from ``datapackage.json``.
 
     A damaged CSV file stops the read, and the error names the file and the line: one with
     a NUL byte, which a file in UTF-16 has, one with a quote that does not close, and a
@@ -2732,18 +3023,23 @@ def read_salmon_datapackage(path: str) -> Dict[str, object]:
     # The file that each row gave to its resource: as the row names it, and on disk.
     read_from: list = [None] * len(table_meta)
     read_file: list = [None] * len(table_meta)
+    # The files of the rows with no id. A resource has the id of its table as its name,
+    # so such a row gives none, and the caller is told (B-585).
+    no_id = []
+    reading = _rows_as_read(target, table_meta["table_id"], table_meta["file_name"])
     for at, (_, row) in enumerate(table_meta.iterrows()):
         resource_name = row.get("table_id")
         file_name = row.get("file_name")
-        if not _has_value(resource_name) or not _has_value(file_name):
+        if reading[at] == "no file":
+            continue
+        if reading[at] == "no id":
+            no_id.append(str(file_name))
             continue
         # Joined as text, as in R: ``target / "/etc/passwd"`` is ``/etc/passwd``,
         # and a ``Path`` drops the slash that ends one.
-        file_path = f"{target}/{file_name}"
-        if not os.path.exists(file_path) and not str(file_name).startswith("data/"):
-            file_path = f"{target}/data/{file_name}"
+        file_path = f"{target}/{_read_name(target, file_name)}"
         # A folder is not a table, and validation reports it as one not loaded.
-        if os.path.isfile(file_path):
+        if reading[at] != "missing":
             table_dict = dictionary[dictionary["table_id"] == resource_name]
             resources[str(resource_name)] = _read_resource_csv(
                 Path(file_path), table_dict, str(resource_name)
@@ -2758,6 +3054,19 @@ def read_salmon_datapackage(path: str) -> Dict[str, object]:
                 UserWarning,
                 stacklevel=2,
             )
+    if no_id:
+        one = len(no_id) == 1
+        entry, path, name = (
+            ("resource", "path", "name") if tables_source == "datapackage.json"
+            else ("row", "file_name", "table_id")
+        )
+        warnings.warn(
+            f"{tables_source} has {len(no_id)} {entry}{'' if one else 's'} with a {path} and no "
+            f"{name}, so {_in_a_list(no_id)} {'was' if one else 'were'} not read. Give each of "
+            f"these {entry}s a {name} in {tables_source}, then read the package again.",
+            UserWarning,
+            stacklevel=2,
+        )
     _warn_repeated_table_ids(table_meta, read_from, read_file, source=tables_source)
 
     return {
