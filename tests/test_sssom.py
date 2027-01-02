@@ -2468,3 +2468,223 @@ def test_the_set_that_the_caller_holds_does_not_change(tmp_path):
     _written(tmp_path, given)
     assert given.metadata == held[0]
     pd.testing.assert_frame_equal(given.mappings, held[1])
+
+
+# --- the sets that a call does not write again (hub B-590) ----------------------
+
+_A_ID = "https://example.org/mappings/a-approved"
+_Z_ID = "https://example.org/mappings/z-gaps"
+
+
+def _two_set_sdp(tmp_path):
+    """A package with the sets ``a-approved`` and ``z-gaps``, and their sources."""
+    sources = tmp_path / "sources"
+    sources.mkdir()
+    write_raw(sources / "a-approved.sssom.tsv", sssom_text(mapping_set_id=_A_ID))
+    write_raw(sources / "z-gaps.sssom.tsv", sssom_text(mapping_set_id=_Z_ID))
+    sdp = tmp_path / "sdp"
+    sdp.mkdir()
+    write_sdp_sssom(sdp, sorted(sources.iterdir()))
+    return sdp, sources, sdp / "metadata" / "semantic"
+
+
+def _correct_z_gaps(sources):
+    """The source of ``z-gaps`` with a second row, as a person corrects it."""
+    second_row = "\t".join(
+        (
+            "psc:PSC-CV-000002",
+            "Weir",
+            "skos:exactMatch",
+            "gcdfo:FixedSiteCensusManual",
+            "Fixed Site Census (Manual)",
+            "semapv:ManualMappingCuration",
+        )
+    )
+    return write_raw(
+        sources / "z-gaps.sssom.tsv",
+        sssom_text(mapping_set_id=_Z_ID) + second_row + "\n",
+    )
+
+
+def _manifest_ids(semantic):
+    manifest = json.loads((semantic / "mapping-sets.json").read_text(encoding="utf-8"))
+    return [entry["mapping_set_id"] for entry in manifest["mapping_sets"]]
+
+
+def _files(folder):
+    return {
+        str(file.relative_to(folder)): file.read_bytes()
+        for file in sorted(folder.rglob("*"))
+        if file.is_file()
+    }
+
+
+def test_write_keeps_the_mapping_sets_that_a_call_does_not_write_again(tmp_path, capsys):
+    sdp, sources, semantic = _two_set_sdp(tmp_path)
+    kept_before = (semantic / "a-approved.sssom.tsv").read_bytes()
+    corrected = _correct_z_gaps(sources)
+    capsys.readouterr()
+
+    write_sdp_sssom(sdp, corrected, overwrite=True)
+
+    assert _manifest_ids(semantic) == [_A_ID, _Z_ID]
+    assert (semantic / "a-approved.sssom.tsv").read_bytes() == kept_before
+    assert validate_sdp_sssom(sdp) is True
+    # One message names the set that stays, and says how a set is taken out.
+    message = capsys.readouterr().out
+    assert message.count("\n") == 1
+    assert _A_ID in message
+    assert "this call did not write" in message
+    assert re.search(r"delete its file and mapping-sets\.json", message)
+    assert "z-gaps" not in message
+    # The package is the one that a call with the two sets writes.
+    whole = tmp_path / "whole"
+    whole.mkdir()
+    write_sdp_sssom(whole, sorted(sources.iterdir()))
+    assert _files(sdp) == _files(whole)
+    # A call that writes each set of the manifest has nothing to say.
+    capsys.readouterr()
+    write_sdp_sssom(sdp, sorted(sources.iterdir()), overwrite=True)
+    assert capsys.readouterr().out == ""
+
+
+def test_a_mapping_set_is_taken_out_by_a_delete_of_its_file_and_of_the_manifest(
+    tmp_path, capsys
+):
+    sdp, _, semantic = _two_set_sdp(tmp_path)
+    (semantic / "z-gaps.sssom.tsv").unlink()
+    (semantic / "mapping-sets.json").unlink()
+    capsys.readouterr()
+    write_sdp_sssom(sdp, semantic / "a-approved.sssom.tsv", overwrite=True)
+    assert capsys.readouterr().out == ""
+    assert _manifest_ids(semantic) == [_A_ID]
+    assert sorted(file.name for file in semantic.iterdir()) == [
+        "a-approved.sssom.tsv",
+        "mapping-sets.json",
+    ]
+    assert validate_sdp_sssom(sdp) is True
+
+
+def _not_json(sdp, sources, semantic):
+    (semantic / "mapping-sets.json").write_text("{ not json\n", encoding="utf-8")
+
+
+def _later_schema(sdp, sources, semantic):
+    _tamper_manifest(sdp, lambda manifest: manifest.update(schema_version="9.0"))
+
+
+def _sets_are_no_list(sdp, sources, semantic):
+    _tamper_manifest(
+        sdp,
+        lambda manifest: manifest.update(
+            mapping_sets={"first": manifest["mapping_sets"][0]}
+        ),
+    )
+
+
+def _no_id(sdp, sources, semantic):
+    _tamper_manifest(
+        sdp, lambda manifest: manifest["mapping_sets"][0].pop("mapping_set_id")
+    )
+
+
+def _kept_file_missing(sdp, sources, semantic):
+    (semantic / "a-approved.sssom.tsv").unlink()
+
+
+def _kept_file_changed(sdp, sources, semantic):
+    with open(semantic / "a-approved.sssom.tsv", "ab") as file:
+        file.write(b"\n")
+
+
+def _new_set_in_the_file_of_a_kept_set(sdp, sources, semantic):
+    write_raw(
+        sources / "a-approved.sssom.tsv",
+        sssom_text(mapping_set_id="https://example.org/mappings/other"),
+    )
+
+
+@pytest.mark.parametrize(
+    "damage, pattern, write",
+    [
+        (
+            _not_json,
+            r"mapping-sets\.json cannot be read\. .*is not valid JSON.*"
+            r"delete it and write each mapping set of the package in one call",
+            "z-gaps.sssom.tsv",
+        ),
+        (_later_schema, r"cannot be read\. .*unsupported schema", "z-gaps.sssom.tsv"),
+        (
+            _sets_are_no_list,
+            r"cannot be read\. Its mapping_sets is not a list of entries",
+            "z-gaps.sssom.tsv",
+        ),
+        (
+            _no_id,
+            r"Entry 1 of \S*mapping-sets\.json has no mapping_set_id",
+            "z-gaps.sssom.tsv",
+        ),
+        (
+            _kept_file_missing,
+            r"Entry 1 of \S*mapping-sets\.json is the mapping set "
+            r"https://example\.org/mappings/a-approved, .*missing file "
+            r"\S*a-approved\.sssom\.tsv.*delete \S*mapping-sets\.json and the file of "
+            r"the set, and write each mapping set that stays",
+            "z-gaps.sssom.tsv",
+        ),
+        (
+            _kept_file_changed,
+            r"Entry 1 of .*a-approved.*does not match its manifest SHA-256 hash",
+            "z-gaps.sssom.tsv",
+        ),
+        (
+            _new_set_in_the_file_of_a_kept_set,
+            r"a-approved\.sssom\.tsv has the mapping set "
+            r"https://example\.org/mappings/a-approved, .*"
+            r"https://example\.org/mappings/other to the same file",
+            "a-approved.sssom.tsv",
+        ),
+    ],
+)
+def test_write_stops_and_changes_no_file_where_it_cannot_keep_a_set(
+    tmp_path, damage, pattern, write
+):
+    sdp, sources, semantic = _two_set_sdp(tmp_path)
+    damage(sdp, sources, semantic)
+    before = _files(sdp)
+    with pytest.raises(ValueError, match=pattern) as stopped:
+        write_sdp_sssom(sdp, sources / write, overwrite=True)
+    assert str(stopped.value).startswith(
+        "The SSSOM mapping sets cannot be written, and no file was changed."
+    )
+    assert _files(sdp) == before
+
+
+def test_a_wrong_entry_for_a_set_that_the_call_writes_again_does_not_stop_the_call(
+    tmp_path, capsys
+):
+    sdp, sources, semantic = _two_set_sdp(tmp_path)
+    # A correction in the file of the package makes its hash in the manifest wrong.
+    in_package = semantic / "z-gaps.sssom.tsv"
+    in_package.write_bytes(_correct_z_gaps(sources).read_bytes())
+    with pytest.raises(ValueError, match="SHA-256"):
+        validate_sdp_sssom(sdp)
+    capsys.readouterr()
+    write_sdp_sssom(sdp, in_package, overwrite=True)
+    assert _A_ID in capsys.readouterr().out
+    assert validate_sdp_sssom(sdp) is True
+    assert _manifest_ids(semantic) == [_A_ID, _Z_ID]
+
+
+def test_a_manifest_that_names_no_known_writer_still_keeps_its_sets(tmp_path, capsys):
+    sdp, sources, semantic = _two_set_sdp(tmp_path)
+    _tamper_manifest(
+        sdp, lambda manifest: manifest.update(provenance={"generated_by": "another tool"})
+    )
+    with pytest.raises(ValueError, match="provenance is incomplete"):
+        validate_sdp_sssom(sdp)
+    capsys.readouterr()
+    write_sdp_sssom(sdp, sources / "z-gaps.sssom.tsv", overwrite=True)
+    assert _A_ID in capsys.readouterr().out
+    assert validate_sdp_sssom(sdp) is True
+    assert _manifest_ids(semantic) == [_A_ID, _Z_ID]
