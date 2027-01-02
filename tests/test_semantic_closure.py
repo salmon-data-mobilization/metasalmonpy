@@ -25,6 +25,7 @@ import pandas as pd
 import pytest
 
 from metasalmonpy import (
+    InvalidUTF8Error,
     read_salmon_datapackage,
     render_ontology_term_request,
     write_salmon_datapackage,
@@ -1923,3 +1924,128 @@ def test_the_closure_reads_its_source_list_the_way_find_terms_does(tmp_path):
     # A list that normalises to nothing is refused before anything is read.
     with pytest.raises(ValueError, match="must name at least one vocabulary source"):
         write_sdp_semantic_closure(path, search_fn=spy, sources=[" ", None, "\u3000"], quiet=True)
+
+
+# --- a semantic_suggestions.csv that cannot be read as it is (hub item B-627) ------------
+#
+# The producer read nothing from such a file and did not say so. Each recorded reason became
+# "REVIEW REQUIRED", and a term that only the recorded search text finds became a gap.
+
+_RECORDED_QUERY = "fish counted each day"
+_RECORDED_REASON = "René chose it in review: the grain is a rate."
+
+
+def _recorded_decision(path: str, encoding: str = "utf-8", **cells: str) -> Path:
+    """One accepted decision in ``semantic_suggestions.csv``, with its search text and reason."""
+    row = {
+        "dataset_id": "demo-salmon-2026",
+        "table_id": "counts",
+        "column_name": "count",
+        "target_sdp_field": "term_iri",
+        "iri": OBSERVED_IRI,
+        "label": "Observed rate or abundance",
+        "search_query": _RECORDED_QUERY,
+        "decision": "accepted",
+        "decision_reason": f'"{_RECORDED_REASON}"',
+        **cells,
+    }
+    file = Path(path) / "semantic_suggestions.csv"
+    file.write_bytes(f"{','.join(row)}\n{','.join(row.values())}\n".encode(encoding))
+    return file
+
+
+def _closure_of_the_recorded_decision(path: str) -> dict:
+    """A closure where only the recorded search text finds the term of the decision."""
+    index = _search_index()
+    index.loc[index["iri"] == OBSERVED_IRI, "query"] = _RECORDED_QUERY
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return write_sdp_semantic_closure(
+            path, evidence=_qudt_evidence(), search_fn=_search_stub(index), quiet=True
+        )
+
+
+def _the_recorded_decision_is_used(closure: dict) -> None:
+    assert len(closure["gaps"]) == 0
+    assert OBSERVED_IRI in set(closure["vocabulary"]["iri"])
+    review = closure["review"]
+    assert list(review.loc[review["target_sdp_field"] == "term_iri", "review_rationale"]) == [
+        _RECORDED_REASON
+    ]
+
+
+def _bytes_of(path: str) -> dict:
+    root = Path(path)
+    return {
+        file.relative_to(root).as_posix(): file.read_bytes()
+        for file in sorted(root.rglob("*"))
+        if file.is_file()
+    }
+
+
+@_REQUIRES_YAML
+def test_a_recorded_decision_gives_the_search_text_and_the_reason(tmp_path):
+    # The file as UTF-8. Without its search text the term is a gap, so this shows that the
+    # tests below can see a file that was not read.
+    path = _sdp(tmp_path)
+    _recorded_decision(path)
+    _the_recorded_decision_is_used(_closure_of_the_recorded_decision(path))
+    os.unlink(Path(path) / "semantic_suggestions.csv")
+    assert OBSERVED_IRI in set(_closure_of_the_recorded_decision(_sdp(tmp_path / "none"))["gaps"]["unresolved_iri"])
+
+
+@_REQUIRES_YAML
+@pytest.mark.parametrize(("column", "value", "shown"), [
+    ("decision_reason", f'"{_RECORDED_REASON}"', "'Ren<e9> chose it in review: the grain is a rate.'"),
+    ("search_query", "pêche par jour", "'p<ea>che par jour'"),
+])
+def test_a_decisions_file_that_is_not_utf_8_in_a_column_that_is_used_stops_the_closure(
+    tmp_path, column, value, shown
+):
+    # As a spreadsheet program saves it in Windows-1252.
+    path = _sdp(tmp_path)
+    file = _recorded_decision(path, encoding="cp1252", **{column: value})
+    before = _bytes_of(path)
+    with pytest.raises(InvalidUTF8Error) as stop:
+        _closure_of_the_recorded_decision(path)
+    message = str(stop.value)
+    assert message.startswith(f"{file} has text that is not valid UTF-8, so it cannot be read.")
+    assert f"Column {column}, row 1 below the header, has {shown}." in message
+    assert "Save the file as UTF-8, then try again." in message
+    assert _bytes_of(path) == before
+
+
+@_REQUIRES_YAML
+def test_a_decisions_file_that_is_not_utf_8_in_a_column_that_is_not_used_is_read(tmp_path):
+    path = _sdp(tmp_path)
+    _recorded_decision(
+        path, encoding="cp1252", label="Taux observé", decision_reason='"Chosen in review: the grain is a rate."'
+    )
+    closure = _closure_of_the_recorded_decision(path)
+    assert len(closure["gaps"]) == 0
+    review = closure["review"]
+    assert list(review.loc[review["target_sdp_field"] == "term_iri", "review_rationale"]) == [
+        "Chosen in review: the grain is a rate."
+    ]
+
+
+@_REQUIRES_YAML
+def test_a_decisions_file_with_a_cell_that_has_no_column_stops_the_closure(tmp_path):
+    # A reason with a comma and no double quotes.
+    path = _sdp(tmp_path)
+    file = _recorded_decision(path, decision_reason="Chosen in review, because the grain is a rate.")
+    before = _bytes_of(path)
+    with pytest.raises(pd.errors.ParserError) as stop:
+        _closure_of_the_recorded_decision(path)
+    message = str(stop.value)
+    assert message.startswith(f"{file} has a row with more cells than the header, so it cannot be read")
+    assert "Row 1 below the header has 10 cells, the header has 9" in message
+    assert "the value 'because the grain is a rate.' has no column" in message
+    assert _bytes_of(path) == before
+
+
+@_REQUIRES_YAML
+def test_a_decisions_file_with_no_line_has_no_decision(tmp_path):
+    path = _sdp(tmp_path)
+    (Path(path) / "semantic_suggestions.csv").write_bytes(b"")
+    assert OBSERVED_IRI in set(_closure_of_the_recorded_decision(path)["gaps"]["unresolved_iri"])

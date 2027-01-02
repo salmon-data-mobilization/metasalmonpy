@@ -13,6 +13,8 @@
 
 * **A rewrite no longer deletes a data file that `read_salmon_datapackage()` did not read** (hub item B-585, the metasalmonpy half of metasalmon's B-542, B-588 and B-652). That is the file of a `tables.csv` row with no `table_id`, of a resource with no `name` in `datapackage.json`, or of a row whose `file_name` the reader does not find, such as `data\b.csv` on Linux. The reader now warns and names the file of a row with no `table_id`. `write_salmon_datapackage()` and `create_sdp()` leave such a file on disk and say so, and with `prune=True` they stop and change no file. No table is written over such a file at a path that the writer chose, and on Linux and macOS a `file_name` with a backslash is such a path. A table that the caller takes out of a package is removed as before.
 
+* **`write_sdp_semantic_closure()` stops where it cannot read `semantic_suggestions.csv`** (hub item B-627). With a byte that is not UTF-8 in the file, as a spreadsheet program can save it, or with a cell that has no column, the function read nothing from the file and said nothing. Each recorded reason became `REVIEW REQUIRED`, and a term that only the recorded search text finds was reported as an ontology gap. The error now names the file, the row and the column, and no file is changed. A byte that is not UTF-8 in a column that the function does not use, such as `label`, stops nothing.
+
 ## 0.6.4
 
 Joint release with metasalmon 0.6.4. It repairs faults that lost data or changed it with no message, so update if you use 0.6.3 or an earlier release.
