@@ -17,6 +17,8 @@
 
 * **`apply_salmon_dictionary()` gives whole-number codes in a column of decimals their labels** (hub item B-578). pandas reads the codes 1 and 2 as 1.0 and 2.0 where one cell of the column is blank. In a column whose `value_type` is `string`, the function compared the text `1.0` with the code `1`, so each value became missing, with a warning that it was not in the code list. A number is now compared by its plain text, as in metasalmon, so 100000 is `100000` too.
 
+* **`write_sdp_sssom(overwrite=True)` no longer drops the mapping sets that a call does not write again** (hub item B-590). In a package with two mapping sets, a call with one of them left `mapping-sets.json` with that one only, with no message, and nothing read the file of the other any more. The other sets now stay in `mapping-sets.json`, their files are not changed, and a message names them. The call stops and changes no file where it cannot read the old `mapping-sets.json` or the file of a set that stays. It also stops for a `mapping-sets.json` that cannot be read when the call has every set, where a release up to 0.6.4 replaced the file: delete `mapping-sets.json` and write each set in one call. The help says how to take a set out. metasalmon has the same rule (hub item B-589).
+
 ## 0.6.4
 
 Joint release with metasalmon 0.6.4. It repairs faults that lost data or changed it with no message, so update if you use 0.6.3 or an earlier release.
