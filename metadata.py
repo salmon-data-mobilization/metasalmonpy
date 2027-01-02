@@ -351,7 +351,9 @@ def _csv_bytes(path) -> Optional[bytes]:
 
 def _line_name(text: bytes, at: int) -> str:
     """How a message names the line of a file that has the byte at the place ``at``."""
-    return f"Line {len(re.findall(rb'\r+\n|\r|\n', text[:at])) + 1} of the file"
+    # Not in the f-string: before Python 3.12 an expression there can have no backslash.
+    line_ends = re.findall(rb"\r+\n|\r|\n", text[:at])
+    return f"Line {len(line_ends) + 1} of the file"
 
 
 def _refuse_nul_bytes(path, data: bytes) -> None:
